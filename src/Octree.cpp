@@ -2,21 +2,33 @@
 
 Point::Point(double x = 0, double y = 0, double z = 0, COMPLEX128_t EC = 1e-9, OcTreeCell* nodePtr = NULL) : x(x), y(y), z(z), EC(EC), nodePtr(nodePtr){};
 
+BinEdge::BinEdge() : startPtr(NULL), endPtr(NULL), depth(0), center(NULL), childern(NULL) {};
+BinEdge::BinEdge(vec3* startPtr, vec3* endPtr, uint64_t depth) : startPtr(startPtr), endPtr(endPtr), depth(depth) {};
+BinEdge::~BinEdge(){};
+void BinEdge::divide(){
+    this->center = new vec3((this->startPtr->x + this->endPtr->x) / 2, (this->startPtr->y + this->endPtr->y) / 2, (this->startPtr->z + this->endPtr->z) / 2);
+    this->childern = new BinEdge[2]();
+    this->childern[0] = BinEdge(this->startPtr, this->center, this->depth + 1);
+    this->childern[1] = BinEdge(this->center, this->endPtr, this->depth + 1);
+}
+
+
+
 OcTreeCell::OcTreeCell(vec3 center, COMPLEX128_t EC, double halfSize, size_t depth, uint64_t mortonCode,  OcTreeCell* parent): center(center), EC(EC), halfSize(halfSize), depth(depth), mortonCode(mortonCode), parent(parent){
     //mortonCode 最好是知道本节点是父节点是第几个子节点,所以最好是生成时由父节点赋值给自己
-    for (int i = 0; i < 8; i++) {
-        this->children[i] = NULL;
-    }//endfor
-};//endFunc
+    this->childrenPtr = NULL;
+}
+OcTreeCell::OcTreeCell(vec3 center, COMPLEX128_t EC, double halfSize, size_t depth, uint64_t mortonCode, OcTreeCell *parent, std::array<vec3 *, 8> vertexPtr):center(center), EC(EC), halfSize(halfSize), depth(depth), mortonCode(mortonCode), parent(parent),vertexPtr(vertexPtr) {
+    this->childrenPtr = NULL;
+}; // endFunc
+
 OcTreeCell::~OcTreeCell(){
-    for (int i = 0; i < 8; i++) {
-        if (this->children[i] != NULL) {
-            delete this->children[i];//释放子节点
-        }
-    }
-};
+    if (!this->isLeaf()) {
+        delete[] this->childrenPtr;
+    }//如果有，释放动态数组
+};//endFunc
 bool OcTreeCell::isLeaf() {
-    return this->children[0] == NULL;
+    return this->childrenPtr == NULL;
 };
 bool OcTreeCell::contains(const Point* ptr) {
     // 判断点是否在节点内
@@ -31,8 +43,8 @@ int OcTreeCell::inWhichChild(const Point* ptr) {
 }
 bool OcTreeCell::addPoint(Point* ptr) {// 添加点到节点
     if (this->contains(ptr)){//在本节点内
-        if (this->children[0] != NULL){//有子节点，加入子节点
-            return this->children[this->inWhichChild(ptr)]->addPoint(ptr);
+        if (!this->isLeaf()){//有子节点，加入子节点
+            return this->childrenPtr[this->inWhichChild(ptr)]->addPoint(ptr);
         }else{//没有子节点尝试加入本节点
             ptr->nodePtr = this;//使该数据指向本节点
             this->containPointsPtr.push_back(ptr);
@@ -46,33 +58,34 @@ bool OcTreeCell::addPoint(Point* ptr) {// 添加点到节点
 // 分割节点 同时满足深度要求
 void OcTreeCell::subdivide(const uint64_t maxDepth, const uint64_t minDepth) {
     if (this->depth >= maxDepth) {return;}//已经达到最小单元
-    if (this->children[0] != NULL) {//本节点已经分割,尝试分割子节点
+    if (!this->isLeaf()) {//本节点已经分割,尝试分割子节点
         //如果子节点深度仍然小于最小深度，子节点继续分割
         if ((this->depth +1 )< minDepth) {
-            for (auto& child : this->children) {
-                child->subdivide(maxDepth, minDepth); //递归分割全部子节点
-            }//endfor
+            for (int i = 0; i < 8; ++i) {
+                this->childrenPtr[i]->subdivide(maxDepth, minDepth); //递归分割子节点
+            }
         }//endif
         return;
     }else{//没有子节点，分割自己
         double newHalfSize = this->halfSize / 2.0;
+        this->childrenPtr = new OcTreeCell*[8]();//new创建子节点
         for (int i = 0; i < 8; ++i) {
             double xOffset = (i & 1) ? newHalfSize : -newHalfSize;//zorder(z,y,x)
             double yOffset = (i & 2) ? newHalfSize : -newHalfSize;//zorder(z,y,x)
             double zOffset = (i & 4) ? newHalfSize : -newHalfSize;//zorder(z,y,x)
             vec3 newCenter(this->center.x + xOffset, this->center.y + yOffset, this->center.z + zOffset);//复制自己的EC给子节点
-            this->children[i] = new OcTreeCell(newCenter, this->EC, newHalfSize, this->depth + 1,(uint64_t)((this->mortonCode<<3)|i), this);
+            this->childrenPtr[i] = new OcTreeCell(newCenter, this->EC, newHalfSize, this->depth + 1,(uint64_t)((this->mortonCode<<3)|i), this);
         }//endfor 生成子节点
         //遍历list，将数据EC分配到子节点中
         if (this->containPointsPtr.size() > 0) {
             for (auto& ptr : this->containPointsPtr) {//输出这个点含有的全部点信息
-                this->children[this->inWhichChild(ptr)]->addPoint(ptr); //将数据EC分配到子节点中
+                this->childrenPtr[this->inWhichChild(ptr)]->addPoint(ptr); //将数据EC分配到子节点中
             }//endfor
         }//if
         this->containPointsPtr.clear(); // 清空当前节点的点列表
         if ((this->depth +1 )< minDepth) {
-            for (auto& child : this->children) {
-                child->subdivide(maxDepth, minDepth); //递归分割子节点
+            for (int i = 0; i < 8; ++i) {
+                this->childrenPtr[i]->subdivide(maxDepth, minDepth); //递归分割子节点
             }//endfor
         }//endif
     }//endif
@@ -81,9 +94,9 @@ void OcTreeCell::subdivide(const uint64_t maxDepth, const uint64_t minDepth) {
 void OcTreeCell::divideByECCheck(const double ECtolerance, const uint64_t maxDepth, const uint64_t minDepth) {
     //检查本节点是否只含有相同的EC,若有不同EC则分割
     //本节点所有点都相同(各个子节点内部相同)，不需要分割
-    if (this->children[0] != NULL) {//有子节点，检查子节点是否全部相同
-        for (auto& child : this->children) {
-            child->divideByECCheck(ECtolerance, maxDepth, minDepth);
+    if (!this->isLeaf()) {//有子节点，检查子节点是否全部相同
+        for (int i = 0; i < 8; ++i) {
+            this->childrenPtr[i]->divideByECCheck(ECtolerance, maxDepth, minDepth);
         }//endfor
     }else{//本节点没有子节点，检查本节点是否只含有相同的EC
         if (this->containPointsPtr.size() <= 1) {return;}
@@ -91,9 +104,9 @@ void OcTreeCell::divideByECCheck(const double ECtolerance, const uint64_t maxDep
         for (auto& ptr : this->containPointsPtr) {
             if (std::abs(EC - ptr->EC) > ECtolerance) {
                 this->subdivide(maxDepth, minDepth);
-                if(this->children[0]!= NULL){//达到最大深度的话不一定有子节点
-                    for (auto& child : this->children) {
-                        child->divideByECCheck(ECtolerance, maxDepth, minDepth); //递归分割全部子节点
+                if(!this->isLeaf()){//达到最大深度的话不一定有子节点
+                    for (int i = 0; i < 8; ++i) {
+                        this->childrenPtr[i]->divideByECCheck(ECtolerance, maxDepth, minDepth); //递归分割全部子节点
                     }//endfor
                 }//endif
                 return;
@@ -103,9 +116,9 @@ void OcTreeCell::divideByECCheck(const double ECtolerance, const uint64_t maxDep
 }//endFunc
 void OcTreeCell::getLeafNodes(std::vector<uint64_t> &MortonCodeSet, std::vector<OcTreeCell*> &leafNodes){
     //获得本节点下所有叶子节点的MortonCode添加到MortonCodeSet尾部
-    if (this->children[0] != NULL) {//有子节点，递归获得子节点下所有叶子节点的MortonCode
-        for (auto& child : this->children) {
-            child->getLeafNodes(MortonCodeSet, leafNodes); //递归分割全部子节点
+    if (!this->isLeaf()) {//有子节点，递归获得子节点下所有叶子节点的MortonCode
+        for (int i = 0; i < 8; ++i) {
+            this->childrenPtr[i]->getLeafNodes(MortonCodeSet, leafNodes); 
         }//endfor   
     }else{
         //本节点没有子节点，本节点就是叶子节点
@@ -125,14 +138,19 @@ Octree::Octree(vec3 center,COMPLEX128_t EC, double halfSize, uint64_t maxDepth, 
     this->lenEC1d = 1<<maxDepth;
     this->EC3d = new Point[lenEC1d*lenEC1d*lenEC1d]();
     this->center = center;
-    Point baseLoc = Point(this->center.x-halfSize, this->center.y-halfSize, this->center.z-halfSize, 1e-9,NULL);
+    //初始化八个顶点
+    for (int idx = 0; idx < 8; ++idx) {
+        this->outerNode[idx].x = center.x + halfSize * ((idx & 1) ? 1 : -1);
+        this->outerNode[idx].y = center.y + halfSize * ((idx & 2) ? 1 : -1);
+        this->outerNode[idx].z = center.z + halfSize * ((idx & 4) ? 1 : -1);
+    }
     for (int idz = 0; idz < lenEC1d; ++idz) {
         for (int idy = 0; idy < lenEC1d; ++idy) {
             for (int idx = 0; idx < lenEC1d; ++idx) {
                 this->EC3d[idz*lenEC1d*lenEC1d + idy*lenEC1d + idx] = Point(
-                idx*this->minElemSize + baseLoc.x + 0.5*this->minElemSize,
-                idy*this->minElemSize  + baseLoc.y + 0.5*this->minElemSize,
-                idz*this->minElemSize  + baseLoc.z + 0.5*this->minElemSize, 1e-9, NULL);//zorder(z,y,x)
+                idx*this->minElemSize + this->outerNode[0].x + 0.5*this->minElemSize,
+                idy*this->minElemSize  + this->outerNode[0].y + 0.5*this->minElemSize,
+                idz*this->minElemSize  + this->outerNode[0].z + 0.5*this->minElemSize, 1e-9, NULL);//zorder(z,y,x)
             }//endfor 1
         }//endfor 2
     }//endfor 3rd
@@ -188,10 +206,10 @@ OcTreeCell* Octree::getNodeFromMortonCode(uint64_t MortonCode, const uint64_t &d
     uint64_t childID;
     OcTreeCell* node = this->root;//root的深度是0
     for(uint64_t i = 1; i <= depth; ++i){//一直找到目标节点的深度
-        if (node->children[0]!= NULL){
+        if (!node->isLeaf()){
             //右移3*(depth-i)位，取后三位
             childID = (MortonCode >> (3*(depth-i))) & 0b111;//当前depth的编号 
-            node = node->children[childID];//node指向深度i的节点
+            node = node->childrenPtr[childID];//node指向深度i的节点
         }else{
             //不存在这个深度的子节点，返回这个父节点
             //其实应该也可以直接从这里细分到目标节点？
