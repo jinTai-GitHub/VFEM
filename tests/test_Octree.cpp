@@ -2,7 +2,7 @@
 #include <fstream>
 #include <cassert>
 #include <cmath>
-#include "E:\\Documents\\Auther_JintaiPhD\\code\\VFEM\\src\\Octree.h"
+#include "E:\\Documents\\Auther_JintaiPhD\\code\\VFEM\\src\\Octree.cpp"
 
 void test_Octree() {
     // Test case 1: Create an Octree with a given center, halfSize, maxDepth, and minDepth

@@ -1,4 +1,4 @@
-#ifndef OctreeSupport_h
+﻿#ifndef OctreeSupport_h
 #define OctreeSupport_h
 #include <stdlib.h>//库函数itoa
 #include <cstdint>//use type uint32_t
@@ -22,12 +22,12 @@ void prinfMortonCode(const uint64_t xyzCode, const uint64_t &depth, bool isXYZ){
     printf("0b");
     if (isXYZ) {
         for (uint64_t i=depth; i>=1; i--){
-            printf("%d%d%d", (xyzCode>>(3*i-1))&0b1,(xyzCode>>(3*i-2))&0b1,(xyzCode>>(3*i-3))&0b1);
+            printf("%zd%zd%zd", (xyzCode>>(3*i-1))&0b1,(xyzCode>>(3*i-2))&0b1,(xyzCode>>(3*i-3))&0b1);
             if(i>1) printf(",");
         }
     }else{
         for (uint64_t i=depth; i>=1; i--){
-            printf("%d", (xyzCode>>(i-1))&0b1);
+            printf("%zd", (xyzCode>>(i-1))&0b1);
         }
     }//endIF
     printf("\n");
@@ -69,15 +69,4 @@ void assignNeighborMortonCode(const uint64_t &currentCode, const uint64_t &depth
     assignedCodetrs[4] = libmorton::morton3D_64_encode(xCode, neighborMortonCode(yCode, depth), zCode);
     assignedCodetrs[5] = libmorton::morton3D_64_encode(xCode, yCode, neighborMortonCode(zCode, depth));
 }
-
-struct vec3{
-    double x, y, z;
-    vec3(double x = 0, double y = 0, double z = 0) : x(x), y(y), z(z){}
-};
-
-struct edge{
-    vec3* p1, p2;
-    edge(vec3* p1, vec3* p2) : p1(p1), p2(p2){}
-};
-
 #endif
