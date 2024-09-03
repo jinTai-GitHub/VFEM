@@ -1,3 +1,21 @@
+example/
+*.npz
+*.bat
+*.sh
+*.exe
+*.pyd
+*.dll
+*.so
+*.o
+*.csv
+*.txt
+*.png
+*.pdf
+*.jpg
+*.svg
+*.ipynb
+!.gitignore
+
 # Prerequisites
 *.d
 

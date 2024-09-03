@@ -1,0 +1,56 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "pybind11的python-> Build and Exit",
+            "type": "cppdbg",
+            "request": "launch",
+            "preLaunchTask": "build python pybind dll",
+            "program": "none",
+            "args": [
+                // "${fileDirname}\\example.py"
+                "echo Compilation and linking completed successfully."
+            ]
+        },//end launch
+        {
+            "name": "Debug Cpp (builded by ifort))",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${fileDirname}\\${fileBasenameNoExtension}.exe", // 调试编译后的程序
+            "args": [], // 命令行参数
+            "stopAtEntry": true, // 程序启动时停在入口点
+            "cwd": "${workspaceFolder}", // 工作目录
+            "environment": [],
+            "externalConsole": false, // 使用 VSCode 的集成终端
+            "MIMode": "gdb", // 使用 GDB/MI 作为调试器接口
+            "preLaunchTask": "build .exe with ifort", // 调试前运行构建任务
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                }
+            ]
+        },
+        {
+            "name": "run Cpp ",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${fileDirname}\\${fileBasenameNoExtension}.exe", // 调试编译后的程序
+            "args": [], // 命令行参数
+            "stopAtEntry": true, // 程序启动时停在入口点
+            "cwd": "${workspaceFolder}", // 工作目录
+            "environment": [],
+            "externalConsole": false, // 使用 VSCode 的集成终端
+            "MIMode": "gdb", // 使用 GDB/MI 作为调试器接口
+            "preLaunchTask": "build .exe with cl", // 调试前运行构建任务
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                }
+            ]
+        } 
+    ]
+}

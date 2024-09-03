@@ -1,0 +1,26 @@
+{
+    "configurations": [
+        {
+            "name": "Win32",
+            "includePath": [
+                "${workspaceFolder}/**",
+                "D:\\Intel\\oneAPI\\mpi\\latest\\include",                 "D:\\programs\\miniconda3\\lib\\site-packages\\pybind11\\include",                 "D:\\Programs\\Miniconda3\\include",
+                "D:\\Programs\\buildLibs\\GKlib\\include",
+                "D:\\Programs\\buildLibs\\METIS\\include",
+                "D:\\Programs\\buildLibs\\ParMETIS\\include",
+                "D:\\Programs\\buildLibs\\mumps\\5.7.3\\include",
+                "${workspaceFolder}/include"
+            ],
+            "defines": [
+                "_DEBUG",
+                "UNICODE",
+                "_UNICODE"
+            ],
+            "compilerPath": "D:\\Intel\\oneAPI\\compiler\\2024.2\\bin\\icpx.exe",
+            "cStandard": "c17",
+            "cppStandard": "c++20",
+            "intelliSenseMode": "windows-gcc-x64"
+        }
+    ],
+    "version": 4
+}

@@ -1,0 +1,178 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "type": "shell",
+            "label": "Compile with mpiicx",
+            "command": "mpiicpx",
+            "args": [
+                "-c",
+                "${file}",
+                "-fexceptions",
+                "-w",
+                "-Wall",
+                "-O3",
+                "-openmp",
+                "-o",
+                "${fileDirname}\\${fileBasenameNoExtension}.o",
+                "-ID:\\Intel\\oneAPI\\mpi\\latest\\include",
+                "-ID:\\Programs\\buildLibs\\GKlib\\include",
+                "-ID:\\Programs\\buildLibs\\METIS\\include",
+                "-ID:\\Programs\\buildLibs\\ParMETIS\\include",
+                "-ID:\\Programs\\buildLibs\\mumps\\5.7.3\\include"
+            ],
+            "group": "build",
+            "presentation": {
+                "reveal": "always"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "options": {
+                "cwd": "D:\\Intel\\oneAPI\\compiler\\2024.2\\bin"
+            },
+            "detail": "step2 mpiicx.exe"
+        },
+        {
+            "type": "shell",
+            "label": "build .exe with ifort",
+            "command": "mpiifort",
+            "args": [
+                "-lstdc++",
+                "${fileDirname}\\${fileBasenameNoExtension}.o",
+                "-O3",
+                "-ilp64",
+                "-openmp",
+                "-o",
+                "${fileDirname}\\${fileBasenameNoExtension}.exe",
+                "D:\\Programs\\buildLibs\\mumps\\test\\mumps\\build\\*.lib",
+                "D:/Programs/buildLibs/ParMETIS/lib/parmetis.lib",
+                "D:/Programs/buildLibs/METIS/lib/metis.lib",
+                "D:/Programs/buildLibs/GKlib/lib/GKlib.lib",
+                "D:/Intel/oneAPI/mkl/latest/lib/mkl_scalapack_lp64.lib",
+                "D:/Intel/oneAPI/mkl/latest/lib/mkl_blacs_intelmpi_lp64.lib",
+                "D:/Intel/oneAPI/mkl/latest/lib/mkl_intel_lp64.lib",
+                "D:/Intel/oneAPI/mkl/latest/lib/mkl_intel_thread.lib",
+                "D:/Intel/oneAPI/mkl/latest/lib/mkl_core.lib"
+            ],
+            "dependsOn": "Compile with mpiicx",
+            "options": {
+                "cwd": "D:\\Intel\\oneAPI\\compiler\\2024.2\\bin"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": false
+            },
+            "presentation": {
+                "reveal": "always"
+            },
+            "problemMatcher": [
+                "$msCompile"
+            ],
+            "detail": "链接.obj,使用ifort编译exe"
+        },
+        {
+            "type": "shell",
+            "label": "Compile with mpiicpx",
+            "command": "mpiicpx",
+            "args": [
+                "-fexceptions",
+                "-w",
+                "-Wall",
+                "-O3",
+                "-openmp",
+                "-ID:\\Programs\\Miniconda3\\Include",
+                "-ID:\\Programs\\Miniconda3\\lib\\site-packages\\pybind11\\include",
+                "-ID:\\Intel\\oneAPI\\mpi\\latest\\include",
+                "-ID:\\programs\\miniconda3\\lib\\site-packages\\pybind11\\include",
+                "-ID:\\Programs\\Miniconda3\\include",
+                "-ID:\\Programs\\buildLibs\\GKlib\\include",
+                "-ID:\\Programs\\buildLibs\\METIS\\include",
+                "-ID:\\Programs\\buildLibs\\ParMETIS\\include",
+                "-ID:\\Programs\\buildLibs\\mumps\\5.7.3\\include",
+                "-c",
+                "${file}",
+                "-o",
+                "${fileDirname}\\${fileBasenameNoExtension}.obj"
+            ],
+            "group": "build",
+            "presentation": {
+                "reveal": "always"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "options": {
+                "cwd": "D:\\Intel\\oneAPI\\compiler\\2024.2\\bin"
+            },
+            "detail": "step2 mpiicx.exe"
+        },
+        {
+            "type": "shell",
+            "label": "build python pybind dll",
+            "command": "mpiifort.bat",
+            "args": [
+                "-lstdc++",
+                "${fileDirname}\\${fileBasenameNoExtension}.obj",
+                "/dll",
+                "-O3",
+                "-link_mpi",
+                "-ilp64",
+                "-openmp",
+                "-o",
+                "${fileDirname}\\${fileBasenameNoExtension}.pyd",
+                "D:/Programs/buildLibs/mumps/5.7.3/lib/*.lib",
+                "D:/Programs/buildLibs/ParMETIS/lib/parmetis.lib",
+                "D:/Programs/buildLibs/METIS/lib/metis.lib",
+                "D:/Programs/buildLibs/GKlib/lib/GKlib.lib",
+                "D:/Programs/Miniconda3/libs/python39.lib",
+                "D:/Intel/oneAPI/mkl/latest/lib/mkl_scalapack_lp64.lib",
+                "D:/Intel/oneAPI/mkl/latest/lib/mkl_blacs_intelmpi_lp64.lib",
+                "D:/Intel/oneAPI/mkl/latest/lib/mkl_intel_lp64.lib",
+                "D:/Intel/oneAPI/mkl/latest/lib/mkl_intel_thread.lib",
+                "D:/Intel/oneAPI/mkl/latest/lib/mkl_core.lib"
+            ],
+            "dependsOn": "Compile with mpiicpx",
+            "options": {
+                "cwd": "D:\\Intel\\oneAPI\\compiler\\2024.2\\bin"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": false
+            },
+            "presentation": {
+                "reveal": "always"
+            },
+            "problemMatcher": [
+                "$msCompile"
+            ],
+            "detail": "使用ifort链接.o生成dll"
+        },
+        //普通的构建cpp程序
+        {
+            "type": "shell",
+            "label": "build .exe with cl",
+            "command": "cl.exe",
+            "args": [
+                "${file}",
+                "/o",
+                "${fileDirname}\\${fileBasenameNoExtension}.exe",
+                "/EHsc",
+            ],
+            "options": {
+                "cwd": "D:\\Intel\\oneAPI\\compiler\\2024.2\\bin"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": false
+            },
+            "presentation": {
+                "reveal": "always"
+            },
+            "problemMatcher": [
+                "$msCompile"
+            ],
+            "detail": "运行cpp"
+        },
+    ]
+}
