@@ -11,6 +11,7 @@ example/
 *.txt
 *.png
 *.pdf
+!.八叉树.pdf
 *.jpg
 *.svg
 *.ipynb
