@@ -155,9 +155,10 @@
             "command": "cl.exe",
             "args": [
                 "${file}",
-                "/o",
-                "${fileDirname}\\${fileBasenameNoExtension}.exe",
+                "/FS",
+                "/Zi",
                 "/EHsc",
+                "/Fe:${fileDirname}\\${fileBasenameNoExtension}.exe",
             ],
             "options": {
                 "cwd": "D:\\Intel\\oneAPI\\compiler\\2024.2\\bin"
