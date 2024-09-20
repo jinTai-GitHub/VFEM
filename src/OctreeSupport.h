@@ -5,17 +5,77 @@
 #include <complex>
 #include <vector>
 #include <cmath>
-#include <E:/Documents/Auther_JintaiPhD/code/VFEM/include/libmorton/morton.h>
+#include "include/eigen3/Eigen/Dense"//Eigen库
+#include "include/eigen3/Eigen/Core"
+#include "include/eigen3/Eigen/Geometry"
+#include "include/eigen3/Eigen/Sparse"
+#include "include/libmorton/morton.h"
 typedef std::complex<double> COMPLEX128_t;
 
-static uint64_t magicbit3D_masks64_encode[6] = {
-        0x1fffff,           //21位                                              111111111111111111111
-        0x1f00000000ffff,   //57位   0000000000011111000000000000000000000000000000001111111111111111=>32个空位，可以>>4
-        0x1f0000ff0000ff,   //57位   0000000000011111000000000000000011111111000000000000000011111111=>16个空位，可以>>4
-        0x100f00f00f00f00f, //64位   XXX1000000001111000000001111000000001111000000001111000000001111=>8个空位，可以>>4
-        0x10c30c30c30c30c3, //64位   XXX1000011000011000011000011000011000011000011000011000011000011=>4个空位，可以>>4
-        0x1249249249249249//64位XXX1001001001001001001001001001001001001001001001001001001001001=>2个空位，可以>>2
-        };
+#ifndef FaceIndex
+#define FaceIndex
+enum FaceIndex{LEFT=0, RIGHT, FRONT, BACK, BOTTOM, TOP}; // 0, 1, 2, 3, 4, 5
+//neighBorFaceID 表示邻居面的编号
+static const int neighBorFaceID[6] = {RIGHT, LEFT, BACK, FRONT, TOP, BOTTOM};
+#endif FaceIndex
+
+#define withOrder true
+#define withoutOrder false
+
+//edgeStartIndex[i]表示第i条边的起点索引, 8个顶点按照zorder索引顺序，0代表000，7代表111
+#define buildTest true
+static const int edgeStartIndex[12] = {0,2,4,6, 0,4,1,5, 0,1,2,3}; 
+static const int edgeEndIndex[12]   = {1,3,5,7, 2,6,3,7, 4,5,6,7};
+//faceStartIndex[i]表示第i个面的起点索引, 索引的对象是12条OUTEREDGE,还需要找到其中点
+static const int faceEdgeStartIndex[12] = {8,10,4,5, 0,2,8,9, 4,6,0,1};
+static const int faceEdgeEndIndex[12] =   {9,11,6,7, 1,3,10,11, 5,7,2,3};
+//faceEdgeIndex[i]表示第i个面上的的边索引, 索引的对象是12条faceEdge
+static const int faceEdgeIndex[12] = {6,8, 7,9, 0,10, 1,11, 2,4, 3,5};
+static const int faceEdgeNeighborIndex[12] = {7,9, 6,8, 1,11, 0,10, 3,5, 2,4};
+#define PRINT_LINE_NUMBER() std::cout << __FILE__ << ", Line: " << __LINE__ << std::endl
+//faceCenterIndex[i]表示第FaceIndex个面的中心点索引, 索引的对象是单元的八个顶点
+static const int faceCenterIndex[12] = {0,6, 1,7, 0,5, 2,7, 0,3, 4,7};
+//子节点在父节点棱边的索引, 索引的对象是12条棱边
+static  int childEdgeIndex[8][12] = {
+    { 0,28,24,48,  8,36,32,50, 16,44,40,52},
+    { 1,29,25,49, 32,50,12,38, 44,18,52,42},
+    {28, 2,48,26,  9,37,33,51, 40,52,20,46},
+    {29, 3,49,27, 33,51,13,39, 52,42,46,22},
+    {24,48, 4,30, 36,10,50,34, 17,45,41,53},
+    {25,49, 5,31, 50,34,38,14, 45,19,53,43},
+    {48,26,30, 6, 37,11,51,35, 41,53,21,47},
+    {49,27,31, 7, 51,35,39,15, 53,43,47,23}};
+static  double matA_arr2d[16]= {
+    2,1,-2,-1,
+    1,2,-1,-2,
+    -2,-1,2,1,
+    -1,-2,1,2};
+static  double matB_arr2d[16]= {
+    2,-2,1,-1,
+    -2,2,-1,1,
+    1,-1,2,-2,
+    -1, 1,-2,2};
+static  double matC_arr2d[16]= {
+    2,1,-2,-1,
+    -2,-1,2,1,
+    1,2,-1,-2,
+    -1,-2,1,2};//这个矩阵不是对称的！！！，存储顺序很重要
+static  double matM_arr2d[12*12]= {
+    4,2,2,1, 0,0,0,0, 0,0,0,0,
+    2,4,1,2, 0,0,0,0, 0,0,0,0,
+    2,1,4,2, 0,0,0,0, 0,0,0,0,
+    1,2,2,4, 0,0,0,0, 0,0,0,0,
+    0,0,0,0, 4,2,2,1, 0,0,0,0,
+    0,0,0,0, 2,4,1,2, 0,0,0,0,
+    0,0,0,0, 2,1,4,2, 0,0,0,0,
+    0,0,0,0, 1,2,2,4, 0,0,0,0,
+    0,0,0,0, 0,0,0,0, 4,2,2,1,
+    0,0,0,0, 0,0,0,0, 2,4,1,2,
+    0,0,0,0, 0,0,0,0, 2,1,4,2,
+    0,0,0,0, 0,0,0,0, 1,2,2,4,
+    };//这个矩阵是对称的，无所谓存储顺序
+
+
 
 void prinfMortonCode(const uint64_t xyzCode, const uint64_t &depth, bool isXYZ){
     //depth是当前单元深度,xyzCode是当前单元的morton编码
@@ -51,8 +111,8 @@ uint64_t neighborMortonCode(uint64_t xyzCode, const uint64_t &depth){
     //遍历完全部深度(depth==1),还没找到相异位,返回原来的xscode,注意检测
     return xyzCode;
 }
-
-void assignNeighborMortonCode(const uint64_t &currentCode, const uint64_t &depth, uint64_t* assignedCodetrs){   //赋值相同深度的6个相邻单元assignedCodetrs（x同胞，y同胞，z同胞，x邻居，y邻居，z邻居）
+void assignNeighborMortonCode(const uint64_t &currentCode, const uint64_t &depth, uint64_t* assignedCodetrs, bool inOrder){   //赋值相同深度的6个相邻单元assignedCodetrs（x同胞，y同胞，z同胞，x邻居，y邻居，z邻居）
+//如果返回值等于输入值，说明没有邻居，在单元边缘
     uint64_t xCode, yCode, zCode;
     char string[64]={0};
     if (depth <1){
@@ -68,5 +128,33 @@ void assignNeighborMortonCode(const uint64_t &currentCode, const uint64_t &depth
     assignedCodetrs[3] = libmorton::morton3D_64_encode(neighborMortonCode(xCode, depth), yCode, zCode); //x方向邻居的父节点编码(0-7)
     assignedCodetrs[4] = libmorton::morton3D_64_encode(xCode, neighborMortonCode(yCode, depth), zCode);
     assignedCodetrs[5] = libmorton::morton3D_64_encode(xCode, yCode, neighborMortonCode(zCode, depth));
+    if (inOrder) {//如果需要排序, 就计算一下
+        uint64_t temp;
+        //把id0,id3 挪到id0,id1
+        temp=assignedCodetrs[1];
+        if (currentCode &0b1){//本单元在右边，同胞在左边，把邻居x移动到id1,id0不动
+            assignedCodetrs[1]=assignedCodetrs[3];
+            assignedCodetrs[3]=temp;
+        }else{
+            assignedCodetrs[1]=assignedCodetrs[0];
+            assignedCodetrs[0]=assignedCodetrs[3];
+            assignedCodetrs[3]=temp;
+        }//endif x
+        //id3,id4,挪到id2,id3
+        temp=assignedCodetrs[2];
+        if (currentCode &0b10){//本单元在右边，同胞在左边，把邻居y移动到id3,id2不动
+            assignedCodetrs[2]=assignedCodetrs[3];
+            assignedCodetrs[3]=assignedCodetrs[4];
+        }else{
+            assignedCodetrs[2]=assignedCodetrs[4];
+        }//endif y
+        //id4,id5,挪到id4,id5
+        if(currentCode &0b100){//本单元在右边，同胞在左边，把邻居z移动到id5,id4不动
+            assignedCodetrs[4]=temp;
+        }else{
+            assignedCodetrs[4]=assignedCodetrs[5];
+            assignedCodetrs[5]=temp;
+        }//endif z
+    }//endIF
 }
 #endif

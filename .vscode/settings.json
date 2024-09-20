@@ -88,9 +88,23 @@
         "valarray": "cpp",
         "alignedvector3": "cpp",
         "bitset": "cpp",
-        "fft": "cpp"
+        "fft": "cpp",
+        "cassert": "cpp",
+        "sparse": "cpp",
+        "core": "cpp",
+        "geometry": "cpp",
+        "adolcforward": "cpp",
+        "autodiff": "cpp",
+        "bvh": "cpp",
+        "eulerangles": "cpp",
+        "kroneckerproduct": "cpp",
+        "mprealsupport": "cpp",
+        "openglsupport": "cpp",
+        "specialfunctions": "cpp",
+        "splines": "cpp"
     },
     "cmake.configureOnOpen": true,
     "cmake.ignoreCMakeListsMissing": true,
-    "C_Cpp.errorSquiggles": "disabled"
+    "C_Cpp.errorSquiggles": "disabled",
+    "Codegeex.RepoIndex": true
 }

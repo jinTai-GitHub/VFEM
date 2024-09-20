@@ -6,30 +6,30 @@ import matplotlib.pyplot as plt
 from matplotlib import colors
 plt.rcParams['font.sans-serif']=['Times New Roman']#设置字体
 
-def plotHexahedron(x,y,z,halfSize,ax):
+def plotHexahedron(x,y,z,halfSize,ax,zorder=0):
     #绘制三维六面体素
     #xy面
     ax.plot([x-halfSize, x+halfSize, x+halfSize, x-halfSize, x-halfSize],
             [y-halfSize, y-halfSize, y+halfSize, y+halfSize, y-halfSize],
-            [z-halfSize, z-halfSize, z-halfSize, z-halfSize, z-halfSize], color='k')
+            [z-halfSize, z-halfSize, z-halfSize, z-halfSize, z-halfSize], color='k',zorder=zorder)
     #上面
     ax.plot([x-halfSize, x+halfSize, x+halfSize, x-halfSize, x-halfSize],
             [y-halfSize, y-halfSize, y+halfSize, y+halfSize, y-halfSize],
-            [z+halfSize, z+halfSize, z+halfSize, z+halfSize, z+halfSize], color='k')
+            [z+halfSize, z+halfSize, z+halfSize, z+halfSize, z+halfSize], color='k',zorder=zorder)
     #xz面
     ax.plot([x-halfSize, x+halfSize, x+halfSize, x-halfSize, x-halfSize],
             [y-halfSize, y-halfSize, y-halfSize, y-halfSize, y-halfSize],
-            [z-halfSize, z-halfSize, z+halfSize, z+halfSize, z-halfSize], color='k')
+            [z-halfSize, z-halfSize, z+halfSize, z+halfSize, z-halfSize], color='k',zorder=zorder)
     ax.plot([x-halfSize, x+halfSize, x+halfSize, x-halfSize, x-halfSize],
             [y+halfSize, y+halfSize, y+halfSize, y+halfSize, y+halfSize],
-            [z-halfSize, z-halfSize, z+halfSize, z+halfSize, z-halfSize], color='k')
+            [z-halfSize, z-halfSize, z+halfSize, z+halfSize, z-halfSize], color='k',zorder=zorder)
     #yz面
     ax.plot([x-halfSize, x-halfSize, x-halfSize, x-halfSize, x-halfSize],
             [y-halfSize, y-halfSize, y+halfSize, y+halfSize, y-halfSize],
-            [z-halfSize, z+halfSize, z+halfSize, z-halfSize, z-halfSize], color='k')
+            [z-halfSize, z+halfSize, z+halfSize, z-halfSize, z-halfSize], color='k',zorder=zorder)
     ax.plot([x+halfSize, x+halfSize, x+halfSize, x+halfSize, x+halfSize],
             [y-halfSize, y-halfSize, y+halfSize, y+halfSize, y-halfSize],
-            [z-halfSize, z+halfSize, z+halfSize, z-halfSize, z-halfSize], color='k')
+            [z-halfSize, z+halfSize, z+halfSize, z-halfSize, z-halfSize], color='k',zorder=zorder)
 
 if __name__ == '__main__':
     #读取数据
@@ -50,7 +50,7 @@ if __name__ == '__main__':
     maxDepth=6
     print(f"baseNum: {2**(maxDepth*3)}")
     color = data[:,-1].copy()
-    data[:,-1] = 1.0/np.power(2.0, data[:,-1]) # 转化为halfSize
+    data[:,-1] = 64/np.power(2.0, data[:,-1]) # 转化为halfSize
     #绘制三维图
     fig = plt.figure(dpi=200,figsize=(4,3))
     ax = fig.add_subplot(111, projection='3d')
@@ -75,12 +75,16 @@ if __name__ == '__main__':
         ]
     cmap = colors.ListedColormap(blue_to_red_gradient)
     norm = colors.BoundaryNorm([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], cmap.N)
-    s3d=ax.scatter(data[:,0], data[:,1], data[:,2], s=20*Len*data[:,-1], c=color, cmap=cmap, norm=norm,marker='o')
-    #绘制colorbar
-    plt.title('Octree Plot', fontsize=12)
-    plt.colorbar(s3d,ticks=range(10), label='Depth', cmap=cmap, norm=norm)
-    # for i in range(data.shape[0]):
-    #     plotHexahedron(data[i,0], data[i,1], data[i,2], data[i,3], ax)
+    if True:
+        # s3d=ax.scatter(data[:,0], data[:,1], data[:,2], s=20*Len*data[:,-1], c=color, cmap=cmap, norm=norm,marker='o')
+        s3d=ax.scatter(data[:,0], data[:,1], data[:,2], c=color, cmap=cmap, norm=norm,marker='o')
+        # 绘制colorbar
+        plt.title('Octree Plot', fontsize=12)
+        plt.colorbar(s3d,ticks=range(10), label='Depth', cmap=cmap, norm=norm)
+    else:
+        for i in range(data.shape[0]):
+            plotHexahedron(data[i,0], data[i,1], data[i,2], data[i,3], ax, zorder=data[i,3])
+        ax.plot([64, 64], [0, 64], [64, 64], color='r',zorder=10)
     ax.set_xlabel('X')
     ax.set_ylabel('Y')
     ax.set_zlabel('Z')
