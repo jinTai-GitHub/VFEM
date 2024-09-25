@@ -543,7 +543,7 @@ namespace vectorFEM{
         }
         /*压缩，只保留上三角*/
         this->sparseMatrixPtr->makeCompressed();//压缩矩阵
-        this->upperSparseMatrix =this->sparseMatrixPtr->triangularView<Eigen::Upper>();//取上半，带对角线
+        this->upperSparseMatrix = this->sparseMatrixPtr->triangularView<Eigen::Upper>();//取上半，带对角线
         /*上半边的矩阵赋值给3元组*/
         this->triplet_rows = new size_t[this->upperSparseMatrix.nonZeros()];
         this->triplet_cols = new size_t[this->upperSparseMatrix.nonZeros()];

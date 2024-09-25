@@ -1,5 +1,6 @@
 ﻿#ifndef OctreeSupport_h
 #define OctreeSupport_h
+#include "base.h"
 #include <stdlib.h>//库函数itoa
 #include <cstdint>//use type uint32_t
 #include <complex>
@@ -10,6 +11,9 @@
 #include "include/eigen3/Eigen/Geometry"
 #include "include/eigen3/Eigen/Sparse"
 #include "include/libmorton/morton.h"
+#include "greenFuncField.h"
+// #include "D:/Programs/buildLibs/mumps/5.7.3/include/zmumps_c.h"//mumps库
+#include "E:/Documents/Auther_JintaiPhD/code/VFEM/src/include/libSolverMUMPS/solverMUMPS.cpp"
 typedef std::complex<double> COMPLEX128_t;
 
 #ifndef FaceIndex
@@ -36,7 +40,7 @@ static const int faceEdgeNeighborIndex[12] = {7,9, 6,8, 1,11, 0,10, 3,5, 2,4};
 //faceCenterIndex[i]表示第FaceIndex个面的中心点索引, 索引的对象是单元的八个顶点
 static const int faceCenterIndex[12] = {0,6, 1,7, 0,5, 2,7, 0,3, 4,7};
 //子节点在父节点棱边的索引, 索引的对象是12条棱边
-static  int childEdgeIndex[8][12] = {
+static const int childEdgeIndex[8][12] = {
     { 0,28,24,48,  8,36,32,50, 16,44,40,52},
     { 1,29,25,49, 32,50,12,38, 44,18,52,42},
     {28, 2,48,26,  9,37,33,51, 40,52,20,46},
@@ -45,22 +49,22 @@ static  int childEdgeIndex[8][12] = {
     {25,49, 5,31, 50,34,38,14, 45,19,53,43},
     {48,26,30, 6, 37,11,51,35, 41,53,21,47},
     {49,27,31, 7, 51,35,39,15, 53,43,47,23}};
-static  double matA_arr2d[16]= {
+static double matA_arr2d[16]= {
     2,1,-2,-1,
     1,2,-1,-2,
     -2,-1,2,1,
     -1,-2,1,2};
-static  double matB_arr2d[16]= {
+static double matB_arr2d[16]= {
     2,-2,1,-1,
     -2,2,-1,1,
     1,-1,2,-2,
     -1, 1,-2,2};
-static  double matC_arr2d[16]= {
+static double matC_arr2d[16]= {
     2,1,-2,-1,
     -2,-1,2,1,
     1,2,-1,-2,
     -1,-2,1,2};//这个矩阵不是对称的！！！，存储顺序很重要
-static  double matM_arr2d[12*12]= {
+static double matM_arr2d[12*12]= {
     4,2,2,1, 0,0,0,0, 0,0,0,0,
     2,4,1,2, 0,0,0,0, 0,0,0,0,
     2,1,4,2, 0,0,0,0, 0,0,0,0,
@@ -74,6 +78,20 @@ static  double matM_arr2d[12*12]= {
     0,0,0,0, 0,0,0,0, 2,1,4,2,
     0,0,0,0, 0,0,0,0, 1,2,2,4,
     };//这个矩阵是对称的，无所谓存储顺序
+
+static const int transFlag[12][2]={
+    {BOTTOM,FRONT},{BOTTOM,BACK},{FRONT,TOP},{BACK,TOP},
+    {LEFT, BOTTOM},{LEFT, TOP},{BOTTOM, RIGHT},{TOP, RIGHT},
+    {FRONT, LEFT},{FRONT,RIGHT},{LEFT,BACK},{RIGHT,BACK}
+};
+static const int cellBorEdge[12][2]={
+    {1,2},{0,3},{0,3},{1,2},
+    {5,6},{4,7},{4,7},{5,6},
+    {9,10},{8,11},{8,11},{9,10}};
+static const int addEdgeOfEi[12][2]={
+    {2,0},{2,1},{0,3},{1,3},
+    {4,6},{6,5},{4,7},{5,7},
+    {10,8},{10,9},{8,11},{9,11}};
 
 
 

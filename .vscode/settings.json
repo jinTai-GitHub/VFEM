@@ -101,7 +101,15 @@
         "mprealsupport": "cpp",
         "openglsupport": "cpp",
         "specialfunctions": "cpp",
-        "splines": "cpp"
+        "splines": "cpp",
+        "numericaldiff": "cpp",
+        "polynomials": "cpp",
+        "matrixfunctions": "cpp",
+        "cfenv": "cpp",
+        "cinttypes": "cpp",
+        "memory_resource": "cpp",
+        "regex": "cpp",
+        "variant": "cpp"
     },
     "cmake.configureOnOpen": true,
     "cmake.ignoreCMakeListsMissing": true,
