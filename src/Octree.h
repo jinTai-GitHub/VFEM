@@ -110,6 +110,7 @@ class Octree{
     void getNeighborNodes(OcTreeCell* &node, const uint64_t & depth, std::vector<OcTreeCell*>& neighborNodes);
     void subdivideByECcheck(const double ECtolerance, const uint64_t maxDepth, const uint64_t minDepth);
     void subdivideBalanced();
+    void subdivideWithMetralFunc(uint64_t MaxDepth, COMPLEX128_t metrial, std::function<bool(double, double, double)> isInRangeFunc);
     void saveToFile_csv(std::string filename);
     //遍历全部叶子单元棱边并编号，只包含叶子单元的叶子棱边
     void updateTotalLeafEdgeIndex(); 

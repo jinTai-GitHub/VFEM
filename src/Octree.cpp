@@ -314,17 +314,46 @@ void OcTreeCell::setMetrialWithFunc(std::function<COMPLEX128_t(double, double, d
 
 void OcTreeCell::divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &minDepth, COMPLEX128_t metrial, std::function<bool(double, double, double)> isInRangeFunc)
 {
-    // if (this->isLeaf()) {
-    //     //如果剖分后自己的八个子节点中有子节点调用isInRangeFunc为false，则可以剖分后再调用这个函数
-    //     vec3 childCenter[8];
-    //     for (int i = 0; i < 8; ++i) {
-            
-    //     }
-    // }else{
-    //     for (int i = 0; i < 8; ++i) {
-    //         this->childrenPtr[i]->divideWithMetralFunc(MaxDepth, minDepth, metrial, divideFunc);
-    //     }//endfor
-    // }//endif
+    printf("call divideWithMetralFunc in cell(%.3f, %.3f, %.3f)\n", this->center.x, this->center.y, this->center.z);
+    if (this->isLeaf()) {
+        //如果剖分后自己的八个子节点中有子节点调用isInRangeFunc为false，则可以剖分后再调用这个函数
+        if (this->depth < MaxDepth) {//如果深度没达到最大，检查要不要剖分后赋值
+            vec3 childLoc;
+            bool thisDivide = false;
+            bool childCall[8];
+            for (int i = 0; i < 8; ++i) {
+                //判断子节点，检查的是本单元的八个顶点，确定子单元还要不要继续检查
+                //如果八个顶点全在范围内，则本单元也不需要剖分
+                if (isInRangeFunc(this->vertexPtr[i]->x, this->vertexPtr[i]->y, this->vertexPtr[i]->z)) {
+                    childCall[i] = false;//不需要检查这个子节点
+                }else{
+                    childCall[i] = true;//需要检查子节点是还要继续剖分
+                    thisDivide = true;//本节点需要剖分
+                }//endif
+            }//endfor 8 child
+            //判断本单元是否剖分，如果8个子单元全在范围内，则本单元不需要剖分
+            if (thisDivide) {
+                this->subdivide(MaxDepth, minDepth);
+                for (int i = 0; i < 8; ++i) {
+                    if (childCall[i]) {
+                        this->childrenPtr[i]->divideWithMetralFunc(MaxDepth, minDepth, metrial, isInRangeFunc);
+                    }//endif
+                }//endfor
+            }else{
+                this->metrial = metrial;
+                printf("metrial:(%.5f, %.3f), cell(%.3f, %.3f, %.3f)\n", this->metrial.real(),this->metrial.imag(), this->center.x, this->center.y, this->center.z);
+            }//endif 
+        }else{//已经到极限了，不用再剖分了，直接检查这个单元，并赋值
+            if (isInRangeFunc(this->center.x, this->center.y, this->center.z)) {
+                this->metrial = metrial;
+                printf("metrial:(%.5f, %.3f), cell(%.3f, %.3f, %.3f)\n", this->metrial.real(),this->metrial.imag(), this->center.x, this->center.y, this->center.z);
+            }//endif         
+        }//endif
+    }else{
+        for (int i = 0; i < 8; ++i) {
+            this->childrenPtr[i]->divideWithMetralFunc(MaxDepth, minDepth, metrial, isInRangeFunc);
+        }//endfor
+    }//endif
 }
 
 void OcTreeCell::getTransFromMat(Eigen::SparseMatrix<double> &modifiedMat, std::vector<BinEdge *> &totalEdgesPtr)
@@ -458,7 +487,6 @@ Octree::Octree(vec3 center,COMPLEX128_t metrial, vec3 halfSize, uint64_t maxDept
     //初始化刚度矩阵序列
     this->matK_depth.resize(this->maxDepth+1);
     this->matM_depth.resize(this->maxDepth+1);
-    PRINT_LINE_NUMBER();
     double lx,ly,lz;
     for (int idx = 0; idx < this->maxDepth+1; ++idx) {
         lx = 2*this->halfSize.x / std::pow(2, idx);
@@ -475,7 +503,6 @@ Octree::Octree(vec3 center,COMPLEX128_t metrial, vec3 halfSize, uint64_t maxDept
                                 OcTreeCell::matA/(ly*lz)+OcTreeCell::matB/(lx*lx);
         this->matK_depth[idx] *= (lx*ly*lz)/6;
         this->matM_depth[idx] = OcTreeCell::matMbase*(lx*ly*lz)/36;
-    PRINT_LINE_NUMBER();
     }
 }
 
@@ -585,7 +612,13 @@ void Octree::subdivideBalanced(){
             }//endfor 检查三个不同级别节点并分割一次
         }//endfor 遍历全部叶子节点
     }//endWhile
-}//endFunc
+}
+void Octree::subdivideWithMetralFunc(uint64_t MaxDepth, COMPLEX128_t metrial, std::function<bool(double, double, double)> isInRangeFunc)
+{
+    MaxDepth = MaxDepth <= this->maxDepth ? MaxDepth:this->maxDepth;
+    this->root->divideWithMetralFunc(MaxDepth, this->minDepth, metrial, isInRangeFunc);
+}
+// endFunc
 
 void Octree::saveToFile_csv(std::string filename){
     //把网格的信息输出到csv文件里

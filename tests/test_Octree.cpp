@@ -17,15 +17,20 @@ COMPLEX128_t cellEC(double x, double y, double z) {
         return 0.01;
     }
 }
-
+bool groundRange(double x, double y, double z) {
+    return z>0;
+}
+bool embededLayerRange(double x, double y, double z) {
+    return z>40 && z<50;
+}
 
 void test_Octree() {
     // Test case 1: Create an Octree with a given center, halfSize, maxDepth, and minDepth
     vec3 scale(1, 1, 1);
     vec3 halfSize(1564*scale.x, 1564*scale.y, 1564*scale.z);
     vec3 center(0, 0, 0);
-    int64_t maxDepth=20;//6
-    int64_t minDepth=1;
+    int64_t maxDepth=15;//6
+    int64_t minDepth=5;
     std::cout << "test cases 0 pass" << std::endl;
     OctreeVFEM octree(center, 1e-9, halfSize, maxDepth, minDepth);
     assert(octree.maxDepth == maxDepth);
@@ -86,7 +91,9 @@ void test_Octree() {
     // printf("containPt Num: %lld\n", octree.containPointsPtrSize());
 
 
-
+    // octree.setMetrialWithFunc(cellEC);// Test case 3: Evaluate the electric field at a point
+    octree.subdivideWithMetralFunc((uint64_t)10, 0.01, groundRange);
+    octree.subdivideWithMetralFunc((uint64_t)10, 0.1, embededLayerRange);
     printf("start subDivideByECcheck\n");
     octree.subdivideByECcheck(1e-2, maxDepth, 2);
     printf("containPt Num: %lld\n", octree.containPointsPtrSize());
