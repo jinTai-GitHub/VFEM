@@ -7,15 +7,27 @@
 void testMap(Eigen::Map<Eigen::Matrix2d> matA, int x) {
     matA(0,0)=x;
 }
+COMPLEX128_t cellEC(double x, double y, double z) {
+    if (z<0)
+    {   return 1e-9;
+    }else if (z>40 && z<50)
+    {
+        return 0.1;
+    }else{
+        return 0.01;
+    }
+}
+
 
 void test_Octree() {
     // Test case 1: Create an Octree with a given center, halfSize, maxDepth, and minDepth
     vec3 scale(1, 1, 1);
-    vec3 halfSize(64*scale.x, 64*scale.y, 64*scale.z);
-    int64_t maxDepth=6;//6
+    vec3 halfSize(1564*scale.x, 1564*scale.y, 1564*scale.z);
+    vec3 center(0, 0, 0);
+    int64_t maxDepth=20;//6
     int64_t minDepth=1;
     std::cout << "test cases 0 pass" << std::endl;
-    OctreeVFEM octree(halfSize, 1e-9, halfSize, maxDepth, minDepth);
+    OctreeVFEM octree(center, 1e-9, halfSize, maxDepth, minDepth);
     assert(octree.maxDepth == maxDepth);
     assert(octree.minDepth == minDepth);
     std::cout << "test cases 1 pass" << std::endl;
@@ -34,12 +46,7 @@ void test_Octree() {
     assert(matB(0,0) == 123456); assert(arr[0] == 123456);
 
     // Test case 2: Add points to the Octree
-    int64_t len1d = std::pow(2, maxDepth);
-    COMPLEX128_t* EC3dInArray = new COMPLEX128_t[len1d*len1d*len1d]();
-    for (int64_t i = 0; i < len1d*len1d*len1d; i++) {EC3dInArray[i] = 1.0;}
-    octree.setEC3d(EC3dInArray, len1d*len1d*len1d);
     #if true
-    octree.addEC3dToTree();
     //因为最小深度设置的1，所以只有8个点
     //保存的第一个文件，应该只有8个点
     Eigen::SparseMatrix<double> matFT;
@@ -61,22 +68,24 @@ void test_Octree() {
 
     #if true
     // 增加一些电导率点，然后进行ECcheck
-    printf("containPt Num: %lld\n", octree.containPointsPtrSize());
-    octree.addExtraPoint(Point(1*scale.x, 1*scale.y, 1*scale.z, 1, NULL));
-    printf("containPt Num: %lld\n", octree.containPointsPtrSize());
-    octree.addExtraPoint(Point(2*scale.x, 2*scale.y, 2*scale.z, 5, NULL));
-    octree.addExtraPoint(Point(3*scale.x, 3*scale.y, 3*scale.z, 3, NULL));
-    octree.addExtraPoint(Point(64*scale.x, 64*scale.y, 64*scale.z, 3,NULL));
-    octree.addExtraPoint(Point(63*scale.x, 63*scale.y, 63*scale.z, 6,NULL));
-    octree.addExtraPoint(Point(127*scale.x, 127*scale.y, 127*scale.z, 3,NULL));
-    octree.addExtraPoint(Point(126*scale.x, 126*scale.y, 126*scale.z, 6,NULL));
-    octree.addExtraPoint(Point(125*scale.x, 125*scale.y, 125*scale.z, 4,NULL));
-    octree.addExtraPoint(Point(128*scale.x, 128*scale.y, 128*scale.z, 5,NULL));
+    // printf("containPt Num: %lld\n", octree.containPointsPtrSize());
+    // octree.addExtraPoint(Point(1*scale.x, 1*scale.y, 1*scale.z, 1, NULL));
+    // printf("containPt Num: %lld\n", octree.containPointsPtrSize());
+    // octree.addExtraPoint(Point(2*scale.x, 2*scale.y, 2*scale.z, 5, NULL));
+    // octree.addExtraPoint(Point(3*scale.x, 3*scale.y, 3*scale.z, 3, NULL));
+    // octree.addExtraPoint(Point(64*scale.x, 64*scale.y, 64*scale.z, 3,NULL));
+    // octree.addExtraPoint(Point(63*scale.x, 63*scale.y, 63*scale.z, 6,NULL));
+    // octree.addExtraPoint(Point(127*scale.x, 127*scale.y, 127*scale.z, 3,NULL));
+    // octree.addExtraPoint(Point(126*scale.x, 126*scale.y, 126*scale.z, 6,NULL));
+    // octree.addExtraPoint(Point(125*scale.x, 125*scale.y, 125*scale.z, 4,NULL));
+    // octree.addExtraPoint(Point(128*scale.x, 128*scale.y, 128*scale.z, 5,NULL));
 
-    octree.addExtraPoint(Point(1280*scale.x, 128*scale.y, 128*scale.z, 5,NULL));
-    octree.addExtraPoint(Point(128*scale.x, 1280*scale.y, 128*scale.z, 5,NULL));
-    octree.addExtraPoint(Point(128*scale.x, 128*scale.y, 1280*scale.z, 5,NULL));
-    printf("containPt Num: %lld\n", octree.containPointsPtrSize());
+    // octree.addExtraPoint(Point(1280*scale.x, 128*scale.y, 128*scale.z, 5,NULL));
+    // octree.addExtraPoint(Point(128*scale.x, 1280*scale.y, 128*scale.z, 5,NULL));
+    // octree.addExtraPoint(Point(128*scale.x, 128*scale.y, 1280*scale.z, 5,NULL));
+    // printf("containPt Num: %lld\n", octree.containPointsPtrSize());
+
+
 
     printf("start subDivideByECcheck\n");
     octree.subdivideByECcheck(1e-2, maxDepth, 2);
@@ -89,6 +98,7 @@ void test_Octree() {
     octree.saveToFile_csv("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/test_Octree_div03.csv");
     #endif
 
+    octree.setMetrialWithFunc(cellEC);// Test case 3: Evaluate the electric field at a point
     // VFEM
     octree.updateTotalLeafEdgeIndex();
     std::vector<double> freqs;
@@ -104,17 +114,19 @@ void test_Octree() {
     COMPLEX128_t backgroudEC=1e-9;
     octree.setBackgroundEC(backgroudEC);
     PRINT_LINE_NUMBER();
+    octree.applyBoundaryCondition();
+    PRINT_LINE_NUMBER();
     octree.evalPrimaryField_MagSource(evalMagField);
     PRINT_LINE_NUMBER();
-    octree.assembleSystemMatrx();
+    bool IsSymmetric=true;
+    octree.assembleSystemMatrx(IsSymmetric);
     PRINT_LINE_NUMBER();
-    octree.solveWithMUMPS();
+    octree.solveWithMUMPS(IsSymmetric);
     PRINT_LINE_NUMBER();
     std::cout << "All test cases pass" << std::endl;
     std::cout << "========================================" << std::endl;
     std::cout << "========!!!   Quest Clear   !!!=========" << std::endl;
     std::cout << "========================================" << std::endl;
-    delete[] EC3dInArray;
 }
 
 int main() {

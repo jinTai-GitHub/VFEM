@@ -25,6 +25,7 @@ static const int neighBorFaceID[6] = {RIGHT, LEFT, BACK, FRONT, TOP, BOTTOM};
 
 #define withOrder true
 #define withoutOrder false
+#define ISBOUND -1
 
 //edgeStartIndex[i]表示第i条边的起点索引, 8个顶点按照zorder索引顺序，0代表000，7代表111
 #define buildTest true

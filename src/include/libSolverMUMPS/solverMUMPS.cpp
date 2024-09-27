@@ -115,7 +115,7 @@ int callMPI_Finalize(){
     return ierr;
 }
 
-void MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> Amat, Eigen::Map<Eigen::VectorXcd> xdelta,Eigen::Map<Eigen::VectorXcd> ydelta, bool showInfoFlag){
+void MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> Amat, Eigen::Map<Eigen::VectorXcd> xdelta,Eigen::Map<Eigen::VectorXcd> ydelta,bool IsSymmetric, bool showInfoFlag){
     /* When compiling with -DINTSIZE64, MUMPS_INT is 64-bit but MPI
    ilp64 versions may still require standard int for C interface. */
     /* MUMPS_INT myid, ierr; */
@@ -157,7 +157,12 @@ void MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> Amat, Eigen::Map<
     /* Initialize a MUMPS instance. Use MPI_COMM_WORLD */
     ZMUMPS_STRUC_C id;
     id.comm_fortran=USE_COMM_WORLD;//5.1.4 Control of parallelism (COMM, PAR)
-    id.par=1; id.sym=0; //sym=0 ,当作非对称矩阵算，暂时先这样 sym=2,对称的只输入一半
+    id.par=1; 
+    if(IsSymmetric){
+        id.sym=2; //sym=0 ,当作非对称矩阵算，暂时先这样 sym=2,对称的只输入一半
+    }else{
+        id.sym=0; //sym=0 ,当作非对称矩阵算，暂时先这样 sym=2,对称的只输入一半
+    }
     id.job=JOB_INIT;
     std::cout << __FILE__ << ", Line: " << __LINE__ << std::endl;
     zmumps_c(&id); //看起来这句话是执行，上面是输入参数，初始化实例，但是这时候只是初始化

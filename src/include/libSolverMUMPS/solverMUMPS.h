@@ -37,7 +37,7 @@ typedef std::complex<double> COMPLEX128_t;
 /// @param rhsLen 右端项 rhs长度
 /// @param outPtr 输出数组指针 
 // / @param showInfoFlag =False(default) 是否cout计算信息
-void MUMPS_slover(size_t* irnDataPtr, size_t* jcnDataPtr, COMPLEX128_t* sysValuePtr, size_t sysLen, COMPLEX128_t* rhsValuePtr,COMPLEX128_t* outPtr, size_t rhsLen, bool showInfoFlag=false);
+void MUMPS_slover(size_t* irnDataPtr, size_t* jcnDataPtr, COMPLEX128_t* sysValuePtr, size_t sysLen, COMPLEX128_t* rhsValuePtr,COMPLEX128_t* outPtr, size_t rhsLen,bool IsSymmetric, bool showInfoFlag=false);
 
 /// @brief 求解 稀疏Amat*xdelta=ydelta, 使用map到原来的eigen3矩阵 实现超高速的赋值
 /// @param Amat 稀疏矩阵 Eigen::Map< SparseMatrixType >::Map	(Index rows, Index cols, Index nnz,StorageIndex * 	outerIndexPtr,StorageIndex * 	innerIndexPtr,Scalar * 	valuePtr,StorageIndex * 	innerNonZerosPtr = 0 )	
