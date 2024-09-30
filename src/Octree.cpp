@@ -23,13 +23,13 @@ void BinEdge::print()
 {   
     printf("_");
     if (this->isLeaf()){
-        printf("(%.2f,%.2f,%.2f)->(%.2f,%.2f,%.2f)", this->startPtr->x, this->startPtr->y, this->startPtr->z, this->endPtr->x, this->endPtr->y, this->endPtr->z);
+        printf("(%.1f, %.1f, %.1f)->(%.1f, %.1f, %.1f)", this->startPtr->x, this->startPtr->y, this->startPtr->z, this->endPtr->x, this->endPtr->y, this->endPtr->z);
     }
     else{
         if(this->startPtr==nullptr) printf("startPtr is nullptr");
-        printf("(%.2f,%.2f,%.2f)->", this->startPtr->x, this->startPtr->y, this->startPtr->z);
-        printf("(%.2f,%.2f,%.2f)->", this->centerPtr->x, this->centerPtr->y, this->centerPtr->z);
-        printf("(%.2f,%.2f,%.2f)", this->endPtr->x, this->endPtr->y, this->endPtr->z);
+        printf("(%.1f, %.1f, %.1f)->", this->startPtr->x, this->startPtr->y, this->startPtr->z);
+        printf("(%.1f, %.1f, %.1f)->", this->centerPtr->x, this->centerPtr->y, this->centerPtr->z);
+        printf("(%.1f, %.1f, %.1f)", this->endPtr->x, this->endPtr->y, this->endPtr->z);
     }//endif
     printf("_\n");
 }
@@ -48,6 +48,7 @@ bool BinEdge::setLeafIndex(const uint64_t &Index, std::list<BinEdge*> &edgePtrLi
 
 void BinEdge::getFieldCoeff(std::vector<double> &coeffs, std::vector<BinEdge *> &edgePtrs, double scale)
 {
+    // printf("depth=%d, scale=%.2f\n", this->depth, scale);
     if(this->isLeaf()){
         coeffs.push_back(scale*1.0);
         edgePtrs.push_back(this);
@@ -65,11 +66,24 @@ uint64_t BinEdge::getLeafNum(){
     }
 }
 
+void BinEdge::getLeafIndex(std::vector<uint64_t> &leafIndexList)
+{
+    if(this->isLeaf()){
+        leafIndexList.push_back(this->index);
+    }else{
+        this->childernPtr[0]->getLeafIndex(leafIndexList);
+        this->childernPtr[1]->getLeafIndex(leafIndexList);
+    }
+}
+
 //类静态成员，全部的类成员共享，这是是赋值(copy),会创建新内存
 Eigen::Matrix4d OcTreeCell::matA = Eigen::Map<Eigen::Matrix4d, Eigen::RowMajor>(&matA_arr2d[0], 4, 4);
 Eigen::Matrix4d OcTreeCell::matB = Eigen::Map<Eigen::Matrix4d, Eigen::RowMajor>(&matB_arr2d[0], 4, 4);//K1.dot(K2) 点乘； K1*K2 矩阵乘法
 Eigen::Matrix4d OcTreeCell::matC = Eigen::Map<Eigen::Matrix4d>(&matC_arr2d[0], 4, 4).transpose();//K1.transpose()转置
 Eigen::Matrix<double,12,12> OcTreeCell::matMbase = Eigen::Map<Eigen::Matrix<double,12,12>>(&matM_arr2d[0], 12, 12);
+const int OcTreeCell::xi[12] = {0,0,0,0, -1,-1,1,1, -1,1,-1,1};
+const int OcTreeCell::eta[12] ={-1,1,-1,1, 0,0,0,0, -1,-1,1,1};
+const int OcTreeCell::zeta[12] ={-1,-1,1,1, -1,1,-1,1, 0,0,0,0};
 
 OcTreeCell::OcTreeCell(vec3 center, COMPLEX128_t metrial, vec3 halfSize, size_t depth, uint64_t mortonCode,  OcTreeCell* parent): center(center), metrial(metrial), halfSize(halfSize), depth(depth), mortonCode(mortonCode), parent(parent), childrenPtr(NULL), innerEdgePtr(NULL), faceCenterPtr(NULL), faceEdgePtr(NULL) {
     //mortonCode 最好是知道本节点是父节点是第几个子节点,所以最好是生成时由父节点赋值给自己
@@ -108,12 +122,24 @@ bool OcTreeCell::isLeaf() {
 bool OcTreeCell::contains(const Point* ptr) {
     // 判断点是否在节点内
     return std::abs(ptr->x - this->center.x) <= this->halfSize.x && std::abs(ptr->y - this->center.y) <= this->halfSize.y && std::abs(ptr->z - this->center.z) <= this->halfSize.z;
+}
+bool OcTreeCell::contains(double *inLocPtr, uint64_t locLen)
+{
+    // 判断点是否在节点内
+    return std::abs(inLocPtr[0] - this->center.x) <= this->halfSize.x && std::abs(inLocPtr[1] - this->center.y) <= this->halfSize.y && std::abs(inLocPtr[2] - this->center.z) <= this->halfSize.z;
 };
 int OcTreeCell::inWhichChild(const Point* ptr) {
     // 查找点属于哪个子节点
     int boolx = (ptr->x >= this->center.x) ? 1 : 0;
     int booly = (ptr->y >= this->center.y) ? 1 : 0;
     int boolz = (ptr->z >= this->center.z) ? 1 : 0;
+    return (boolz<<2) | (booly<<1) | boolx;
+}
+int OcTreeCell::inWhichChild(double *inLocPtr, uint64_t locLen)
+{
+    int boolx = (inLocPtr[0] >= this->center.x) ? 1 : 0;
+    int booly = (inLocPtr[1] >= this->center.y) ? 1 : 0;
+    int boolz = (inLocPtr[2] >= this->center.z) ? 1 : 0;
     return (boolz<<2) | (booly<<1) | boolx;
 };
 bool OcTreeCell::addPoint(Point* ptr) {// 添加点到节点
@@ -304,7 +330,6 @@ void OcTreeCell::setMetrialWithFunc(std::function<COMPLEX128_t(double, double, d
 {
     if (this->isLeaf()) {
         this->metrial = metrialFunc(this->center.x, this->center.y, this->center.z);
-        printf("metrial:(%.5f, %.3f), cell(%.3f, %.3f, %.3f)\n", this->metrial.real(),this->metrial.imag(), this->center.x, this->center.y, this->center.z);
     }else{
         for (int i = 0; i < 8; ++i) {
             this->childrenPtr[i]->setMetrialWithFunc(metrialFunc);
@@ -312,49 +337,86 @@ void OcTreeCell::setMetrialWithFunc(std::function<COMPLEX128_t(double, double, d
     }//endif
 }
 
-void OcTreeCell::divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &minDepth, COMPLEX128_t metrial, std::function<bool(double, double, double)> isInRangeFunc)
+void OcTreeCell::divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &minDepth, COMPLEX128_t metrial, std::function<double(double, double, double)> lenToOuterFace)
 {
-    printf("call divideWithMetralFunc in cell(%.3f, %.3f, %.3f)\n", this->center.x, this->center.y, this->center.z);
-    if (this->isLeaf()) {
-        //如果剖分后自己的八个子节点中有子节点调用isInRangeFunc为false，则可以剖分后再调用这个函数
-        if (this->depth < MaxDepth) {//如果深度没达到最大，检查要不要剖分后赋值
-            vec3 childLoc;
-            bool thisDivide = false;
-            bool childCall[8];
-            for (int i = 0; i < 8; ++i) {
-                //判断子节点，检查的是本单元的八个顶点，确定子单元还要不要继续检查
-                //如果八个顶点全在范围内，则本单元也不需要剖分
-                if (isInRangeFunc(this->vertexPtr[i]->x, this->vertexPtr[i]->y, this->vertexPtr[i]->z)) {
-                    childCall[i] = false;//不需要检查这个子节点
-                }else{
-                    childCall[i] = true;//需要检查子节点是还要继续剖分
-                    thisDivide = true;//本节点需要剖分
-                }//endif
-            }//endfor 8 child
-            //判断本单元是否剖分，如果8个子单元全在范围内，则本单元不需要剖分
-            if (thisDivide) {
-                this->subdivide(MaxDepth, minDepth);
+    // lenToOuterFace 调用返回值小于0即该点位于内部，大于0即该点位于外部
+    double maxLenCell = std::sqrt(this->halfSize.x * this->halfSize.x + this->halfSize.y*this->halfSize.y + this->halfSize.z * this->halfSize.z);
+    double lenToOuter = lenToOuterFace(this->center.x, this->center.y, this->center.z);
+    if (lenToOuter < maxLenCell) {//至少有一个子节点在里面
+        //如果单元中心距离外界面距离小于本单元最大距离，说明本单元必定与该界面相交，或者再内部
+        bool isInSide = lenToOuter<0.0;
+        if (this->isLeaf()) {
+            //如果剖分后自己的八个子节点中有子节点调用isInRangeFunc为false，则可以剖分后再调用这个函数
+            if (this->depth < MaxDepth) {
+                //如果深度没达到最大，检查要不要剖分后赋值
+                bool thisDivide = false;
+                bool childCall[8];
                 for (int i = 0; i < 8; ++i) {
-                    if (childCall[i]) {
-                        this->childrenPtr[i]->divideWithMetralFunc(MaxDepth, minDepth, metrial, isInRangeFunc);
+                    //判断子节点，检查的是本单元的八个顶点，确定子单元还要不要继续检查
+                    //如果八个顶点全在范围内，则本单元也不需要剖分
+                    if (lenToOuterFace(this->center.x + this->halfSize.x * ((i & 1) ? 1 : -1),
+                                    this->center.y + this->halfSize.y * ((i & 2) ? 1 : -1),
+                                    this->center.z + this->halfSize.z * ((i & 4) ? 1 : -1)) < 0.0) {
+                        childCall[i] = !isInSide; //这个子节点有点在里面，需要赋值
+                    }else{
+                        childCall[i] = isInSide; //子节点不在里面，剖分后继续检查
+                        thisDivide = true; //存在两类子节点，需要剖分
                     }//endif
+                }//endfor 8 child
+                //判断本单元是否剖分，
+                if (thisDivide) {//需要剖分
+                    this->subdivide(MaxDepth, minDepth);
+                    for (int i = 0; i < 8; ++i) {//剖分后对需要检查的子节点进行赋值
+                        if (childCall[i]) {
+                            this->childrenPtr[i]->divideWithMetralFunc(MaxDepth, minDepth, metrial, lenToOuterFace);
+                        }//endif
+                    }//endfor
+                }else{//如果8个子单元全在范围内，则本单元不需要剖分,直接赋值本单元
+                    this->metrial = metrial;
+                    // printf("    ALLINRANGE___depth:%2d, cell(%8.1f--%8.1f): metral=%.3f\n",
+                    // this->depth,
+                    // this->center.z - this->halfSize.z, this->center.z + this->halfSize.z, metrial.real()
+                    // );
+                }//endif 
+            }else{//已经到深度极限了，不用再剖分了，直接这个单元赋值
+                if(isInSide){
+                    this->metrial = metrial;
+                    // printf("    MAXDEPTH_____depth:%2d, cell(%.1f-%.1f,%.1f-%.1f,%.1f-%.1f): metral=%.3f\n",this->depth,
+                    //     this->center.x - this->halfSize.x, this->center.x + this->halfSize.x,
+                    //     this->center.y - this->halfSize.y, this->center.y + this->halfSize.y,
+                    //     this->center.z - this->halfSize.z, this->center.z + this->halfSize.z, metrial.real()
+                    //     );
+                }//endif
+            }//endif
+        }else{//如果不是叶子节点，检查子节点。
+            for (int i = 0; i < 8; ++i) {
+                this->childrenPtr[i]->divideWithMetralFunc(MaxDepth, minDepth, metrial, lenToOuterFace);
+            }//endfor
+        }//endif
+    }else{//本单元应该在外部，跳过
+        return;
+    }
+}
+void OcTreeCell::subdivideWithDepthConstraint(uint64_t &maxDepth, uint64_t &minDepth,
+std::function<double(double, double, double)> depthOfLoc)
+{
+    if(this->isLeaf()){
+        if(this->depth<maxDepth){
+            uint64_t depth = (uint64_t) floor(depthOfLoc(this->center.x, this->center.y, this->center.z));
+            if(depth> this->depth){
+                this->subdivide(maxDepth, minDepth);
+                for (int i = 0; i < 8; ++i) {
+                    this->childrenPtr[i]->subdivideWithDepthConstraint(maxDepth, minDepth, depthOfLoc);
                 }//endfor
-            }else{
-                this->metrial = metrial;
-                printf("metrial:(%.5f, %.3f), cell(%.3f, %.3f, %.3f)\n", this->metrial.real(),this->metrial.imag(), this->center.x, this->center.y, this->center.z);
-            }//endif 
-        }else{//已经到极限了，不用再剖分了，直接检查这个单元，并赋值
-            if (isInRangeFunc(this->center.x, this->center.y, this->center.z)) {
-                this->metrial = metrial;
-                printf("metrial:(%.5f, %.3f), cell(%.3f, %.3f, %.3f)\n", this->metrial.real(),this->metrial.imag(), this->center.x, this->center.y, this->center.z);
-            }//endif         
+            }//endif
         }//endif
     }else{
         for (int i = 0; i < 8; ++i) {
-            this->childrenPtr[i]->divideWithMetralFunc(MaxDepth, minDepth, metrial, isInRangeFunc);
+            this->childrenPtr[i]->subdivideWithDepthConstraint(maxDepth, minDepth, depthOfLoc);
         }//endfor
     }//endif
 }
+// endfunc
 
 void OcTreeCell::getTransFromMat(Eigen::SparseMatrix<double> &modifiedMat, std::vector<BinEdge *> &totalEdgesPtr)
 {
@@ -457,8 +519,109 @@ void OcTreeCell::getTransFromMat(Eigen::SparseMatrix<double> &modifiedMat, std::
     modifiedMat.resize(matF.rows(), matT.cols());
     modifiedMat = matF*matT;
     modifiedMat.makeCompressed();
-}//endFunc
+}
+void OcTreeCell::locateCell(double *inLocPtr, uint64_t locLen, OcTreeCell* &outCellPtr)
+{
+    printf("        locateCell(%.2f,%.2f,%.2f) in Cell(%.2f-%.2f,%.2f-%.2f,%.2f-%.2f)\n",inLocPtr[0],inLocPtr[1],inLocPtr[2],this->center.x-this->halfSize.x,this->center.x+this->halfSize.x,this->center.y-this->halfSize.y,this->center.y+this->halfSize.y,this->center.z-this->halfSize.z,this->center.z+this->halfSize.z);
+    if(this->contains(inLocPtr, locLen)){
+        if(this->isLeaf()){
+            outCellPtr = this;
+            return;
+        }else{
+            this->childrenPtr[this->inWhichChild(inLocPtr, locLen)]->locateCell(inLocPtr, locLen, outCellPtr);
+            return;
+        }//endif
+    }else{
+        outCellPtr = nullptr;
+        return;
+    }//endif
+}// endFunc
+void OcTreeCell::getNaturalCoord(double *inLocPtr, double *outLocNaturalPtr)
+{
+    outLocNaturalPtr[0] = (inLocPtr[0]-this->center.x)/this->halfSize.x;
+    outLocNaturalPtr[1] = (inLocPtr[1]-this->center.y)/this->halfSize.y;
+    outLocNaturalPtr[2] = (inLocPtr[2]-this->center.z)/this->halfSize.z;
+}
 
+void OcTreeCell::baseFunc(double *inLocPtr, double *outVecFunsPtr)
+{//inLocPtr size3, outArray, size 12*3
+    double xi  = inLocPtr[0];
+    double eta = inLocPtr[1];
+    double zeta = inLocPtr[2];
+    //self.edges[edgeID].ptA.y,选取对应棱边某一点的对应坐标，整个棱边该坐标值相等
+    double naturalCoord[3];
+    for (int edgeID=0;edgeID<=4-1;edgeID++){
+        naturalCoord[0]=OcTreeCell::xi[edgeID];
+        naturalCoord[1]=OcTreeCell::eta[edgeID];
+        naturalCoord[2]=OcTreeCell::zeta[edgeID];
+        outVecFunsPtr[edgeID*3+0] = 1.0/4.0*(1+ naturalCoord[1]*eta)*(1+naturalCoord[2]*zeta);
+        outVecFunsPtr[edgeID*3+1] = 0;
+        outVecFunsPtr[edgeID*3+2] = 0;
+    }
+    for (int edgeID=4;edgeID<=8-1;edgeID++){
+        naturalCoord[0]=OcTreeCell::xi[edgeID];
+        naturalCoord[1]=OcTreeCell::eta[edgeID];
+        naturalCoord[2]=OcTreeCell::zeta[edgeID];
+        outVecFunsPtr[edgeID*3+0] = 0;
+        outVecFunsPtr[edgeID*3+1] = 1.0/4.0*(1+naturalCoord[0]*xi)*(1+naturalCoord[2]*zeta);
+        outVecFunsPtr[edgeID*3+2] = 0;
+    }
+    for (int edgeID=8;edgeID<=12-1;edgeID++){
+        naturalCoord[0]=OcTreeCell::xi[edgeID];
+        naturalCoord[1]=OcTreeCell::eta[edgeID];
+        naturalCoord[2]=OcTreeCell::zeta[edgeID];
+        outVecFunsPtr[edgeID*3+0] = 0;
+        outVecFunsPtr[edgeID*3+1] = 0;
+        outVecFunsPtr[edgeID*3+2] = 1.0/4.0*(1+naturalCoord[0]*xi)*(1+naturalCoord[1]*eta);
+    }
+}
+
+void OcTreeCell::baseFunc_curl(double *inLocPtr, double *outVecFunsPtr)
+{
+    double xi  = inLocPtr[0];
+    double eta = inLocPtr[1];
+    double zeta = inLocPtr[2];
+    double lx = this->halfSize.x*2.0;
+    double ly = this->halfSize.y*2.0;
+    double lz = this->halfSize.z*2.0;
+    double naturalCoord[3];
+    for (int edgeID=0;edgeID<=4-1;edgeID++){
+        naturalCoord[0]=OcTreeCell::xi[edgeID];
+        naturalCoord[1]=OcTreeCell::eta[edgeID];
+        naturalCoord[2]=OcTreeCell::zeta[edgeID];
+        double vec0[] = {0.125*0.0,
+                        0.125*2.0/ly*(naturalCoord[1]+ naturalCoord[1]*naturalCoord[2]*zeta),    
+                        0.125*2.0/lz*(naturalCoord[2]+ naturalCoord[1]*naturalCoord[2]*eta)};
+        double vec1[] = {2.0/lx, 0.0, 0.0};
+        outVecFunsPtr[edgeID*3+0] = vec0[1]*vec1[2]-vec0[2]*vec1[1];
+        outVecFunsPtr[edgeID*3+1] = vec0[2]*vec1[0]-vec0[0]*vec1[2];
+        outVecFunsPtr[edgeID*3+2] = vec0[0]*vec1[1]-vec0[1]*vec1[0];
+    }
+    for (int edgeID=4;edgeID<=8-1;edgeID++){
+        naturalCoord[0]=OcTreeCell::xi[edgeID];
+        naturalCoord[1]=OcTreeCell::eta[edgeID];
+        naturalCoord[2]=OcTreeCell::zeta[edgeID];
+        double vec0[] = {0.125*2.0/lx*(naturalCoord[0]+ naturalCoord[0]*naturalCoord[2]*zeta),
+                        0.125*0.0,
+                        0.125*2.0/lz*(naturalCoord[2]+ naturalCoord[0]*naturalCoord[2]*xi)};
+        double vec1[] = {0.0, 2.0/ly, 0.0};
+        outVecFunsPtr[edgeID*3+0] = vec0[1]*vec1[2]-vec0[2]*vec1[1];
+        outVecFunsPtr[edgeID*3+1] = vec0[2]*vec1[0]-vec0[0]*vec1[2];
+        outVecFunsPtr[edgeID*3+2] = vec0[0]*vec1[1]-vec0[1]*vec1[0];
+    }
+    for (int edgeID=8;edgeID<=12-1;edgeID++){
+        naturalCoord[0]=OcTreeCell::xi[edgeID];
+        naturalCoord[1]=OcTreeCell::eta[edgeID];
+        naturalCoord[2]=OcTreeCell::zeta[edgeID];
+        double vec0[] = {0.125*2.0/lx*(naturalCoord[0]+ naturalCoord[0]*naturalCoord[1]*eta),
+                        0.125*2.0/ly*(naturalCoord[1]+ naturalCoord[0]*naturalCoord[1]*xi),
+                        0.125*0.0};
+        double vec1[] = {0.0, 0.0, 2.0/lz};
+        outVecFunsPtr[edgeID*3+0] = vec0[1]*vec1[2]-vec0[2]*vec1[1];
+        outVecFunsPtr[edgeID*3+1] = vec0[2]*vec1[0]-vec0[0]*vec1[2];
+        outVecFunsPtr[edgeID*3+2] = vec0[0]*vec1[1]-vec0[1]*vec1[0];
+    }
+}
 
 Octree::Octree(vec3 center,COMPLEX128_t metrial, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth): maxDepth(maxDepth), minDepth(minDepth) {
     //halfSize定义了全区域上是正方形，组装有限元矩阵时候需要拉伸成其他6面体
@@ -503,7 +666,7 @@ Octree::Octree(vec3 center,COMPLEX128_t metrial, vec3 halfSize, uint64_t maxDept
                                 OcTreeCell::matA/(ly*lz)+OcTreeCell::matB/(lx*lx);
         this->matK_depth[idx] *= (lx*ly*lz)/6;
         this->matM_depth[idx] = OcTreeCell::matMbase*(lx*ly*lz)/36;
-    }
+    }//endfor
 }
 
 Octree::~Octree() {
@@ -613,10 +776,14 @@ void Octree::subdivideBalanced(){
         }//endfor 遍历全部叶子节点
     }//endWhile
 }
-void Octree::subdivideWithMetralFunc(uint64_t MaxDepth, COMPLEX128_t metrial, std::function<bool(double, double, double)> isInRangeFunc)
+void Octree::subdivideWithMetralFunc(uint64_t MaxDepth, COMPLEX128_t metrial, std::function<double(double, double, double)> lenToOuterFace)
 {
     MaxDepth = MaxDepth <= this->maxDepth ? MaxDepth:this->maxDepth;
-    this->root->divideWithMetralFunc(MaxDepth, this->minDepth, metrial, isInRangeFunc);
+    this->root->divideWithMetralFunc(MaxDepth, this->minDepth, metrial, lenToOuterFace);
+}
+void Octree::subdivideWithDepthConstraint(std::function<double(double, double, double)> depthOfLoc)
+{
+    this->root->subdivideWithDepthConstraint(this->maxDepth, this->minDepth, depthOfLoc);
 }
 // endFunc
 
@@ -664,7 +831,22 @@ void Octree::updateTotalLeafEdgeIndex()
     edgePtrList.clear();
     printf("finished set edge Index, total Edge num: %lld\n", this->totalIndexEdgeNum);
 }
-// endFunc
+void Octree::locateCell(double *inLocPtr, uint64_t locLen, OcTreeCell *outCellPtr)
+{
+    assert(locLen==3);
+    this->root->locateCell(inLocPtr,locLen, outCellPtr);
+}
+void Octree::collectCells(std::vector<OcTreeCell *> &cellsVec, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
+{
+    std::vector<OcTreeCell*> leafVec;
+    std::vector<uint64_t> leafMortonCode;
+    this->root->getLeafNodes(leafMortonCode, leafVec);
+    for(auto leafCellPtr : leafVec){
+        if(leafCellPtr->center.x>=xIntRange_min && leafCellPtr->center.x<=xIntRange_max && leafCellPtr->center.y>=yIntRange_min && leafCellPtr->center.y<=yIntRange_max && leafCellPtr->center.z>=zIntRange_min && leafCellPtr->center.z<=zIntRange_max){
+            cellsVec.push_back(leafCellPtr);
+        }//endif
+    }//endfor
+}// endFunc
 
 double distance(vec3 *a, vec3 *b)
 {
@@ -753,7 +935,7 @@ void OctreeVFEM::applyBoundaryCondition()
     this->edgeIndexUnZip.shrink_to_fit();
 }
 
-void OctreeVFEM::evalPrimaryField_MagSource(bool evalMagneticField)
+void OctreeVFEM::evalSystemPrimaryField_MagSource(bool evalMagneticField)
 {
     assert(this->totalIndexEdgeNum>0);
     Eigen::Vector3d relaRece_XYZ;
@@ -798,45 +980,81 @@ void OctreeVFEM::assembleSystemMatrx(bool IsSymmetric)
     Eigen::SparseMatrix<double> cellMatFT;//    std::vector<BinEdge *> cellEdgePtr;
     std::vector<BinEdge *> cellEdgePtr;
     uint64_t sysRhsSize = this->zipSize;
-    this->matSystemUpperView = new Eigen::SparseMatrix<COMPLEX128_t>(sysRhsSize, sysRhsSize);
-    this->matSystemUpperView->resize(sysRhsSize, sysRhsSize);
-    this->matSystemUpperView->reserve(Eigen::VectorXi::Constant(sysRhsSize, 24*4));//预分配内存
+    this->matSystem = new Eigen::SparseMatrix<COMPLEX128_t>(sysRhsSize, sysRhsSize);
+    this->matSystem->resize(sysRhsSize, sysRhsSize);
+    this->matSystem->reserve(Eigen::VectorXi::Constant(sysRhsSize, 24*4));//预分配内存
     this->rhs = new COMPLEX128_t[sysRhsSize]{0.0};
     Eigen::MatrixXd matM;
     Eigen::Matrix<COMPLEX128_t, Eigen::Dynamic, Eigen::Dynamic> cellMat;
     COMPLEX128_t coeff_m,coeff_rhs;
     uint64_t matSize;
     int countID=0;
+    uint64_t sysRow,sysCol;
+    COMPLEX128_t rhsVal;
     for(auto cellPtr: this->totalLeafCellPtr){
         countID++;
         cellEdgePtr.clear();
         cellPtr->getTransFromMat(cellMatFT, cellEdgePtr);
         matSize = cellMatFT.cols();
-        coeff_m = 1.0i*2.0*M_PI*this->sourceFreqs.back()*cellPtr->metrial;
-        coeff_rhs = -1.0i*2.0*M_PI*this->sourceFreqs.back()*(cellPtr->metrial - this->backgroundEC);
+        double mu = M_mu0*1.0;
+        coeff_m = 1.0i*2.0*M_PI*this->sourceFreqs.back()*mu*cellPtr->metrial;
+        coeff_rhs = -1.0i*2.0*M_PI*this->sourceFreqs.back()*mu*(cellPtr->metrial - this->backgroundEC);
         matM.resize(matSize, matSize);
         cellMat.resize(matSize, matSize);
 
         matM = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matM_depth[cellPtr->depth]*cellMatFT;
         cellMat = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matK_depth[cellPtr->depth]*cellMatFT + coeff_m*matM;
+        // std::cout<<"matKe: \n"<<6*cellMat.real()<<std::endl;
+        // std::cout<<"matMe: \n"<<36*matM<<std::endl;
+        // printf("\ncenter: %.3f, %.3f, %.3f\n",cellPtr->center.x, cellPtr->center.y, cellPtr->center.z);
+        // for (int i=0; i<matSize; i++){
+        //     if(this->edgeIndexZip[cellEdgePtr[i]->index]==ISBOUND){
+        //         printf("    index:%4d, ISBOUND\t",-1);
+        //         cellEdgePtr[i]->print();
+        //     }else{
+        //         printf("    index:%4d,        \t",this->edgeIndexZip[cellEdgePtr[i]->index]);
+        //         cellEdgePtr[i]->print();
+        //     }
+        // }
         //遍历矩阵元素上三角并组装到系统矩阵
-        uint64_t sysRow,sysCol;
         for (int idRow=0; idRow<matSize; idRow++){
             if(this->edgeIndexZip[cellEdgePtr[idRow]->index]==ISBOUND){continue;}//这一行对应删除的棱边，不处理
-            for (int idCol=idRow; idCol<matSize; idCol++){
+            sysRow = this->edgeIndexZip[cellEdgePtr[idRow]->index];//有压缩后的棱边序号
+            rhsVal=0.0;
+            for (int idCol=0; idCol<matSize; idCol++){
                 if(this->edgeIndexZip[cellEdgePtr[idCol]->index]==ISBOUND){ continue;}//这一列对应删除的棱边，不处理
-                sysRow = this->edgeIndexZip[cellEdgePtr[idRow]->index];//有压缩后的棱边序号
+                rhsVal+= matM.coeff(idRow, idCol)*this->ElecFieldPrimary[cellEdgePtr[idCol]->index];
+            }//endfor
+            this->rhs[sysRow]+=coeff_rhs*rhsVal;
+        }//endfor
+        //系统矩阵
+        for (int idRow=0; idRow<matSize; idRow++){
+            if(this->edgeIndexZip[cellEdgePtr[idRow]->index]==ISBOUND){continue;}//这一行对应删除的棱边，不处理
+            sysRow = this->edgeIndexZip[cellEdgePtr[idRow]->index];//有压缩后的棱边序号
+            for (int idCol=idRow; idCol<matSize; idCol++){
+                //这一列对应删除的棱边，不处理
+                if(this->edgeIndexZip[cellEdgePtr[idCol]->index]==ISBOUND){ continue;}
                 sysCol = this->edgeIndexZip[cellEdgePtr[idCol]->index];
-                //systemMat UpperView
-                this->matSystemUpperView->coeffRef(sysRow, sysCol) +=cellMat.coeffRef(idRow,idCol);
-                this->rhs[sysRow] += coeff_rhs*matM.coeffRef(idRow, idCol)*this->ElecFieldPrimary[sysCol];//rhs_upperView
-                if((idRow!=idCol) && (!IsSymmetric)){//如果不是对角线上并且不生成对称矩阵，把下三角的值也赋值过去
-                    this->matSystemUpperView->coeffRef(sysCol, sysRow) +=cellMat.coeffRef(idCol,idRow);
-                    this->rhs[sysCol] += coeff_rhs*matM.coeffRef(idCol, idRow)*this->ElecFieldPrimary[sysRow];
+                this->matSystem->coeffRef(sysRow, sysCol) +=cellMat.coeff(idRow,idCol);
+                if(idRow!=idCol) {
+                    //如果不是对角线上并且不生成对称矩阵，把下三角的值也赋值过去
+                    this->matSystem->coeffRef(sysCol, sysRow) +=cellMat.coeff(idCol,idRow);
                 }//endFor rhs_LowerView
             }//endFor inner
         }//endFor outer
-    }//endfor
+    }//endfor cell
+    // size_t idCount = 0;
+    // double sum = 0.0;
+    // for (size_t k = 0; k < (size_t) this->matSystem->outerSize(); ++k){
+    //     for (Eigen::SparseMatrix<COMPLEX128_t>::InnerIterator it(this->matSystem[0], k); it; ++it){
+    //         idCount++;
+    //         sum+=it.value().real();
+    //         printf("%3.1f, ", 36*it.value().real());
+    //     }//endfor_it
+    //     printf("\nidRow: %4d, nnz: %4d, sum:%4.1f, rhs: %.8e\n", k, idCount, 36*sum, this->rhs[k].real());
+    //     idCount=0;
+    //     sum=0.0;
+    // };//endfor_k
 }
 
 void OctreeVFEM::solveWithMUMPS(bool IsSymmetric)
@@ -844,15 +1062,196 @@ void OctreeVFEM::solveWithMUMPS(bool IsSymmetric)
     //slove linSystem in MUMPS START
     COMPLEX128_t *ElecFieldSecZip= new COMPLEX128_t[this->zipSize];//也是降维后的结果
     //############################################  method
-    this->matSystemUpperView->makeCompressed();
-    MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
-                this->matSystemUpperView->rows(),this->matSystemUpperView->cols(), 
-                this->matSystemUpperView->nonZeros(), this->matSystemUpperView->outerIndexPtr(), this->matSystemUpperView->innerIndexPtr(), this->matSystemUpperView->valuePtr()),
+    uint64_t nonZeroNum = this->matSystem->nonZeros();
+    if(IsSymmetric){
+        this->matSystemUpperView = this->matSystem->triangularView<Eigen::Upper>();//取上半，带对角线
+        this->matSystemUpperView.makeCompressed();
+        // std::cout<<"this->sparseMatrixPtr\n"<<36*this->matSystem[0].real()<<std::endl;
+        // std::cout<<"this->sparseMatrixPtr\n"<<36*this->matSystem[0].imag()<<std::endl;
+        // std::cout<<"rhs\n"<<Eigen::Map<Eigen::VectorXcd>(this->rhs, this->zipSize).real()<<std::endl;
+        MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
+                this->matSystemUpperView.rows(),this->matSystemUpperView.cols(), 
+                this->matSystemUpperView.nonZeros(), this->matSystemUpperView.outerIndexPtr(), this->matSystemUpperView.innerIndexPtr(), this->matSystemUpperView.valuePtr()),
                 Eigen::Map<Eigen::VectorXcd>(ElecFieldSecZip, this->zipSize),
                 Eigen::Map<Eigen::VectorXcd>(this->rhs, this->zipSize),
                 IsSymmetric,
                 true);
+    }else{
+        this->matSystem->makeCompressed();
+        MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
+                this->matSystem->rows(),this->matSystem->cols(), 
+                this->matSystem->nonZeros(), this->matSystem->outerIndexPtr(), this->matSystem->innerIndexPtr(), this->matSystem->valuePtr()),
+                Eigen::Map<Eigen::VectorXcd>(ElecFieldSecZip, this->zipSize),
+                Eigen::Map<Eigen::VectorXcd>(this->rhs, this->zipSize),
+                IsSymmetric,
+                true);
+    }
+    Eigen::Map<Eigen::Matrix<COMPLEX128_t,Eigen::Dynamic,Eigen::Dynamic>>Es(ElecFieldSecZip, this->zipSize, 1);
+    Eigen::VectorXcd rhsEval = this->matSystem[0] * Es;
+    
     for (uint64_t i=0; i<this->zipSize; i++){
+        // if(isnan(ElecFieldSecZip[i].real())){
+        //     printf("    Error: nan in solution\n");
+        // }
+        // if(isinf(ElecFieldSecZip[i].real())){
+        //     printf("        Error: inf in solution\n");
+        // }
         this->ElecFieldSecondary[this->edgeIndexUnZip[i]] = ElecFieldSecZip[i];
     }//endfor
 }
+
+void OctreeVFEM::eval_EsCell(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell *&cellPtr)
+{
+    /*算出elemID*/
+    double naturalCoord[3];
+    cellPtr->getNaturalCoord(inLocPtr, naturalCoord);
+    double Ni_value[12][3];
+    cellPtr->baseFunc(naturalCoord, (double*)Ni_value);
+    COMPLEX128_t E_orH_NormField_inEdge=0.0;
+    for(size_t idx =0;idx<outPtrLen;idx++){
+        outField[idx] =0.0;
+    }//初始化填充0
+    std::vector<double> coeffs;
+    std::vector<BinEdge*> edgePtrs;
+    uint64_t subEdgeSize;
+    for (int idEdge =0; idEdge<=11; idEdge++){
+        cellPtr->outerEdgePtr[idEdge]->getFieldCoeff(coeffs, edgePtrs, 1.0);
+        subEdgeSize = edgePtrs.size();
+        // assert(subEdgeSize<=4);
+        for (size_t idx=0; idx<subEdgeSize; idx++){
+            E_orH_NormField_inEdge += this->ElecFieldSecondary[edgePtrs[idx]->index]*coeffs[idx];
+        }
+        //secdonary field
+        outField[0]+=Ni_value[idEdge][0]*E_orH_NormField_inEdge;
+        outField[1]+=Ni_value[idEdge][1]*E_orH_NormField_inEdge;
+        outField[2]+=Ni_value[idEdge][2]*E_orH_NormField_inEdge;
+        coeffs.clear();
+        edgePtrs.clear();
+        E_orH_NormField_inEdge =0.0;
+    }//endfor
+}
+
+void OctreeVFEM::eval_Es(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen)
+{
+    assert(locLen==3);
+    assert(outPtrLen==3);
+    OcTreeCell* cellPtr=nullptr;
+    this->root->locateCell(inLocPtr, locLen, cellPtr);
+    printf("        Find target in Cell(%.2f~%.2f, %.2f~%.2f,%.2f~%.2f)\n", cellPtr->center.x-cellPtr->halfSize.x, cellPtr->center.x+cellPtr->halfSize.x, cellPtr->center.y-cellPtr->halfSize.y, cellPtr->center.y+cellPtr->halfSize.y, cellPtr->center.z-cellPtr->halfSize.z, cellPtr->center.z+cellPtr->halfSize.z);
+    if(cellPtr==nullptr){
+        printf("Error: eval_Es: location out of analysis area!\n");
+        return;
+    }else{
+        this->eval_EsCell(inLocPtr, locLen, outField, outPtrLen, cellPtr);
+    }//end else 
+}
+
+void OctreeVFEM::eval_Ep(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen)
+{
+    assert(locLen==3);
+    assert(outPtrLen==3);
+    Eigen::Vector3d relaRece_XYZ;
+    relaRece_XYZ<< inLocPtr[0]-this->sourceDipoleLoc[0],
+                inLocPtr[1]-this->sourceDipoleLoc[1],
+                inLocPtr[2]-this->sourceDipoleLoc[2];
+    bool evalMagneticField = false;
+    greenFuncField(Eigen::Map<Eigen::Vector3d>(&(this->sourceDipoleDir[0])),
+        Eigen::Map<Eigen::Vector3d> (&relaRece_XYZ[0]),
+        Eigen::Map<Eigen::Vector3cd> (&outField[0]),
+        this->backgroundEC.real(), this->sourceFreqs.back(),
+        this->magMoment, evalMagneticField);
+}
+// end eval_Es
+void OctreeVFEM::eval_Hs(double *inLocPtr, uint64_t locLen,
+                COMPLEX128_t *outField,uint64_t outPtrLen){
+    /*算出elemID*/
+    assert(locLen==3);
+    assert(outPtrLen==3);
+    OcTreeCell* cellPtr;
+    this->root->locateCell(inLocPtr, locLen, cellPtr);
+    if(cellPtr==nullptr){
+        printf("Error: eval_Hs: location out of analysis area!\n");
+        return;
+    }else{
+        /*算出elemID*/
+        double naturalCoord[3];
+        cellPtr->getNaturalCoord(inLocPtr, naturalCoord);
+        double Ni_value[12][3];
+        cellPtr->baseFunc_curl(naturalCoord, (double*)Ni_value);
+        COMPLEX128_t E_orH_NormField_inEdge;
+        for(size_t idx =0;idx<outPtrLen;idx++){
+            outField[idx] =0.0;
+        }//初始化填充0
+        for (int idEdge =0; idEdge<=11; idEdge++){
+            E_orH_NormField_inEdge = this->ElecFieldSecondary[cellPtr->outerEdgePtr[idEdge]->index];
+            //secdonary field
+            outField[0]+=Ni_value[idEdge][0]*E_orH_NormField_inEdge;
+            outField[1]+=Ni_value[idEdge][1]*E_orH_NormField_inEdge;
+            outField[2]+=Ni_value[idEdge][2]*E_orH_NormField_inEdge;
+        }//endfor
+    }//end else 
+    double pi = 3.141592653589793;
+    double omega = 2*pi*this->sourceFreqs.back();
+    double mu0 = 4*pi*1e-7;
+    double mur = 1.0;//这里以后可以升级到每个单元考虑磁导率 
+    //double mur =cellPtr->meteral.mur;
+    double mu = mu0*mur;
+    outField[0]= outField[0]/(-1i*omega*mu);
+    outField[1]=outField[1]/(-1i*omega*mu);
+    outField[2]=outField[2]/(-1i*omega*mu);
+}
+void OctreeVFEM::eval_Hs_integral(double *inTargetLoc, size_t locLen, COMPLEX128_t *outField, size_t outPtrLen, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
+{
+    std::vector<OcTreeCell*> cells;
+    this->collectCells(cells, xIntRange_min, xIntRange_max, yIntRange_min, yIntRange_max, zIntRange_min, zIntRange_max);
+    //2点高斯积分
+    double xpt[3] = {-sqrt(3.0/5.0), 0.0, sqrt(3.0/5.0)};
+    double wpt[3] = {5.0/9.0, 8.0/9.0, 5.0/9.0};        
+    size_t len_int = sizeof(xpt)/sizeof(xpt[0]);
+    COMPLEX128_t deltaSigma;
+    double globalCoord[3];
+    COMPLEX128_t Ep_intCoord[3];
+    COMPLEX128_t Es_intCoord[3];
+    COMPLEX128_t JpAndJs[3];
+    COMPLEX128_t greenTensor[3][3];
+    COMPLEX128_t addIntHs[3]={0.0,0.0,0.0};
+    double detJ;// dx*dy*dz/8
+    for(auto cellPtr : cells){
+        deltaSigma = cellPtr->metrial-this->backgroundEC;
+        detJ = cellPtr->halfSize.x*cellPtr->halfSize.y*cellPtr->halfSize.z;
+        for (size_t idx =0; idx<len_int; idx++){
+            for (size_t idy =0; idy<len_int; idy++){
+                for (size_t idz =0; idz<len_int; idz++){
+                    globalCoord[0] = cellPtr->center.x+xpt[idx]*cellPtr->halfSize.x;
+                    globalCoord[1] = cellPtr->center.y+xpt[idy]*cellPtr->halfSize.y;
+                    globalCoord[2] = cellPtr->center.z+xpt[idz]*cellPtr->halfSize.z;
+                    this->eval_Ep(globalCoord, 3, Ep_intCoord,3);
+                    this->eval_EsCell(globalCoord, 3, Es_intCoord, 3, cellPtr);
+                    JpAndJs[0] = deltaSigma*(Ep_intCoord[0]+Es_intCoord[0]);
+                    JpAndJs[1] = deltaSigma*(Ep_intCoord[1]+Es_intCoord[1]);
+                    JpAndJs[2] = deltaSigma*(Ep_intCoord[2]+Es_intCoord[2]);
+                    greenTensorH(globalCoord, 3,
+                                inTargetLoc, locLen,
+                                (COMPLEX128_t*)greenTensor, 9,
+                                this->backgroundEC, this->sourceFreqs.back());
+                    addIntHs[0] += wpt[idx]*wpt[idy]*wpt[idz]*(greenTensor[0][0]*JpAndJs[0] \
+                                                                +greenTensor[0][1]*JpAndJs[1] \
+                                                                +greenTensor[0][2]*JpAndJs[2]);
+                    addIntHs[1] += wpt[idx]*wpt[idy]*wpt[idz]*(greenTensor[1][0]*JpAndJs[0] \
+                                                                +greenTensor[1][1]*JpAndJs[1] \
+                                                                +greenTensor[1][2]*JpAndJs[2]);
+
+                    addIntHs[2] += wpt[idx]*wpt[idy]*wpt[idz]*(greenTensor[2][0]*JpAndJs[0] \
+                                                                +greenTensor[2][1]*JpAndJs[1] \
+                                                                +greenTensor[2][2]*JpAndJs[2]); 
+                }//end int1
+            }//end int2
+        }//end int3
+        addIntHs[0] *= detJ;
+        addIntHs[1] *= detJ;
+        addIntHs[2] *= detJ;
+    }//endfor Cell
+    outField[0]=addIntHs[0];
+    outField[1]=addIntHs[1];
+    outField[2]=addIntHs[2];
+}// endFunc

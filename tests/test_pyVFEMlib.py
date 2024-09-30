@@ -1,6 +1,6 @@
 import numpy as np
 import sys,os
-sys.path.append(os.path.dirname(__file__)+'/../lib')
+sys.path.append(os.path.dirname(__file__)+'/../src/lib')
 import cSolve as cSolve
 sys.path.append(os.path.dirname(__file__)+'/../python')
 import cEdgeFEM as cyfem
@@ -14,20 +14,21 @@ import time
 #####################################################################
 ### 参数设置 part1
 #####################################################################
-f=open("tests/test_pyVFEMlib_logs.txt","w+")
+f=open("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/test_pyVFEMlib_logs.txt","w+")
 figureFileName = 'tests/test_pyVFEMlib_1D_cyFEMmodel.png'
 
 layerName =['Air','ground','abnormal','ground']
 colors = ['#FFFFFF', '#a1afc9','#CB5C83','#a1afc9' ]
-modRhos = [1e6, 1e2, 1e2,1e2]
+modRhos = [1e9, 1e2, 1e2,1e2]
 depth = [0., 40, 44] # 记得去cyFEM 代码改动
-sourceLoc = [0.0, 0.0, -0.2, 0, 90]
-receLoc = [1.0, 0.0, -0.2, 0, 90]
+sourceLoc = [0.0, 0.0, -30.0, 0, 90]
+receLoc = [10.0, 0.0, -30.0, 0, 90]
 moment = 1
 freqtime = 1e4
 sourcePt = np.array([sourceLoc[0], sourceLoc[1], sourceLoc[2]], dtype=np.double)
 aimPt = np.array([receLoc[0], receLoc[1], receLoc[2]],dtype=np.double)
 
+RUNSMALL=True
 
 print(f'model Rhos: {modRhos}',file=f,flush=True)
 print(f'model depth: {depth}',file=f,flush=True)
@@ -138,6 +139,10 @@ print("cyFEMsystem Info:",file=filePrint,flush=True)
 #产生系统
 print(f"    产生系统...",file=filePrint,flush=True)
 t1 = time.time()
+if RUNSMALL:
+    xyCoord = np.linspace(-2,2,5)
+    zCoord = np.linspace(-2,2,5)
+print(f"xyzCoord{xyCoord}",file=f,flush=True)
 sys_cy = cyfem.cySystem(xyCoord,xyCoord,zCoord,
                         sourcePt,
                         1.0,moment,
@@ -193,19 +198,34 @@ print(f"    MUMPS求解...",file=filePrint,flush=True)
 t1 = time.time()
 triplet__rows,triplet__cols,triplet_elemsReal,triplet_elemsImag = sys_cy.get_UpperMatrix_triplet()
 rhs_elemsReal,rhs_elemsImag = sys_cy.get_rhs_values()
-print(f'    triplet__rows _10000:{triplet__rows[10000]}, dtype:{type(triplet__rows[10000])}',file=filePrint,flush=True)
-print(f'    triplet__cols _10000:{triplet__cols[10000]}, dtype:{type(triplet__cols[10000])}',file=filePrint,flush=True)
-print(f'    triplet_elemsReal _10000:{triplet_elemsReal[10000]}, dtype:{type(triplet_elemsReal[10000])}',file=filePrint,flush=True)
-print(f'    triplet_elemsImag _10000:{triplet_elemsImag[10000]}, dtype:{type(triplet_elemsImag[10000])}',file=filePrint,flush=True)
-print(f'    rhs_elemsReal _10000:{rhs_elemsReal[10000]}, dtype:{type(rhs_elemsReal[10000])}',file=filePrint,flush=True)
-print(f'    rhs_elemsImag _10000:{rhs_elemsImag[10000]}, dtype:{type(rhs_elemsImag[10000])}',file=filePrint,flush=True)
+if False:
+    print(f'    triplet__rows _10000:{triplet__rows[10000]}, dtype:{type(triplet__rows[10000])}',file=filePrint,flush=True)
+    print(f'    triplet__cols _10000:{triplet__cols[10000]}, dtype:{type(triplet__cols[10000])}',file=filePrint,flush=True)
+    print(f'    triplet_elemsReal _10000:{triplet_elemsReal[10000]}, dtype:{type(triplet_elemsReal[10000])}',file=filePrint,flush=True)
+    print(f'    triplet_elemsImag _10000:{triplet_elemsImag[10000]}, dtype:{type(triplet_elemsImag[10000])}',file=filePrint,flush=True)
+    print(f'    rhs_elemsReal _10000:{rhs_elemsReal[10000]}, dtype:{type(rhs_elemsReal[10000])}',file=filePrint,flush=True)
+    print(f'    rhs_elemsImag _10000:{rhs_elemsImag[10000]}, dtype:{type(rhs_elemsImag[10000])}',file=filePrint,flush=True)
+if RUNSMALL:
+    countTemp = 0
+    rhs_elemsReal_copy = rhs_elemsReal.copy()
+    rhs_elemsImag_copy = rhs_elemsImag.copy()
+    for i in range(len(rhs_elemsReal)):
+        if(rhs_elemsReal[i] >1e-30 or rhs_elemsReal[i] <-1e-30):
+            print(f'{countTemp:4d}: {rhs_elemsReal[i]:.4e}, {rhs_elemsImag[i]:.4e}',file=filePrint,flush=True)
+            countTemp += 1
 
 EsData = cSolve.cSolve(triplet__rows, triplet__cols,
                         triplet_elemsReal,triplet_elemsImag,
                         rhs_elemsReal,rhs_elemsImag)
-print(f'    res_elemsReal _10000:{rhs_elemsReal[10000]}, dtype:{type(rhs_elemsReal[10000])}',file=filePrint,flush=True)
-print(f'    res_elemsImag _10000:{rhs_elemsImag[10000]}, dtype:{type(rhs_elemsImag[10000])}',file=filePrint,flush=True)
+if False:
+    print(f'    res_elemsReal _10000:{rhs_elemsReal[10000]}, dtype:{type(rhs_elemsReal[10000])}',file=filePrint,flush=True)
+    print(f'    res_elemsImag _10000:{rhs_elemsImag[10000]}, dtype:{type(rhs_elemsImag[10000])}',file=filePrint,flush=True)
+if RUNSMALL:
+    for i in range(len(rhs_elemsReal)):
+        print(f'idx: {i:4d},{rhs_elemsReal_copy[i]:.5e}, {rhs_elemsImag_copy[i]:.5e}: {rhs_elemsReal[i]:.4e}, {rhs_elemsImag[i]:.4e}',file=filePrint,flush=True)    
+
 sys_cy.distributeEs_FromRhs(rhs_elemsReal,rhs_elemsImag)
+
 t2 = time.time()
 print(f'    MUMPS求解 耗时:{(t2-t1): 6.3f} s',file=filePrint,flush=True)
 
@@ -215,6 +235,8 @@ print(f'    MUMPS求解 耗时:{(t2-t1): 6.3f} s',file=filePrint,flush=True)
 #####################################################################
 # randomPt = np.array([np.random.random()])
 undergroundLoc = [7.5, 1.0, 30, 0, 0] #x:0,0; y 90,0; z: 0,90
+if RUNSMALL:
+    undergroundLoc = [0.5, 0.5, 0.5, 0, 0] #x:0,0; y 90,0; z: 0,90
 direction = 0
 aimPtUnderground = np.array([undergroundLoc[0], undergroundLoc[1], undergroundLoc[2]],dtype=np.double)
 rec =undergroundLoc
@@ -229,11 +251,16 @@ Ep=empymod.model.loop(src, undergroundLoc, depth=depth1D, res=modRhos[0]+0*np.ar
         aniso=None, epermH=None, epermV=None, mpermH=None, mpermV=None,
         mrec=isMagField,#True-磁偶极子接收器
         recpts=4, strength=0,verb=0)
-print(f'地下empymod二次场Ez: {Et-Ep}',file=f,flush=True)
-print(f'地下  cyFEM二次场Ez: {sys_cy.getField_Es(aimPtUnderground)[direction]}',file=f,flush=True)
-print(f'地下empymod二次场Ez: {Et-Ep}')
-print(f'地下  cyFEM二次场Ez: {sys_cy.getField_Es(aimPtUnderground)[direction]}')
-
+print(f'地下点: {undergroundLoc}',file=f,flush=True)
+print(f'地下二次场方向(x:0, y:1, z:2): {direction}',file=f,flush=True)
+print(f'地下empymod二次场E: {Et-Ep}',file=f,flush=True)
+print(f'地下  cyFEM二次场Ex: {sys_cy.getField_Es(aimPtUnderground)[0]}',file=f,flush=True)
+print(f'地下  cyFEM二次场Ey: {sys_cy.getField_Es(aimPtUnderground)[1]}',file=f,flush=True)
+print(f'地下  cyFEM二次场Ez: {sys_cy.getField_Es(aimPtUnderground)[2]}',file=f,flush=True)
+print(f'地下empymod二次场E: {Et-Ep}')
+print(f'地下  cyFEM二次场E: {sys_cy.getField_Es(aimPtUnderground)[direction]}')
+print(f'地下empymod一次场E: {Ep}',file=f,flush=True)
+print(f'地下  cyFEM一次场E: {sys_cy.getField_Ep(aimPtUnderground)[direction]}',file=f,flush=True)
 #####################################################################
 ####格林函数求解
 #####################################################################
@@ -242,7 +269,7 @@ t1 = time.time()
 cy_aimHs_halfspace = sys_cy.getHsField_greenIntgral(aimPt,-200,200,-200,200,0,200)
 t2 = time.time()
 print(f'    格林函数积分求测点场值 耗时: {(t2-t1): 6.3f} s',file=filePrint,flush=True)
-
+print(f'    积分区域: {[-200,200,-200,200,0,200]}',file=filePrint,flush=True)
 print(f'目标点empymod二次场Hz: {Ht-Hp}',file=f,flush=True)
 print(f'目标点  cyFEM二次场Hz: {cy_aimHs_halfspace.flatten()[2]}',file=f,flush=True)
 

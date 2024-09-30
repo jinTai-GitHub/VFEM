@@ -77,7 +77,7 @@ if __name__ == '__main__':
     norm = colors.BoundaryNorm([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], cmap.N)
     if True:
         # s3d=ax.scatter(data[:,0], data[:,1], data[:,2], s=20*Len*data[:,-1], c=color, cmap=cmap, norm=norm,marker='o')
-        s3d=ax.scatter(data[:,0], data[:,1], data[:,2], c=color, cmap=cmap, norm=norm,marker='o')
+        s3d=ax.scatter(data[::4,0], data[::4,1], data[::4,2], c=color[::4], cmap=cmap, norm=norm,marker='o')
         # 绘制colorbar
         plt.title('Octree Plot', fontsize=12)
         plt.colorbar(s3d,ticks=range(10), label='Depth', cmap=cmap, norm=norm)

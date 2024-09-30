@@ -4,6 +4,7 @@
 #include <list>
 #include <array>
 #include <functional> // std::function
+#include <math.h>
 struct vec3{
     double x, y, z;
     vec3(double x = 0, double y = 0, double z = 0) : x(x), y(y), z(z){};
@@ -42,6 +43,7 @@ class BinEdge{
     bool setLeafIndex(const uint64_t &Index, std::list<BinEdge*> &edgePtrList, const uint64_t &indexVersion); //设置编号，版本不同则设置返回true, 否则就返回false
     void getFieldCoeff(std::vector<double> &coeffs, std::vector<BinEdge*> &edgePtrs, double scale);//获得本棱边场的系数*叶子棱边形式
     uint64_t getLeafNum();
+    void getLeafIndex(std::vector<uint64_t> &leafIndexList); //获得本棱边所有叶子节点的编号
 };
 class OcTreeCell{
     public:
@@ -64,22 +66,32 @@ class OcTreeCell{
     static Eigen::Matrix4d matB;//K1.dot(K2) 点乘； K1*K2 矩阵乘法
     static Eigen::Matrix4d matC;//K1.transpose()转置
     static Eigen::Matrix<double,12,12> matMbase;//eigen 默认都是列优先
-
+    static const int xi[12];
+    static const int eta[12];
+    static const int zeta[12];
     OcTreeCell(vec3 center, COMPLEX128_t metrial, vec3 halfSize, size_t depth, uint64_t mortonCode,  OcTreeCell* parent);
     OcTreeCell(const std::array<vec3 *, 8> vertexPtr, const std::array<BinEdge*, 12> outerEdgePtr, COMPLEX128_t metrial, vec3 halfSize, size_t depth, uint64_t mortonCode, OcTreeCell *parent);
     OcTreeCell(const std::array<BinEdge*, 12> outerEdgePtr, COMPLEX128_t metrial, vec3 halfSize, size_t depth, uint64_t mortonCode, OcTreeCell *parent);
     ~OcTreeCell();
     bool isLeaf();
     bool contains(const Point* ptr);
+    bool contains(double *inLocPtr, uint64_t locLen);
     int inWhichChild(const Point* ptr);
+    int inWhichChild(double *inLocPtr, uint64_t locLen);
     bool addPoint(Point* ptr);
     void subdivide(const uint64_t maxDepth, const uint64_t minDepth);
     void divideByECCheck(const double ECtolerance, const uint64_t maxDepth, const uint64_t minDepth);
     void getLeafNodes(std::vector<uint64_t> &MortonCodeSet, std::vector<OcTreeCell*> &leafNodes);
     void getNeighborCell(OcTreeCell** neighborNode, size_t Length);
     void setMetrialWithFunc(std::function<COMPLEX128_t(double, double, double)> metrialFunc);
-    void divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &minDepth, COMPLEX128_t metrial, std::function<bool(double, double, double)> isInRangeFunc);
+    void divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &minDepth, COMPLEX128_t metrial, std::function<double(double, double, double)> lenToOuterFace);
+    void subdivideWithDepthConstraint(uint64_t &maxDepth, uint64_t &minDepth, std::function<double(double, double, double)> depthOfLoc);
     void getTransFromMat(Eigen::SparseMatrix<double>& modifiedMat, std::vector<BinEdge*> &totalEdgesPtr);
+    //定位点所在的单元, 修改指针值!,用* &传入指针并修改
+    void locateCell(double *inLocPtr, uint64_t locLen, OcTreeCell* &outCellPtr); 
+    void getNaturalCoord(double *inLocPtr, double *outLocNaturalPtr); //自然坐标
+    void baseFunc(double *inLocPtr, double *outVecFunsPtr);
+    void baseFunc_curl(double *inLocPtr, double *outVecFunsPtr);
     };
 
 class Octree{
@@ -110,10 +122,13 @@ class Octree{
     void getNeighborNodes(OcTreeCell* &node, const uint64_t & depth, std::vector<OcTreeCell*>& neighborNodes);
     void subdivideByECcheck(const double ECtolerance, const uint64_t maxDepth, const uint64_t minDepth);
     void subdivideBalanced();
-    void subdivideWithMetralFunc(uint64_t MaxDepth, COMPLEX128_t metrial, std::function<bool(double, double, double)> isInRangeFunc);
+    void subdivideWithMetralFunc(uint64_t MaxDepth, COMPLEX128_t metrial, std::function<double(double, double, double)> lenToOuterFace);
+    void subdivideWithDepthConstraint(std::function<double(double, double, double)> depthOfLoc);
     void saveToFile_csv(std::string filename);
     //遍历全部叶子单元棱边并编号，只包含叶子单元的叶子棱边
     void updateTotalLeafEdgeIndex(); 
+    void locateCell(double *inLocPtr, uint64_t locLen,OcTreeCell *outCellPtr);
+    void collectCells(std::vector<OcTreeCell*>& cellsVec, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max);
 };
 
 class OctreeVFEM: public Octree{
@@ -121,13 +136,13 @@ class OctreeVFEM: public Octree{
     Eigen::Vector3d sourceDipoleLoc, sourceDipoleDir;
     bool isMagDipole; //是否是磁偶极子,磁性源
     double magMoment;
-    uint16_t zipSize, unZipSize;
+    uint64_t zipSize, unZipSize;
     std::vector<int64_t> edgeIndexUnZip, edgeIndexZip; //降维压缩前后对应关系
     std::vector<double> sourceFreqs;
     COMPLEX128_t backgroundEC;
     COMPLEX128_t *ElecFieldPrimary, *ElecFieldSecondary; //主电场
     COMPLEX128_t *rhs; //右端项
-    Eigen::SparseMatrix<COMPLEX128_t> *matSystem, *matSystemUpperView, *matSystemReduced; //系统矩阵
+    Eigen::SparseMatrix<COMPLEX128_t> *matSystem, matSystemUpperView;//系统矩阵
     OctreeVFEM(vec3 center,COMPLEX128_t EC, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth);
     ~OctreeVFEM();
     //计算得到全部叶子棱边上的一次场
@@ -135,8 +150,17 @@ class OctreeVFEM: public Octree{
     void setBackgroundEC(COMPLEX128_t backgroundEC);
     //应用边界条件,进一步缩减待求解边数量
     void applyBoundaryCondition();
-    void evalPrimaryField_MagSource(bool evalMagneticField);
+    void evalSystemPrimaryField_MagSource(bool evalMagneticField);
     void assembleSystemMatrx(bool IsSymmetric);
     void solveWithMUMPS(bool IsSymmetric);
+    void eval_EsCell(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell* &cellPtr); //计算单个单元的电场
+    void eval_Es(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
+    void eval_Ep(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
+    void eval_Hs(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
+    void eval_Hs_integral(double *inTargetLoc, size_t locLen,
+                    COMPLEX128_t *outField, size_t outPtrLen,
+                    double xIntRange_min, double xIntRange_max,
+                    double yIntRange_min, double yIntRange_max,
+                    double zIntRange_min, double zIntRange_max);
 };
 #endif

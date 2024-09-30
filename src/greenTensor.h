@@ -34,7 +34,7 @@ typedef std::complex<double> COMPLEX128_t;
 void greenTensorH(double *p_source_1d3, size_t psLen_3,
     double *p_target_1d3, size_t ptLen_3,
     COMPLEX128_t *outTensor_2d33, size_t outLen_9,
-    double sigma0, double freqSource){
+    COMPLEX128_t sigma0, double freqSource){
     const double mu0 = 4.0*M_PI*1e-7;
     const double epsilon0 = 8.854187816292039e-12;
 

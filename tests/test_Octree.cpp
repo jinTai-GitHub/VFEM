@@ -9,28 +9,52 @@ void testMap(Eigen::Map<Eigen::Matrix2d> matA, int x) {
 }
 COMPLEX128_t cellEC(double x, double y, double z) {
     if (z<0)
-    {   return 1e-9;
-    }else if (z>40 && z<50)
-    {
-        return 0.1;
+    {   
+        return 1e-9;
     }else{
         return 0.01;
     }
 }
-bool groundRange(double x, double y, double z) {
-    return z>0;
+double groundRange(double x, double y, double z) {
+    double R = std::sqrt(x*x+y*y+z*z);
+    return R-300;
 }
-bool embededLayerRange(double x, double y, double z) {
-    return z>40 && z<50;
+
+double depthOfLoc(double x, double y, double z) {
+    double R = std::sqrt(x*x+y*y+z*z);
+    if (R<10){
+        return 12;
+    }else if (R<30){
+        return 11;
+    }else if (R<200 && z>0){
+        return -R/30.0+11;
+    }else if (R<200 && z<0){
+        return -R/30.0+11;
+    }else{
+        return 4;
+    }
+}
+
+double embededLayerRange(double x, double y, double z) {
+    if(z<45){
+        return 40-z;
+    }else{
+        return z-50;
+    }
+}
+
+double embededCircleRange(double x, double y, double z) {
+    double R  = std::sqrt((x-0)*(x-0)+(y-0)*(y-0)+(z-0)*(z-0));
+    return R-300;
 }
 
 void test_Octree() {
     // Test case 1: Create an Octree with a given center, halfSize, maxDepth, and minDepth
     vec3 scale(1, 1, 1);
-    vec3 halfSize(1564*scale.x, 1564*scale.y, 1564*scale.z);
-    vec3 center(0, 0, 0);
-    int64_t maxDepth=15;//6
-    int64_t minDepth=5;
+    vec3 halfSize(1500*scale.x, 1500*scale.y, 1500*scale.z);
+    vec3 center(0., 0., 0.);
+    int64_t maxDepth=20;//6
+    int64_t minDepth=3;
     std::cout << "test cases 0 pass" << std::endl;
     OctreeVFEM octree(center, 1e-9, halfSize, maxDepth, minDepth);
     assert(octree.maxDepth == maxDepth);
@@ -57,13 +81,13 @@ void test_Octree() {
     Eigen::SparseMatrix<double> matFT;
     std::vector<BinEdge*> cellEdgesPtr;
     octree.saveToFile_csv("E:\\Documents\\Auther_JintaiPhD\\code\\VFEM\\tests\\outs\\test_Octree.csv");
-    octree.root->childrenPtr[3]->subdivide(maxDepth, minDepth);
-    octree.root->childrenPtr[3]->childrenPtr[0]->subdivide(maxDepth, minDepth);
-    octree.root->childrenPtr[1]->subdivide(3, 1);
-    octree.root->childrenPtr[4]->subdivide(3, 1);
-    octree.root->childrenPtr[5]->subdivide(3, 1);
-    octree.root->childrenPtr[5]->childrenPtr[0]->subdivide(3, 1);
-    octree.root->childrenPtr[0]->getTransFromMat(matFT,cellEdgesPtr);
+    // octree.root->childrenPtr[3]->subdivide(maxDepth, minDepth);
+    // octree.root->childrenPtr[3]->childrenPtr[0]->subdivide(maxDepth, minDepth);
+    // octree.root->childrenPtr[1]->subdivide(3, 1);
+    // octree.root->childrenPtr[4]->subdivide(3, 1);
+    // octree.root->childrenPtr[5]->subdivide(3, 1);
+    // octree.root->childrenPtr[5]->childrenPtr[0]->subdivide(3, 1);
+    // octree.root->childrenPtr[0]->getTransFromMat(matFT,cellEdgesPtr);
     //因为最小深度设置的2，所以只有4**3个点
     printf("finished addEC3dToTree\n");
     printf("finished subdivide\n");
@@ -89,22 +113,21 @@ void test_Octree() {
     // octree.addExtraPoint(Point(128*scale.x, 1280*scale.y, 128*scale.z, 5,NULL));
     // octree.addExtraPoint(Point(128*scale.x, 128*scale.y, 1280*scale.z, 5,NULL));
     // printf("containPt Num: %lld\n", octree.containPointsPtrSize());
+    #endif
 
 
-    // octree.setMetrialWithFunc(cellEC);// Test case 3: Evaluate the electric field at a point
-    octree.subdivideWithMetralFunc((uint64_t)10, 0.01, groundRange);
-    octree.subdivideWithMetralFunc((uint64_t)10, 0.1, embededLayerRange);
-    printf("start subDivideByECcheck\n");
+    # if true
+    // octree.subdivideWithMetralFunc((uint64_t)11, 0.01, groundRange);
+    octree.subdivideWithDepthConstraint(depthOfLoc);
     octree.subdivideByECcheck(1e-2, maxDepth, 2);
-    printf("containPt Num: %lld\n", octree.containPointsPtrSize());
-    printf("finished subDivideByECcheck\n");
-    octree.saveToFile_csv("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/test_Octree_div02.csv");
     octree.subdivideBalanced();
-    printf("finished subdivideBalanced\n");
-    printf("containPt Num: %lld\n", octree.containPointsPtrSize());
+    octree.setMetrialWithFunc(cellEC);// Test case 3: Evaluate the electric field at a point
     octree.saveToFile_csv("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/test_Octree_div03.csv");
     #endif
 
+    //==========================================
+    //矢量有限元计算测试==========================
+    //==========================================
     octree.setMetrialWithFunc(cellEC);// Test case 3: Evaluate the electric field at a point
     // VFEM
     octree.updateTotalLeafEdgeIndex();
@@ -115,7 +138,7 @@ void test_Octree() {
     double magMoment=1.0;
     PRINT_LINE_NUMBER();
     octree.setSource(
-        Eigen::Vector3d(0, 0, 0),
+        Eigen::Vector3d(0, 0, -30),
         Eigen::Vector3d(0, 0, 1),
         magMoment, isMagDipoleSource, freqs);
     COMPLEX128_t backgroudEC=1e-9;
@@ -123,20 +146,147 @@ void test_Octree() {
     PRINT_LINE_NUMBER();
     octree.applyBoundaryCondition();
     PRINT_LINE_NUMBER();
-    octree.evalPrimaryField_MagSource(evalMagField);
+    octree.evalSystemPrimaryField_MagSource(evalMagField);
     PRINT_LINE_NUMBER();
     bool IsSymmetric=true;
     octree.assembleSystemMatrx(IsSymmetric);
     PRINT_LINE_NUMBER();
     octree.solveWithMUMPS(IsSymmetric);
     PRINT_LINE_NUMBER();
-    std::cout << "All test cases pass" << std::endl;
+    double underGroundTarget[3] = {7.5, 1.0, 30};
+    double airTarget[3] = {10, 0, -30};
+    COMPLEX128_t outField[3];
+    octree.eval_Ep(underGroundTarget,3, outField,3);
+    PRINT_LINE_NUMBER();
+    std::cout << "========================================" << std::endl;
+    std::cout << "==========!!  Source Info  !!===========" << std::endl;
+    std::cout << "========================================" << std::endl;
+    printf("sourceLoc: (%.1f, %.1f, %.1f)\n", octree.sourceDipoleLoc[0], octree.sourceDipoleLoc[1], octree.sourceDipoleLoc[2]);
+    printf("sourceDir: (%.1f, %.1f, %.1f)\n", octree.sourceDipoleDir[0], octree.sourceDipoleDir[1], octree.sourceDipoleDir[2]);
+    printf("sourceMag: %.1f, frequency:%.1f\n", octree.magMoment, octree.sourceFreqs.back());
+    std::cout << "========================================" << std::endl;
+    std::cout << "====!!  Underground Target Test  !!=====" << std::endl;
+    std::cout << "========================================" << std::endl;
+    printf("underGroundTarget: (%.1f, %.1f, %.1f)\n", underGroundTarget[0], underGroundTarget[1], underGroundTarget[2]);
+    std::cout<<"outField Ep:"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
+    octree.eval_Es(underGroundTarget,3, outField,3);
+    std::cout<<"outField Es:"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
+
+    std::cout << "========================================" << std::endl;
+    std::cout << "=====!!!!   Air Target Test   !!!!======" << std::endl;
+    std::cout << "========================================" << std::endl;
+    double integralZone[6] = {-200, 200, -200, 200, 0, 200};
+
+    octree.eval_Hs_integral(airTarget,3, outField,3,
+                            integralZone[0],integralZone[1],integralZone[2],integralZone[3],integralZone[4],integralZone[5]);
+    printf("airTarget: (%.1f, %.1f, %.1f)\n", airTarget[0], airTarget[1], airTarget[2]);
+    printf("integral Zone: (%.1f~%.1f,%.1f~%.1f, %.1f~%.1f)\n",
+    integralZone[0],integralZone[1],integralZone[2],integralZone[3],integralZone[4],integralZone[5]);
+    std::cout<<"outField Hs:"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
+
     std::cout << "========================================" << std::endl;
     std::cout << "========!!!   Quest Clear   !!!=========" << std::endl;
     std::cout << "========================================" << std::endl;
 }
 
+void testEigen(){
+    Eigen::Matrix<COMPLEX128_t,3,3> matA;
+    uint64_t size = 3;
+    matA<<1,2,3,
+        2,1,3,
+        3,3,1;
+    std::cout<<matA<<std::endl;
+    Eigen::SparseMatrix<COMPLEX128_t> sysMatTemp = matA.sparseView();
+    Eigen::SparseMatrix<COMPLEX128_t> sysMat = sysMatTemp.triangularView<Eigen::Upper>();
+    std::cout<<sysMat<<std::endl;
+    COMPLEX128_t outField[3];
+    COMPLEX128_t rhs[3]={14,13,12};
+    MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
+            sysMat.rows(),sysMat.cols(), 
+            sysMat.nonZeros(), sysMat.outerIndexPtr(), sysMat.innerIndexPtr(), sysMat.valuePtr()),
+            Eigen::Map<Eigen::VectorXcd>(outField, size),
+            Eigen::Map<Eigen::VectorXcd>(rhs, size),
+            true,                                                                                
+            true);
+    //1,2,3 output
+    std::cout<<"out"<<outField[0]<<", "<<outField[1]<<", "<<outField[2]<<std::endl;
+}
+
+void test_VFEM(){
+    vec3 scale(1, 1, 1);
+    vec3 halfSize(2*scale.x, 2*scale.y, 2*scale.z);
+    vec3 center(0., 0., 0.);
+    int64_t maxDepth=20;
+    int64_t minDepth=2;
+    OctreeVFEM octree(center, 1e-9, halfSize, maxDepth, minDepth);
+
+    octree.root->childrenPtr[4]->childrenPtr[4]->subdivide(maxDepth,minDepth);
+    octree.setMetrialWithFunc(cellEC);// Test case 3: Evaluate the electric field at a point
+    // VFEM
+    octree.updateTotalLeafEdgeIndex();
+    std::vector<double> freqs;
+    freqs.push_back(10000);
+    bool isMagDipoleSource=true;
+    bool evalMagField=false;
+    double magMoment=1.0;
+    PRINT_LINE_NUMBER();
+    octree.setSource(
+        Eigen::Vector3d(0, 0, -30),
+        Eigen::Vector3d(0, 0, 1),
+        magMoment, isMagDipoleSource, freqs);
+    COMPLEX128_t backgroudEC=1e-9;
+    octree.setBackgroundEC(backgroudEC);
+    PRINT_LINE_NUMBER();
+    octree.applyBoundaryCondition();
+    PRINT_LINE_NUMBER();
+    octree.evalSystemPrimaryField_MagSource(evalMagField);
+    PRINT_LINE_NUMBER();
+    bool IsSymmetric=true;
+    octree.assembleSystemMatrx(IsSymmetric);
+    PRINT_LINE_NUMBER();
+    octree.solveWithMUMPS(IsSymmetric);
+    PRINT_LINE_NUMBER();
+    // double underGroundTarget[3] = {7.5, 1.0, 30};
+    double underGroundTarget[3] = {0.5, 0.5, 0.5};
+    double airTarget[3] = {10, 0, -30};
+    COMPLEX128_t outField[3];
+    octree.eval_Ep(underGroundTarget,3, outField,3);
+    PRINT_LINE_NUMBER();
+    std::cout << "========================================" << std::endl;
+    std::cout << "==========!!  Source Info  !!===========" << std::endl;
+    std::cout << "========================================" << std::endl;
+    printf("sourceLoc: (%.1f, %.1f, %.1f)\n", octree.sourceDipoleLoc[0], octree.sourceDipoleLoc[1], octree.sourceDipoleLoc[2]);
+    printf("sourceDir: (%.1f, %.1f, %.1f)\n", octree.sourceDipoleDir[0], octree.sourceDipoleDir[1], octree.sourceDipoleDir[2]);
+    printf("sourceMag: %.1f, frequency:%.1f\n", octree.magMoment, octree.sourceFreqs.back());
+    std::cout << "========================================" << std::endl;
+    std::cout << "====!!  Underground Target Test  !!=====" << std::endl;
+    std::cout << "========================================" << std::endl;
+    printf("underGroundTarget: (%.1f, %.1f, %.1f)\n", underGroundTarget[0], underGroundTarget[1], underGroundTarget[2]);
+    std::cout<<"outField Ep:"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
+    octree.eval_Es(underGroundTarget,3, outField,3);
+    std::cout<<"outField Es:"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
+
+    std::cout << "========================================" << std::endl;
+    std::cout << "=====!!!!   Air Target Test   !!!!======" << std::endl;
+    std::cout << "========================================" << std::endl;
+    double integralZone[6] = {-200, 200, -200, 200, 0, 200};
+
+    octree.eval_Hs_integral(airTarget,3, outField,3,
+                            integralZone[0],integralZone[1],integralZone[2],integralZone[3],integralZone[4],integralZone[5]);
+    printf("airTarget: (%.1f, %.1f, %.1f)\n", airTarget[0], airTarget[1], airTarget[2]);
+    printf("integral Zone: (%.1f~%.1f,%.1f~%.1f, %.1f~%.1f)\n",
+    integralZone[0],integralZone[1],integralZone[2],integralZone[3],integralZone[4],integralZone[5]);
+    std::cout<<"outField Hs:"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
+    std::cout<<"determinant():"<<octree.matSystem->toDense().determinant()<<std::endl;
+    std::cout << "========================================" << std::endl;
+    std::cout << "========!!!   Quest Clear   !!!=========" << std::endl;
+    std::cout << "========================================" << std::endl;
+}
+
+
 int main() {
-    test_Octree();
+    // testEigen();
+    // test_Octree();
+    test_VFEM();
     return 0;
 }

@@ -12,7 +12,7 @@
 #include "include/eigen3/Eigen/Sparse"
 #include "include/libmorton/morton.h"
 #include "greenFuncField.h"
-// #include "D:/Programs/buildLibs/mumps/5.7.3/include/zmumps_c.h"//mumps库
+#include "greenTensor.h"
 #include "E:/Documents/Auther_JintaiPhD/code/VFEM/src/include/libSolverMUMPS/solverMUMPS.cpp"
 typedef std::complex<double> COMPLEX128_t;
 
@@ -37,7 +37,7 @@ static const int faceEdgeEndIndex[12] =   {9,11,6,7, 1,3,10,11, 5,7,2,3};
 //faceEdgeIndex[i]表示第i个面上的的边索引, 索引的对象是12条faceEdge
 static const int faceEdgeIndex[12] = {6,8, 7,9, 0,10, 1,11, 2,4, 3,5};
 static const int faceEdgeNeighborIndex[12] = {7,9, 6,8, 1,11, 0,10, 3,5, 2,4};
-#define PRINT_LINE_NUMBER() std::cout << __FILE__ << ", Line: " << __LINE__ << std::endl
+#define PRINT_LINE_NUMBER() std::cout<<"    "<< __FILE__ << ", Line: " << __LINE__ << std::endl
 //faceCenterIndex[i]表示第FaceIndex个面的中心点索引, 索引的对象是单元的八个顶点
 static const int faceCenterIndex[12] = {0,6, 1,7, 0,5, 2,7, 0,3, 4,7};
 //子节点在父节点棱边的索引, 索引的对象是12条棱边
@@ -61,10 +61,11 @@ static double matB_arr2d[16]= {
     1,-1,2,-2,
     -1, 1,-2,2};
 static double matC_arr2d[16]= {
-    2,1,-2,-1,
-    -2,-1,2,1,
-    1,2,-1,-2,
-    -1,-2,1,2};//这个矩阵不是对称的！！！，存储顺序很重要
+    -2,2,-1,1,
+    -1,1,-2,2,
+    2,-2,1,-1,
+    1,-1,2,-2
+};//这个矩阵不是对称的！！！，存储顺序很重要
 static double matM_arr2d[12*12]= {
     4,2,2,1, 0,0,0,0, 0,0,0,0,
     2,4,1,2, 0,0,0,0, 0,0,0,0,
