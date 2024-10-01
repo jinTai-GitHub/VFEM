@@ -44,6 +44,7 @@ class BinEdge{
     void getFieldCoeff(std::vector<double> &coeffs, std::vector<BinEdge*> &edgePtrs, double scale);//获得本棱边场的系数*叶子棱边形式
     uint64_t getLeafNum();
     void getLeafIndex(std::vector<uint64_t> &leafIndexList); //获得本棱边所有叶子节点的编号
+    int64_t getDirection(); //获得本棱边方向
 };
 class OcTreeCell{
     public:

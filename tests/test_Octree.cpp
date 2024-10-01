@@ -27,9 +27,11 @@ double depthOfLoc(double x, double y, double z) {
     }else if (R<30){
         return 11;
     }else if (R<200 && z>0){
-        return -R/30.0+11;
+        return -R/50.0+11;
     }else if (R<200 && z<0){
-        return -R/30.0+11;
+        return -R/50.0+11;
+    }else if (z>-20 && z<20){
+        return 10;
     }else{
         return 4;
     }
@@ -217,13 +219,39 @@ void test_VFEM(){
     vec3 halfSize(2*scale.x, 2*scale.y, 2*scale.z);
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;
-    int64_t minDepth=2;
+    int64_t minDepth=1;
     OctreeVFEM octree(center, 1e-9, halfSize, maxDepth, minDepth);
 
-    octree.root->childrenPtr[4]->childrenPtr[4]->subdivide(maxDepth,minDepth);
+    octree.root->childrenPtr[0]->subdivide(maxDepth,minDepth);
+    Eigen::SparseMatrix<double> modifiedMat;
+    std::vector<BinEdge*> totalEdgesPtr;
+    std::vector<uint64_t> MortonCodeSet;
+    std::vector<OcTreeCell*> leafNodes;
+    char dir[3] = {'X', 'Y', 'Z'};
+    // octree.root->childrenPtr[4]->childrenPtr[4]->subdivide(maxDepth,minDepth);
     octree.setMetrialWithFunc(cellEC);// Test case 3: Evaluate the electric field at a point
     // VFEM
     octree.updateTotalLeafEdgeIndex();
+    #if false
+    octree.root->childrenPtr[1]->getTransFromMat(modifiedMat, totalEdgesPtr);
+    std::cout<<"4*modifiedMat:\n"<<4*modifiedMat<<std::endl;
+    for(int i=0;i<totalEdgesPtr.size();i++){
+        printf("    index: %4d, dir: %2c, dep: %2d, \t", totalEdgesPtr[i]->index, dir[totalEdgesPtr[i]->getDirection()], totalEdgesPtr[i]->depth);
+        totalEdgesPtr[i]->print();
+    }//endfor
+    #endif
+    #if true
+    octree.root->getLeafNodes(MortonCodeSet, leafNodes);
+    PRINT_LINE_NUMBER();
+    for (auto cellptr : leafNodes){
+        cellptr->getTransFromMat(modifiedMat, totalEdgesPtr);
+        std::cout<<"4*modifiedMat:\n"<<4*modifiedMat<<std::endl;
+        for(int i=0;i<totalEdgesPtr.size();i++){
+            printf("    index: %4d, dir: %2c, dep: %2d, \t", totalEdgesPtr[i]->index, dir[totalEdgesPtr[i]->getDirection()], totalEdgesPtr[i]->depth);
+            totalEdgesPtr[i]->print();
+        }//endfor
+        totalEdgesPtr.clear();
+    }//endfor
     std::vector<double> freqs;
     freqs.push_back(10000);
     bool isMagDipoleSource=true;
@@ -277,7 +305,8 @@ void test_VFEM(){
     printf("integral Zone: (%.1f~%.1f,%.1f~%.1f, %.1f~%.1f)\n",
     integralZone[0],integralZone[1],integralZone[2],integralZone[3],integralZone[4],integralZone[5]);
     std::cout<<"outField Hs:"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
-    std::cout<<"determinant():"<<octree.matSystem->toDense().determinant()<<std::endl;
+    #endif
+    // std::cout<<"determinant():"<<octree.matSystem->toDense().determinant()<<std::endl;
     std::cout << "========================================" << std::endl;
     std::cout << "========!!!   Quest Clear   !!!=========" << std::endl;
     std::cout << "========================================" << std::endl;
@@ -286,7 +315,7 @@ void test_VFEM(){
 
 int main() {
     // testEigen();
-    // test_Octree();
-    test_VFEM();
+    test_Octree();
+    // test_VFEM();
     return 0;
 }

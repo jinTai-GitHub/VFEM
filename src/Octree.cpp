@@ -21,17 +21,17 @@ void BinEdge::divide(){
 }
 void BinEdge::print()
 {   
-    printf("_");
+    printf(" ");
     if (this->isLeaf()){
-        printf("(%.1f, %.1f, %.1f)->(%.1f, %.1f, %.1f)", this->startPtr->x, this->startPtr->y, this->startPtr->z, this->endPtr->x, this->endPtr->y, this->endPtr->z);
+        printf("[ %4.1f, %4.1f, %4.1f ]->[ %4.1f, %4.1f, %4.1f ]", this->startPtr->x, this->startPtr->y, this->startPtr->z, this->endPtr->x, this->endPtr->y, this->endPtr->z);
     }
     else{
         if(this->startPtr==nullptr) printf("startPtr is nullptr");
-        printf("(%.1f, %.1f, %.1f)->", this->startPtr->x, this->startPtr->y, this->startPtr->z);
-        printf("(%.1f, %.1f, %.1f)->", this->centerPtr->x, this->centerPtr->y, this->centerPtr->z);
-        printf("(%.1f, %.1f, %.1f)", this->endPtr->x, this->endPtr->y, this->endPtr->z);
+        printf("[ %4.1f, %4.1f, %4.1f ]->", this->startPtr->x, this->startPtr->y, this->startPtr->z);
+        printf("[ %4.1f, %4.1f, %4.1f ]->", this->centerPtr->x, this->centerPtr->y, this->centerPtr->z);
+        printf("[ %4.1f, %4.1f, %4.1f ]", this->endPtr->x, this->endPtr->y, this->endPtr->z);
     }//endif
-    printf("_\n");
+    printf(" \n");
 }
 bool BinEdge::setLeafIndex(const uint64_t &Index, std::list<BinEdge*> &edgePtrList, const uint64_t &indexVersion){
     if(this->indexVersion != indexVersion && this->isLeaf()){
@@ -74,6 +74,14 @@ void BinEdge::getLeafIndex(std::vector<uint64_t> &leafIndexList)
         this->childernPtr[0]->getLeafIndex(leafIndexList);
         this->childernPtr[1]->getLeafIndex(leafIndexList);
     }
+}
+
+int64_t BinEdge::getDirection()
+{
+    if (this->startPtr->x < this->endPtr->x) return 0;
+    if (this->startPtr->y < this->endPtr->y) return 1;
+    if (this->startPtr->z < this->endPtr->z) return 2;
+    return -1;
 }
 
 //类静态成员，全部的类成员共享，这是是赋值(copy),会创建新内存
@@ -424,7 +432,7 @@ void OcTreeCell::getTransFromMat(Eigen::SparseMatrix<double> &modifiedMat, std::
     assert(totalEdgesPtr.size()==0);
     OcTreeCell* neighborCell[6];
     this->getNeighborCell(neighborCell, 6);
-    bool isAddedFace[6]; //本单元是否添加过面中心
+    bool isAddedFace[6]; //本单元是否添加过面中心,记载了6个面是否有增加面棱边
     std::array<BinEdge*, 12> addEdgesPtr;
     int addedCount=0;
     //检查面上是否有棱边
@@ -1004,18 +1012,21 @@ void OctreeVFEM::assembleSystemMatrx(bool IsSymmetric)
 
         matM = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matM_depth[cellPtr->depth]*cellMatFT;
         cellMat = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matK_depth[cellPtr->depth]*cellMatFT + coeff_m*matM;
-        // std::cout<<"matKe: \n"<<6*cellMat.real()<<std::endl;
-        // std::cout<<"matMe: \n"<<36*matM<<std::endl;
-        // printf("\ncenter: %.3f, %.3f, %.3f\n",cellPtr->center.x, cellPtr->center.y, cellPtr->center.z);
-        // for (int i=0; i<matSize; i++){
-        //     if(this->edgeIndexZip[cellEdgePtr[i]->index]==ISBOUND){
-        //         printf("    index:%4d, ISBOUND\t",-1);
-        //         cellEdgePtr[i]->print();
-        //     }else{
-        //         printf("    index:%4d,        \t",this->edgeIndexZip[cellEdgePtr[i]->index]);
-        //         cellEdgePtr[i]->print();
-        //     }
-        // }
+        #if false
+        std::cout<<"matKe: \n"<<6*cellMat.real()<<std::endl;
+        std::cout<<"matMe: \n"<<36*matM<<std::endl;
+        std::cout<<"cellMatFT: \n"<<cellMatFT<<std::endl;
+        printf("\ncenter: %.3f, %.3f, %.3f\n",cellPtr->center.x, cellPtr->center.y, cellPtr->center.z);
+        for (int i=0; i<matSize; i++){
+            if(this->edgeIndexZip[cellEdgePtr[i]->index]==ISBOUND){
+                printf("    index:%4d, ISBOUND\t",-1);
+                cellEdgePtr[i]->print();
+            }else{
+                printf("    index:%4d,        \t",this->edgeIndexZip[cellEdgePtr[i]->index]);
+                cellEdgePtr[i]->print();
+            }
+        }
+        #endif
         //遍历矩阵元素上三角并组装到系统矩阵
         for (int idRow=0; idRow<matSize; idRow++){
             if(this->edgeIndexZip[cellEdgePtr[idRow]->index]==ISBOUND){continue;}//这一行对应删除的棱边，不处理
@@ -1043,18 +1054,6 @@ void OctreeVFEM::assembleSystemMatrx(bool IsSymmetric)
             }//endFor inner
         }//endFor outer
     }//endfor cell
-    // size_t idCount = 0;
-    // double sum = 0.0;
-    // for (size_t k = 0; k < (size_t) this->matSystem->outerSize(); ++k){
-    //     for (Eigen::SparseMatrix<COMPLEX128_t>::InnerIterator it(this->matSystem[0], k); it; ++it){
-    //         idCount++;
-    //         sum+=it.value().real();
-    //         printf("%3.1f, ", 36*it.value().real());
-    //     }//endfor_it
-    //     printf("\nidRow: %4d, nnz: %4d, sum:%4.1f, rhs: %.8e\n", k, idCount, 36*sum, this->rhs[k].real());
-    //     idCount=0;
-    //     sum=0.0;
-    // };//endfor_k
 }
 
 void OctreeVFEM::solveWithMUMPS(bool IsSymmetric)
@@ -1090,12 +1089,6 @@ void OctreeVFEM::solveWithMUMPS(bool IsSymmetric)
     Eigen::VectorXcd rhsEval = this->matSystem[0] * Es;
     
     for (uint64_t i=0; i<this->zipSize; i++){
-        // if(isnan(ElecFieldSecZip[i].real())){
-        //     printf("    Error: nan in solution\n");
-        // }
-        // if(isinf(ElecFieldSecZip[i].real())){
-        //     printf("        Error: inf in solution\n");
-        // }
         this->ElecFieldSecondary[this->edgeIndexUnZip[i]] = ElecFieldSecZip[i];
     }//endfor
 }
@@ -1216,9 +1209,11 @@ void OctreeVFEM::eval_Hs_integral(double *inTargetLoc, size_t locLen, COMPLEX128
     COMPLEX128_t greenTensor[3][3];
     COMPLEX128_t addIntHs[3]={0.0,0.0,0.0};
     double detJ;// dx*dy*dz/8
+    outField[0]=0.0;outField[1]=0.0;outField[2]=0.0;//初始化填充0
     for(auto cellPtr : cells){
         deltaSigma = cellPtr->metrial-this->backgroundEC;
         detJ = cellPtr->halfSize.x*cellPtr->halfSize.y*cellPtr->halfSize.z;
+        addIntHs[0]=0.0; addIntHs[1]=0.0; addIntHs[2]=0.0;
         for (size_t idx =0; idx<len_int; idx++){
             for (size_t idy =0; idy<len_int; idy++){
                 for (size_t idz =0; idz<len_int; idz++){
@@ -1230,6 +1225,7 @@ void OctreeVFEM::eval_Hs_integral(double *inTargetLoc, size_t locLen, COMPLEX128
                     JpAndJs[0] = deltaSigma*(Ep_intCoord[0]+Es_intCoord[0]);
                     JpAndJs[1] = deltaSigma*(Ep_intCoord[1]+Es_intCoord[1]);
                     JpAndJs[2] = deltaSigma*(Ep_intCoord[2]+Es_intCoord[2]);
+
                     greenTensorH(globalCoord, 3,
                                 inTargetLoc, locLen,
                                 (COMPLEX128_t*)greenTensor, 9,
@@ -1247,11 +1243,8 @@ void OctreeVFEM::eval_Hs_integral(double *inTargetLoc, size_t locLen, COMPLEX128
                 }//end int1
             }//end int2
         }//end int3
-        addIntHs[0] *= detJ;
-        addIntHs[1] *= detJ;
-        addIntHs[2] *= detJ;
+        outField[0] += addIntHs[0]*detJ;
+        outField[1] += addIntHs[1]*detJ;
+        outField[2] += addIntHs[2]*detJ;
     }//endfor Cell
-    outField[0]=addIntHs[0];
-    outField[1]=addIntHs[1];
-    outField[2]=addIntHs[2];
 }// endFunc

@@ -185,20 +185,20 @@ void MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> Amat, Eigen::Map<
     id.ICNTL(1)=-1; id.ICNTL(2)=-1; id.ICNTL(3)=-1; id.ICNTL(4)=0;
     // id.ICNTL(16) =1;
     /* Call the MUMPS package (analyse, factorization and solve). */
-    id.ICNTL(28)=1;//0:auto; 1:sequential computation; 2:parallel computation
+    id.ICNTL(28)=2;//0:auto; 1:sequential computation; 2:parallel computation
     id.ICNTL(29)=2;//0:auto; 1:PT-SCOTCH; 2:ParMetis
     id.ICNTL(16)=4;
-    // if (n >800000){
-    //     strcpy(id.ooc_tmpdir, MUMPSTempDataFile);//字符串赋值，还挺麻烦233
-    //     strcpy(id.ooc_prefix,"job_pyCall_");
-    //     //rm -f /mnt/f/temp/mumps_data/job_pyCall_*
-    //     id.ICNTL(22) = 1;//Out-of-core factorization and solve phases.
-    //     id.ICNTL(32) = 1;//performs the forward elimination during the factorization (JOB=2).
-    //     if(showInfoFlag){
-    //         std::cout<<"    rhsSize>800,000, Out-of-core factorization and solve phases."<<std::endl;
-    //         std::cout<<"    files in /mnt/f/temp/mumps_data/job_pyCall_*"<<std::endl;
-    //     }
-    // }
+    if (n >800000){
+        strcpy(id.ooc_tmpdir, MUMPSTempDataFile);//字符串赋值，还挺麻烦233
+        strcpy(id.ooc_prefix,"job_pyCall_");
+        //rm -f /mnt/f/temp/mumps_data/job_pyCall_*
+        id.ICNTL(22) = 1;//Out-of-core factorization and solve phases.
+        id.ICNTL(32) = 1;//performs the forward elimination during the factorization (JOB=2).
+        if(showInfoFlag){
+            std::cout<<"    rhsSize>800,000, Out-of-core factorization and solve phases."<<std::endl;
+            std::cout<<"    files in /mnt/f/temp/mumps_data/job_pyCall_*"<<std::endl;
+        }
+    }
     std::cout << __FILE__ << ", Line: " << __LINE__ << std::endl;
     id.job=6;
     zmumps_c(&id);

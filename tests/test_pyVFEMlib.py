@@ -28,7 +28,7 @@ freqtime = 1e4
 sourcePt = np.array([sourceLoc[0], sourceLoc[1], sourceLoc[2]], dtype=np.double)
 aimPt = np.array([receLoc[0], receLoc[1], receLoc[2]],dtype=np.double)
 
-RUNSMALL=True
+RUNSMALL=False
 
 print(f'model Rhos: {modRhos}',file=f,flush=True)
 print(f'model depth: {depth}',file=f,flush=True)
@@ -275,7 +275,9 @@ print(f'目标点  cyFEM二次场Hz: {cy_aimHs_halfspace.flatten()[2]}',file=f,f
 
 print(f'目标点empymod二次场Hz: {Ht-Hp}')
 print(f'目标点  cyFEM二次场Hz: {cy_aimHs_halfspace.flatten()[2]}')
-
+print(f'目标点  cyFEM二次场Hz: {cy_aimHs_halfspace.flatten()[2]}',file=filePrint,flush=True)
+print(f'目标点  cyFEM二次场Hx: {cy_aimHs_halfspace.flatten()[0]}',file=filePrint,flush=True)
+print(f'目标点  cyFEM二次场Hy: {cy_aimHs_halfspace.flatten()[1]}',file=filePrint,flush=True)
 #####################################################################
 ####画图
 #####################################################################
