@@ -2,6 +2,7 @@
 #define OctreeSupport_h
 #include "base.h"
 #include <stdlib.h>//库函数itoa
+#include <stdio.h> //fopen函数
 #include <cstdint>//use type uint32_t
 #include <complex>
 #include <vector>

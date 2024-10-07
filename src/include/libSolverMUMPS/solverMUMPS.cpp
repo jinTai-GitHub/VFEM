@@ -149,9 +149,7 @@ void MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> Amat, Eigen::Map<
         std::cout<<"    Number no zero size:"<<nnz<<std::endl;
         std::cout<<"    rhs size:"<<n<<std::endl;
     }
-    std::cout << __FILE__ << ", Line: " << __LINE__ << std::endl;
     getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(Amat.rows(),Amat.cols(), Amat.nonZeros(), Amat.outerIndexPtr(), Amat.innerIndexPtr(), Amat.valuePtr()),    irn, jcn, a, nnz);
-    std::cout << __FILE__ << ", Line: " << __LINE__ << std::endl;
     ZMUMPS_COMPLEX *rhs = new ZMUMPS_COMPLEX[n];
     for (int i =0; i<n;i++){
         rhs[i].r = ydelta[i].real();
@@ -169,7 +167,6 @@ void MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> Amat, Eigen::Map<
         id.sym=0; //sym=0 ,当作非对称矩阵算，暂时先这样 sym=2,对称的只输入一半
     }
     id.job=JOB_INIT;
-    std::cout << __FILE__ << ", Line: " << __LINE__ << std::endl;
     zmumps_c(&id); //看起来这句话是执行，上面是输入参数，初始化实例，但是这时候只是初始化
     /* Define the problem on the host */
     if (myid == 0) {
@@ -180,14 +177,13 @@ void MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> Amat, Eigen::Map<
         id.a = a;
         id.rhs = rhs;
     }
-    std::cout << __FILE__ << ", Line: " << __LINE__ << std::endl;
     /* No outputs */
     id.ICNTL(1)=-1; id.ICNTL(2)=-1; id.ICNTL(3)=-1; id.ICNTL(4)=0;
     // id.ICNTL(16) =1;
     /* Call the MUMPS package (analyse, factorization and solve). */
     id.ICNTL(28)=2;//0:auto; 1:sequential computation; 2:parallel computation
     id.ICNTL(29)=2;//0:auto; 1:PT-SCOTCH; 2:ParMetis
-    id.ICNTL(16)=4;
+    id.ICNTL(16)=8;
     if (n >800000){
         strcpy(id.ooc_tmpdir, MUMPSTempDataFile);//字符串赋值，还挺麻烦233
         strcpy(id.ooc_prefix,"job_pyCall_");
@@ -199,7 +195,6 @@ void MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> Amat, Eigen::Map<
             std::cout<<"    files in /mnt/f/temp/mumps_data/job_pyCall_*"<<std::endl;
         }
     }
-    std::cout << __FILE__ << ", Line: " << __LINE__ << std::endl;
     id.job=6;
     zmumps_c(&id);
     if (id.infog[0]<0) {

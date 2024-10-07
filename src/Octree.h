@@ -7,7 +7,8 @@
 #include <math.h>
 struct vec3{
     double x, y, z;
-    vec3(double x = 0, double y = 0, double z = 0) : x(x), y(y), z(z){};
+    int64_t index,indexVersion;
+    vec3(double x = 0, double y = 0, double z = 0, uint64_t index=-1, uint64_t indexVersion=-1) : x(x), y(y), z(z), index(index), indexVersion(indexVersion) {};
 };
 class Point;
 class BinEdge;
@@ -85,7 +86,7 @@ class OcTreeCell{
     void getLeafNodes(std::vector<uint64_t> &MortonCodeSet, std::vector<OcTreeCell*> &leafNodes);
     void getNeighborCell(OcTreeCell** neighborNode, size_t Length);
     void setMetrialWithFunc(std::function<COMPLEX128_t(double, double, double)> metrialFunc);
-    void divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &minDepth, COMPLEX128_t metrial, std::function<double(double, double, double)> lenToOuterFace);
+    void divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &minDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace);
     void subdivideWithDepthConstraint(uint64_t &maxDepth, uint64_t &minDepth, std::function<double(double, double, double)> depthOfLoc);
     void getTransFromMat(Eigen::SparseMatrix<double>& modifiedMat, std::vector<BinEdge*> &totalEdgesPtr);
     //定位点所在的单元, 修改指针值!,用* &传入指针并修改
@@ -102,11 +103,18 @@ class Octree{
     vec3 halfSize; //全区域的一半边长
     std::array<vec3*,8> verticesPtr; //整个计算区域的八个顶点
     std::array<BinEdge*,12> outerEdgesPtr; //整个计算区域的12条边
+
+    //全部叶子单元的指针
+    std::vector<OcTreeCell*> totalLeafCellPtr;
     std::vector<uint64_t> totalLeafCellMortonCode;//全部叶子单元的莫顿码
-    std::vector<OcTreeCell*> totalLeafCellPtr;//全部叶子单元的指针
+    //全部叶子棱边
     BinEdge** totalEdgesPtr;//全部叶子棱边的指针,动态-指针数组
     uint64_t totalIndexEdgeNum;//全部叶子棱边总量，编号的
     uint64_t edgeIndexVersion;//当前棱边编号版本
+    //全部顶点
+    uint64_t totalVertexNum;//全部顶点数量
+    vec3** totalVertexPtr;//全部顶点棱边的指针,动态-指针数组
+
     uint64_t maxDepth; // 最大深度
     uint64_t minDepth; // 最小深度
     //K和M只和深度和最大有关，因此可以全部单元共用，节省内存
@@ -123,13 +131,14 @@ class Octree{
     void getNeighborNodes(OcTreeCell* &node, const uint64_t & depth, std::vector<OcTreeCell*>& neighborNodes);
     void subdivideByECcheck(const double ECtolerance, const uint64_t maxDepth, const uint64_t minDepth);
     void subdivideBalanced();
-    void subdivideWithMetralFunc(uint64_t MaxDepth, COMPLEX128_t metrial, std::function<double(double, double, double)> lenToOuterFace);
+    void subdivideWithMetralFunc(uint64_t MaxDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace);
     void subdivideWithDepthConstraint(std::function<double(double, double, double)> depthOfLoc);
     void saveToFile_csv(std::string filename);
     //遍历全部叶子单元棱边并编号，只包含叶子单元的叶子棱边
-    void updateTotalLeafEdgeIndex(); 
+    void updateTotalLeafEdgeIndex();
     void locateCell(double *inLocPtr, uint64_t locLen,OcTreeCell *outCellPtr);
     void collectCells(std::vector<OcTreeCell*>& cellsVec, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max);
+    void toVTKFile(const char *filename);
 };
 
 class OctreeVFEM: public Octree{

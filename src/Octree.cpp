@@ -345,73 +345,68 @@ void OcTreeCell::setMetrialWithFunc(std::function<COMPLEX128_t(double, double, d
     }//endif
 }
 
-void OcTreeCell::divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &minDepth, COMPLEX128_t metrial, std::function<double(double, double, double)> lenToOuterFace)
+void OcTreeCell::divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &minDepth, COMPLEX128_t metrial,double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace)
 {
     // lenToOuterFace 调用返回值小于0即该点位于内部，大于0即该点位于外部
-    double maxLenCell = std::sqrt(this->halfSize.x * this->halfSize.x + this->halfSize.y*this->halfSize.y + this->halfSize.z * this->halfSize.z);
-    double lenToOuter = lenToOuterFace(this->center.x, this->center.y, this->center.z);
-    if (lenToOuter < maxLenCell) {//至少有一个子节点在里面
-        //如果单元中心距离外界面距离小于本单元最大距离，说明本单元必定与该界面相交，或者再内部
-        bool isInSide = lenToOuter<0.0;
-        if (this->isLeaf()) {
-            //如果剖分后自己的八个子节点中有子节点调用isInRangeFunc为false，则可以剖分后再调用这个函数
-            if (this->depth < MaxDepth) {
-                //如果深度没达到最大，检查要不要剖分后赋值
-                bool thisDivide = false;
-                bool childCall[8];
-                for (int i = 0; i < 8; ++i) {
-                    //判断子节点，检查的是本单元的八个顶点，确定子单元还要不要继续检查
-                    //如果八个顶点全在范围内，则本单元也不需要剖分
-                    if (lenToOuterFace(this->center.x + this->halfSize.x * ((i & 1) ? 1 : -1),
-                                    this->center.y + this->halfSize.y * ((i & 2) ? 1 : -1),
-                                    this->center.z + this->halfSize.z * ((i & 4) ? 1 : -1)) < 0.0) {
-                        childCall[i] = !isInSide; //这个子节点有点在里面，需要赋值
-                    }else{
-                        childCall[i] = isInSide; //子节点不在里面，剖分后继续检查
-                        thisDivide = true; //存在两类子节点，需要剖分
-                    }//endif
-                }//endfor 8 child
-                //判断本单元是否剖分，
-                if (thisDivide) {//需要剖分
-                    this->subdivide(MaxDepth, minDepth);
-                    for (int i = 0; i < 8; ++i) {//剖分后对需要检查的子节点进行赋值
-                        if (childCall[i]) {
-                            this->childrenPtr[i]->divideWithMetralFunc(MaxDepth, minDepth, metrial, lenToOuterFace);
-                        }//endif
-                    }//endfor
-                }else{//如果8个子单元全在范围内，则本单元不需要剖分,直接赋值本单元
-                    this->metrial = metrial;
-                    // printf("    ALLINRANGE___depth:%2d, cell(%8.1f--%8.1f): metral=%.3f\n",
-                    // this->depth,
-                    // this->center.z - this->halfSize.z, this->center.z + this->halfSize.z, metrial.real()
-                    // );
-                }//endif 
-            }else{//已经到深度极限了，不用再剖分了，直接这个单元赋值
-                if(isInSide){
-                    this->metrial = metrial;
-                    // printf("    MAXDEPTH_____depth:%2d, cell(%.1f-%.1f,%.1f-%.1f,%.1f-%.1f): metral=%.3f\n",this->depth,
-                    //     this->center.x - this->halfSize.x, this->center.x + this->halfSize.x,
-                    //     this->center.y - this->halfSize.y, this->center.y + this->halfSize.y,
-                    //     this->center.z - this->halfSize.z, this->center.z + this->halfSize.z, metrial.real()
-                    //     );
-                }//endif
-            }//endif
-        }else{//如果不是叶子节点，检查子节点。
-            for (int i = 0; i < 8; ++i) {
-                this->childrenPtr[i]->divideWithMetralFunc(MaxDepth, minDepth, metrial, lenToOuterFace);
-            }//endfor
-        }//endif
-    }else{//本单元应该在外部，跳过
+    //objRangePtr 为物体范围数组[xmin,xmax,ymin,ymax,zmin,zmax]，
+    //len为长度，用一个六面体包围该物体,输入
+    //什么情况下需要剖分：八个子节点有在内部也有在外部的
+    //判断inRangePtr指定的区域和本单元是否相交，不相交直接跳过对本单元的处理
+    // if(this->depth >= MaxDepth) return;//若本单元深度已经达到最大深度且8个节点全处于内部，则不再细分直接返回
+    if(!this->isLeaf()){//如果不是叶子，处理子节点，然后返回
+        for (int i = 0; i < 8; ++i) {
+            this->childrenPtr[i]->divideWithMetralFunc(MaxDepth, minDepth, metrial, inRangePtr, rangeLen, lenToOuterFace);
+        }//endfor
+        return;//本单元已经细分，直接返回
+    }//endif
+    //本单元是叶子，需要判断是否需要细分
+    if(inRangePtr[0] > this->center.x + this->halfSize.x || inRangePtr[1] < this->center.x - this->halfSize.x ||
+    inRangePtr[2] > this->center.y + this->halfSize.y || inRangePtr[3] < this->center.y - this->halfSize.y || inRangePtr[4] > this->center.z + this->halfSize.z || inRangePtr[5] < this->center.z - this->halfSize.z){
         return;
-    }
+    }else{
+        //可能相交，该区域至少一个角点在本单元内部，最多就是全部在单元内部
+        if(this->depth >= MaxDepth && lenToOuterFace(this->center.x, this->center.y, this->center.z) < 0.0){
+            this->metrial = metrial;
+            return;
+        }else{
+            //不细分的条件，本单元8个子节点完全处于内部； 
+            //部分处于内部，则细分以细化边界，若全部处于外部，则细分以找到边界
+            //如果已经达到最大深度，直接判断是否赋值
+            bool isInside[8];
+            bool shouldDivide = false; 
+            for (int i = 0; i < 8; ++i) {
+                isInside[i] = lenToOuterFace(this->center.x + this->halfSize.x * ((i & 1) ? 1 : -1),
+                                            this->center.y + this->halfSize.y * ((i & 2) ? 1 : -1),
+                                            this->center.z + this->halfSize.z * ((i & 4) ? 1 : -1)) < 0.0;
+                if(isInside[i]>0) shouldDivide = true; //只要有一个子节点不在内部，则需要细分
+            }//endfor
+            if(shouldDivide && this->depth < MaxDepth){//需要细分
+                this->subdivide(MaxDepth, minDepth);
+                for (int i = 0; i < 8; ++i) {
+                    this->childrenPtr[i]->divideWithMetralFunc(MaxDepth, minDepth, metrial, inRangePtr, rangeLen, lenToOuterFace);
+                }//endfor
+            }else{//不需要细分//本单元的8个子节点都在内部，直接赋值
+                this->metrial = metrial;
+            }//endif
+        }
+    }//endif
 }
 void OcTreeCell::subdivideWithDepthConstraint(uint64_t &maxDepth, uint64_t &minDepth,
 std::function<double(double, double, double)> depthOfLoc)
 {
     if(this->isLeaf()){
         if(this->depth<maxDepth){
-            uint64_t depth = (uint64_t) floor(depthOfLoc(this->center.x, this->center.y, this->center.z));
-            if(depth> this->depth){
+            uint64_t NodeDepth = (uint64_t) floor(depthOfLoc(this->center.x, this->center.y, this->center.z));
+            bool subdivide = false;
+            if(NodeDepth> this->depth){
+                subdivide = true;
+            }else{//若中心不满足细化条件，检查8个顶点处是否深度更大，若是则细化本单元
+                for (int i = 0; i < 8; ++i) {
+                    NodeDepth = (uint64_t) floor(depthOfLoc(this->center.x + this->halfSize.x * ((i & 1) ? 1 : -1), this->center.y + this->halfSize.y * ((i & 2) ? 1 : -1), this->center.z + this->halfSize.z * ((i & 4) ? 1 : -1)));
+                    if (NodeDepth > this->depth) break;//endif
+                }//endfor
+            }//endif
+            if(subdivide){//处理细化并递归调用子节点
                 this->subdivide(maxDepth, minDepth);
                 for (int i = 0; i < 8; ++i) {
                     this->childrenPtr[i]->subdivideWithDepthConstraint(maxDepth, minDepth, depthOfLoc);
@@ -784,10 +779,10 @@ void Octree::subdivideBalanced(){
         }//endfor 遍历全部叶子节点
     }//endWhile
 }
-void Octree::subdivideWithMetralFunc(uint64_t MaxDepth, COMPLEX128_t metrial, std::function<double(double, double, double)> lenToOuterFace)
+void Octree::subdivideWithMetralFunc(uint64_t MaxDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace)
 {
     MaxDepth = MaxDepth <= this->maxDepth ? MaxDepth:this->maxDepth;
-    this->root->divideWithMetralFunc(MaxDepth, this->minDepth, metrial, lenToOuterFace);
+    this->root->divideWithMetralFunc(MaxDepth, this->minDepth, metrial, inRangePtr, rangeLen,  lenToOuterFace);
 }
 void Octree::subdivideWithDepthConstraint(std::function<double(double, double, double)> depthOfLoc)
 {
@@ -818,26 +813,53 @@ void Octree::updateTotalLeafEdgeIndex()
     }//endif 如果已经有，说明编码过，重新来，清空
     this->root->getLeafNodes(this->totalLeafCellMortonCode, this->totalLeafCellPtr);
     this->totalIndexEdgeNum=0;
+    this->totalVertexNum=0;
     this->edgeIndexVersion++;
     std::list<BinEdge*> edgePtrList;
+    std::list<vec3*> vertexPtrList;
     for(auto leafCellPtr : this->totalLeafCellPtr){
+        //遍历全部棱边
         for(int idx=0; idx<12; idx++){
             if(leafCellPtr->outerEdgePtr[idx]->setLeafIndex(this->totalIndexEdgeNum, edgePtrList, this->edgeIndexVersion)){
                 this->totalIndexEdgeNum++;
             }//endif
         }//endfor
+        //遍历全部顶点
+        for(int idx=0; idx<8; idx++){
+            //如果不是当前版本，加入到顶点列表中，并更新版本号和index
+            if(leafCellPtr->vertexPtr[idx]->indexVersion != this->edgeIndexVersion){
+                leafCellPtr->vertexPtr[idx]->indexVersion = this->edgeIndexVersion;
+                leafCellPtr->vertexPtr[idx]->index = this->totalVertexNum;
+                vertexPtrList.push_back(leafCellPtr->vertexPtr[idx]);
+                this->totalVertexNum++;
+            }//endif
+        }//endfor
     }//endfor
+    //删除已有的上个版本的指针
     if (this->totalEdgesPtr){//若存在，则清空
-        delete[] this->totalEdgesPtr;}
+        delete[] this->totalEdgesPtr;
+        delete[] this->totalVertexPtr;
+    }
+    //设置新的棱边指针数组
     this->totalEdgesPtr = new BinEdge*[edgePtrList.size()];
-    uint64_t edgeID=0;
-    for(auto edgePtr : edgePtrList){
-        this->totalEdgesPtr[edgeID] = edgePtr;
-        this->totalEdgesPtr[edgeID]->getLeafNum();
-        edgeID++;
+    uint64_t addID=0;
+    for(auto edgePtr : edgePtrList){//因为是用list存贮的，变成数组
+        this->totalEdgesPtr[addID] = edgePtr;
+        // this->totalEdgesPtr[addID]->getLeafNum();//没啥用
+        addID++;
     }
     edgePtrList.clear();
+    printf("grid totalCell Num: %lld\n", this->totalLeafCellPtr.size());
     printf("finished set edge Index, total Edge num: %lld\n", this->totalIndexEdgeNum);
+    //设置新的顶点指针数组
+    this->totalVertexPtr = new vec3*[vertexPtrList.size()];
+    addID=0;
+    for(auto vertexPtr : vertexPtrList){//因为是用list存贮的，变成数组
+        this->totalVertexPtr[addID] = vertexPtr;
+        addID++;
+    }
+    vertexPtrList.clear();
+    printf("finished set vertex Index, total vertex num: %lld\n", this->totalVertexNum);
 }
 void Octree::locateCell(double *inLocPtr, uint64_t locLen, OcTreeCell *outCellPtr)
 {
@@ -854,7 +876,48 @@ void Octree::collectCells(std::vector<OcTreeCell *> &cellsVec, double xIntRange_
             cellsVec.push_back(leafCellPtr);
         }//endif
     }//endfor
-}// endFunc
+}
+void Octree::toVTKFile(const char *filename)
+{
+    // 把网格的信息输出到.vtk文件里
+    FILE *file = fopen(filename, "w");//打开文件
+    //检查是否成功打开
+    if (file == NULL) {
+        printf("Error opening file!\n");
+        return;
+    }
+    fprintf(file, "# vtk DataFile Version 3.0\n");//必须这样写
+    fprintf(file, "octreeGrid data\n");//文件信息，最大256字符
+    fprintf(file, "ASCII\n");//ASCII 或者BINARY
+    fprintf(file, "DATASET UNSTRUCTURED_GRID\n");//数据集类型
+    fprintf(file, "POINTS %lld double\n", this->totalVertexNum);//顶点数量
+    for (uint64_t i = 0; i < this->totalVertexNum; ++i) {//遍历全部顶点
+        fprintf(file, "%lf %lf %lf\n", this->totalVertexPtr[i]->x, this->totalVertexPtr[i]->y, this->totalVertexPtr[i]->z);
+    }
+    //单元数量，单元数量*9
+    fprintf(file, "CELLS %lld %lld\n", this->totalLeafCellPtr.size(), this->totalLeafCellPtr.size() * 9); 
+    for(auto leafCellPtr : this->totalLeafCellPtr){
+        fprintf(file, "%lld %lld %lld %lld %lld %lld %lld %lld %lld\n",
+        8,
+        leafCellPtr->vertexPtr[0]->index, leafCellPtr->vertexPtr[1]->index, 
+        leafCellPtr->vertexPtr[2]->index, leafCellPtr->vertexPtr[3]->index, 
+        leafCellPtr->vertexPtr[4]->index, leafCellPtr->vertexPtr[5]->index, 
+        leafCellPtr->vertexPtr[6]->index, leafCellPtr->vertexPtr[7]->index);
+    }
+    fprintf(file, "CELL_TYPES %lld\n", this->totalLeafCellPtr.size());//单元类型数量
+    for (uint64_t i = 0; i < this->totalLeafCellPtr.size(); ++i) {//遍历全部单元
+        fprintf(file, "%d\n", 11);//单元类型，本代码顶点顺序与11代表单元编码方式一致
+    }
+    fprintf(file, "CELL_DATA %lld\n", this->totalLeafCellPtr.size());
+    fprintf(file, "SCALARS cell_depth int 1\n");//标量数据，名称，类型，每点数据数量
+    fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
+    for(auto leafCellPtr : this->totalLeafCellPtr){
+        fprintf(file, "%lld\n", leafCellPtr->depth);//输出标量数据
+    }
+    // 关闭文件
+    fclose(file);
+}
+// endFunc
 
 double distance(vec3 *a, vec3 *b)
 {
