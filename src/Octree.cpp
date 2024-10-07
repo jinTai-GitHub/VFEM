@@ -525,7 +525,7 @@ void OcTreeCell::getTransFromMat(Eigen::SparseMatrix<double> &modifiedMat, std::
 }
 void OcTreeCell::locateCell(double *inLocPtr, uint64_t locLen, OcTreeCell* &outCellPtr)
 {
-    printf("        locateCell(%.2f,%.2f,%.2f) in Cell(%.2f-%.2f,%.2f-%.2f,%.2f-%.2f)\n",inLocPtr[0],inLocPtr[1],inLocPtr[2],this->center.x-this->halfSize.x,this->center.x+this->halfSize.x,this->center.y-this->halfSize.y,this->center.y+this->halfSize.y,this->center.z-this->halfSize.z,this->center.z+this->halfSize.z);
+    // printf("        locateCell(%.2f,%.2f,%.2f) in Cell(%.2f-%.2f,%.2f-%.2f,%.2f-%.2f)\n",inLocPtr[0],inLocPtr[1],inLocPtr[2],this->center.x-this->halfSize.x,this->center.x+this->halfSize.x,this->center.y-this->halfSize.y,this->center.y+this->halfSize.y,this->center.z-this->halfSize.z,this->center.z+this->halfSize.z);
     if(this->contains(inLocPtr, locLen)){
         if(this->isLeaf()){
             outCellPtr = this;
@@ -861,11 +861,18 @@ void Octree::updateTotalLeafEdgeIndex()
     vertexPtrList.clear();
     printf("finished set vertex Index, total vertex num: %lld\n", this->totalVertexNum);
 }
+
+void Octree::setEdgeConstrainType(uint64_t edgeConstrainType){
+    assert(edgeConstrainType==EDGEINDEX_COMPLEX || edgeConstrainType==EDGEINDEX_SIMPLE);
+    this->edgeConstrainType = edgeConstrainType;
+}
+
 void Octree::locateCell(double *inLocPtr, uint64_t locLen, OcTreeCell *outCellPtr)
 {
     assert(locLen==3);
     this->root->locateCell(inLocPtr,locLen, outCellPtr);
 }
+
 void Octree::collectCells(std::vector<OcTreeCell *> &cellsVec, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
 {
     std::vector<OcTreeCell*> leafVec;
@@ -913,6 +920,11 @@ void Octree::toVTKFile(const char *filename)
     fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
     for(auto leafCellPtr : this->totalLeafCellPtr){
         fprintf(file, "%lld\n", leafCellPtr->depth);//输出标量数据
+    }
+    fprintf(file, "SCALARS cell_EC double 1\n");//标量数据，名称，类型，每点数据数量
+    fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
+    for(auto leafCellPtr : this->totalLeafCellPtr){
+        fprintf(file, "%.8e\n", leafCellPtr->metrial.real());//输出标量数据
     }
     // 关闭文件
     fclose(file);
@@ -1119,7 +1131,7 @@ void OctreeVFEM::assembleSystemMatrx(bool IsSymmetric)
     }//endfor cell
 }
 
-void OctreeVFEM::solveWithMUMPS(bool IsSymmetric)
+void OctreeVFEM::solveWithMUMPS(bool IsSymmetric, bool showInfo)
 {
     //slove linSystem in MUMPS START
     COMPLEX128_t *ElecFieldSecZip= new COMPLEX128_t[this->zipSize];//也是降维后的结果
@@ -1137,7 +1149,7 @@ void OctreeVFEM::solveWithMUMPS(bool IsSymmetric)
                 Eigen::Map<Eigen::VectorXcd>(ElecFieldSecZip, this->zipSize),
                 Eigen::Map<Eigen::VectorXcd>(this->rhs, this->zipSize),
                 IsSymmetric,
-                true);
+                showInfo);
     }else{
         this->matSystem->makeCompressed();
         MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
@@ -1146,7 +1158,7 @@ void OctreeVFEM::solveWithMUMPS(bool IsSymmetric)
                 Eigen::Map<Eigen::VectorXcd>(ElecFieldSecZip, this->zipSize),
                 Eigen::Map<Eigen::VectorXcd>(this->rhs, this->zipSize),
                 IsSymmetric,
-                true);
+                showInfo);
     }
     Eigen::Map<Eigen::Matrix<COMPLEX128_t,Eigen::Dynamic,Eigen::Dynamic>>Es(ElecFieldSecZip, this->zipSize, 1);
     Eigen::VectorXcd rhsEval = this->matSystem[0] * Es;
@@ -1256,6 +1268,21 @@ void OctreeVFEM::eval_Hs(double *inLocPtr, uint64_t locLen,
     outField[1]=outField[1]/(-1i*omega*mu);
     outField[2]=outField[2]/(-1i*omega*mu);
 }
+void OctreeVFEM::eval_Hp(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen)
+{
+    assert(locLen==3);
+    assert(outPtrLen==3);
+    Eigen::Vector3d relaRece_XYZ;
+    relaRece_XYZ<< inLocPtr[0]-this->sourceDipoleLoc[0],
+                inLocPtr[1]-this->sourceDipoleLoc[1],
+                inLocPtr[2]-this->sourceDipoleLoc[2];
+    bool evalMagneticField = true;
+    greenFuncField(Eigen::Map<Eigen::Vector3d>(&(this->sourceDipoleDir[0])),
+        Eigen::Map<Eigen::Vector3d> (&relaRece_XYZ[0]),
+        Eigen::Map<Eigen::Vector3cd> (&outField[0]),
+        this->backgroundEC.real(), this->sourceFreqs.back(),
+        this->magMoment, evalMagneticField);
+}
 void OctreeVFEM::eval_Hs_integral(double *inTargetLoc, size_t locLen, COMPLEX128_t *outField, size_t outPtrLen, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
 {
     std::vector<OcTreeCell*> cells;
@@ -1310,4 +1337,18 @@ void OctreeVFEM::eval_Hs_integral(double *inTargetLoc, size_t locLen, COMPLEX128
         outField[1] += addIntHs[1]*detJ;
         outField[2] += addIntHs[2]*detJ;
     }//endfor Cell
-}// endFunc
+}
+void OctreeVFEM::eval_PPM(double *inTargetLoc, size_t locLen, COMPLEX128_t *outPPM, size_t outPtrLen, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
+{
+    COMPLEX128_t outField[3],primaryField[3];
+    this->eval_Hs(inTargetLoc, locLen, outField, 3);
+    this->eval_Hp(inTargetLoc, locLen, primaryField, 3);
+    for (int i=0; i<3; i++){
+        //方案1
+        // outPPM[i] = {1e6*outField[i].real()/primaryField[2].real(),
+        //             1e6*outField[i].imag()/primaryField[2].real()};
+        // //方案2
+        outPPM[i] = 1e6*outField[i]/primaryField[2];
+    }
+}
+// endFunc

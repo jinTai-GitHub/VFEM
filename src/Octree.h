@@ -17,6 +17,10 @@ class OcTree; // 前向声明
 double distance(vec3* a, vec3* b);
 int isHexahedral(const std::array<BinEdge*, 12> &outerEdgePtr);
 
+static const uint64_t EDGEINDEX_COMPLEX = 0;//以更复杂的形象编码棱边。棱边总数约为单元总数的5倍
+static const uint64_t EDGEINDEX_SIMPLE = 1;//以更简单的形式编码棱边。棱边总数约为单元总数的3倍
+
+
 class Point{
     public:
     double x, y, z;
@@ -103,7 +107,7 @@ class Octree{
     vec3 halfSize; //全区域的一半边长
     std::array<vec3*,8> verticesPtr; //整个计算区域的八个顶点
     std::array<BinEdge*,12> outerEdgesPtr; //整个计算区域的12条边
-
+    uint64_t edgeConstrainType; //棱边约束类型
     //全部叶子单元的指针
     std::vector<OcTreeCell*> totalLeafCellPtr;
     std::vector<uint64_t> totalLeafCellMortonCode;//全部叶子单元的莫顿码
@@ -134,11 +138,14 @@ class Octree{
     void subdivideWithMetralFunc(uint64_t MaxDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace);
     void subdivideWithDepthConstraint(std::function<double(double, double, double)> depthOfLoc);
     void saveToFile_csv(std::string filename);
-    //遍历全部叶子单元棱边并编号，只包含叶子单元的叶子棱边
-    void updateTotalLeafEdgeIndex();
+
     void locateCell(double *inLocPtr, uint64_t locLen,OcTreeCell *outCellPtr);
     void collectCells(std::vector<OcTreeCell*>& cellsVec, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max);
     void toVTKFile(const char *filename);
+
+    //遍历全部叶子单元棱边并编号，只包含叶子单元的叶子棱边
+    void updateTotalLeafEdgeIndex();
+    void setEdgeConstrainType(uint64_t edgeConstrainType);
 };
 
 class OctreeVFEM: public Octree{
@@ -162,13 +169,19 @@ class OctreeVFEM: public Octree{
     void applyBoundaryCondition();
     void evalSystemPrimaryField_MagSource(bool evalMagneticField);
     void assembleSystemMatrx(bool IsSymmetric);
-    void solveWithMUMPS(bool IsSymmetric);
+    void solveWithMUMPS(bool IsSymmetric, bool showInfo);
     void eval_EsCell(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell* &cellPtr); //计算单个单元的电场
     void eval_Es(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
     void eval_Ep(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
     void eval_Hs(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
+    void eval_Hp(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
     void eval_Hs_integral(double *inTargetLoc, size_t locLen,
                     COMPLEX128_t *outField, size_t outPtrLen,
+                    double xIntRange_min, double xIntRange_max,
+                    double yIntRange_min, double yIntRange_max,
+                    double zIntRange_min, double zIntRange_max);
+    void eval_PPM(double *inTargetLoc, size_t locLen,
+                    COMPLEX128_t *outPPM, size_t outPtrLen,
                     double xIntRange_min, double xIntRange_max,
                     double yIntRange_min, double yIntRange_max,
                     double zIntRange_min, double zIntRange_max);

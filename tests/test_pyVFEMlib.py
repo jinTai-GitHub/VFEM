@@ -28,7 +28,7 @@ freqtime = 1e4
 sourcePt = np.array([sourceLoc[0], sourceLoc[1], sourceLoc[2]], dtype=np.double)
 aimPt = np.array([receLoc[0], receLoc[1], receLoc[2]],dtype=np.double)
 
-RUNSMALL=False
+RUNSMALL=True
 
 print(f'model Rhos: {modRhos}',file=f,flush=True)
 print(f'model depth: {depth}',file=f,flush=True)
