@@ -11,6 +11,8 @@
 #include "include/eigen3/Eigen/Core"
 #include "include/eigen3/Eigen/Geometry"
 #include "include/eigen3/Eigen/Sparse"
+#define EIGEN_USE_MKL_ALL //Eigen 使用intel mkl 计算
+#define EIGEN_VECTORIZE_SSE4_2 //Eigen 矢量化
 #include "include/libmorton/morton.h"
 #include "greenFuncField.h"
 #include "greenTensor.h"

@@ -28,7 +28,7 @@ freqtime = 1e4
 sourcePt = np.array([sourceLoc[0], sourceLoc[1], sourceLoc[2]], dtype=np.double)
 aimPt = np.array([receLoc[0], receLoc[1], receLoc[2]],dtype=np.double)
 
-RUNSMALL=True
+RUNSMALL=False
 
 print(f'model Rhos: {modRhos}',file=f,flush=True)
 print(f'model depth: {depth}',file=f,flush=True)
@@ -95,6 +95,16 @@ res = modRhos
 print(src)
 print(rec)
 Ht=empymod.model.loop(src, rec, depth=depth1D, res=res,#磁偶极子发射
+        freqtime=freqtime, signal=None, #signal=None(default)频率域响应
+        aniso=None, epermH=None, epermV=None, mpermH=None, mpermV=None,
+        mrec=True,#True-磁偶极子接收器
+        recpts=4, strength=0,verb=0)
+Htx=empymod.model.loop(src, [rec[0], rec[1], rec[2], 0, 90], depth=depth1D, res=res,#磁偶极子发射
+        freqtime=freqtime, signal=None, #signal=None(default)频率域响应
+        aniso=None, epermH=None, epermV=None, mpermH=None, mpermV=None,
+        mrec=True,#True-磁偶极子接收器
+        recpts=4, strength=0,verb=0)
+Hty=empymod.model.loop(src, [rec[0], rec[1], rec[2], 0, 90], depth=depth1D, res=res,#磁偶极子发射
         freqtime=freqtime, signal=None, #signal=None(default)频率域响应
         aniso=None, epermH=None, epermV=None, mpermH=None, mpermV=None,
         mrec=True,#True-磁偶极子接收器
@@ -234,7 +244,7 @@ print(f'    MUMPS求解 耗时:{(t2-t1): 6.3f} s',file=filePrint,flush=True)
 ### #地下二次电场验证：
 #####################################################################
 # randomPt = np.array([np.random.random()])
-undergroundLoc = [7.5, 1.0, 30, 0, 0] #x:0,0; y 90,0; z: 0,90
+undergroundLoc = [7.5, 1.0, 7, 0, 0] #x:0,0; y 90,0; z: 0,90
 if RUNSMALL:
     undergroundLoc = [0.5, 0.5, 0.5, 0, 0] #x:0,0; y 90,0; z: 0,90
 direction = 0

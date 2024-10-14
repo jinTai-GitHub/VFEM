@@ -45,11 +45,14 @@ class BinEdge{
     bool isLeaf();
     void divide();
     void print();
+    bool setVersion(const uint64_t &version);
     bool setLeafIndex(const uint64_t &Index, std::list<BinEdge*> &edgePtrList, const uint64_t &indexVersion); //设置编号，版本不同则设置返回true, 否则就返回false
+    bool setLeafIndex_new(const uint64_t &Index, std::list<BinEdge*> &edgePtrList, const uint64_t &indexVersion, bool shouldPushBack); //设置编号，版本不同则设置返回true, 否则就返回false
     void getFieldCoeff(std::vector<double> &coeffs, std::vector<BinEdge*> &edgePtrs, double scale);//获得本棱边场的系数*叶子棱边形式
     uint64_t getLeafNum();
     void getLeafIndex(std::vector<uint64_t> &leafIndexList); //获得本棱边所有叶子节点的编号
     int64_t getDirection(); //获得本棱边方向
+
 };
 class OcTreeCell{
     public:
@@ -90,9 +93,10 @@ class OcTreeCell{
     void getLeafNodes(std::vector<uint64_t> &MortonCodeSet, std::vector<OcTreeCell*> &leafNodes);
     void getNeighborCell(OcTreeCell** neighborNode, size_t Length);
     void setMetrialWithFunc(std::function<COMPLEX128_t(double, double, double)> metrialFunc);
-    void divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &minDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace);
+    void divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, uint64_t &minDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace);
     void subdivideWithDepthConstraint(uint64_t &maxDepth, uint64_t &minDepth, std::function<double(double, double, double)> depthOfLoc);
     void getTransFromMat(Eigen::SparseMatrix<double>& modifiedMat, std::vector<BinEdge*> &totalEdgesPtr);
+    void getTransFromMat_new(Eigen::SparseMatrix<double>& modifiedMat, std::vector<BinEdge*> &totalEdgesPtr);
     //定位点所在的单元, 修改指针值!,用* &传入指针并修改
     void locateCell(double *inLocPtr, uint64_t locLen, OcTreeCell* &outCellPtr); 
     void getNaturalCoord(double *inLocPtr, double *outLocNaturalPtr); //自然坐标
@@ -135,7 +139,7 @@ class Octree{
     void getNeighborNodes(OcTreeCell* &node, const uint64_t & depth, std::vector<OcTreeCell*>& neighborNodes);
     void subdivideByECcheck(const double ECtolerance, const uint64_t maxDepth, const uint64_t minDepth);
     void subdivideBalanced();
-    void subdivideWithMetralFunc(uint64_t MaxDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace);
+    void subdivideWithMetralFunc(uint64_t MaxDepth, uint64_t innerDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace);
     void subdivideWithDepthConstraint(std::function<double(double, double, double)> depthOfLoc);
     void saveToFile_csv(std::string filename);
 
@@ -153,7 +157,7 @@ class OctreeVFEM: public Octree{
     Eigen::Vector3d sourceDipoleLoc, sourceDipoleDir;
     bool isMagDipole; //是否是磁偶极子,磁性源
     double magMoment;
-    uint64_t zipSize, unZipSize;
+    uint64_t zipSize, unZipSize; //压缩后未知数大小，压缩前未知数大小
     std::vector<int64_t> edgeIndexUnZip, edgeIndexZip; //降维压缩前后对应关系
     std::vector<double> sourceFreqs;
     COMPLEX128_t backgroundEC;
@@ -185,5 +189,23 @@ class OctreeVFEM: public Octree{
                     double xIntRange_min, double xIntRange_max,
                     double yIntRange_min, double yIntRange_max,
                     double zIntRange_min, double zIntRange_max);
+
+    //new solusion
+    void updateIndex();
+    void assembleSystemMatrx_new(bool IsSymmetric);
+    void eval_Es_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
+    void eval_EsCell_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell* &cellPtr); //计算单个单元的电场
+    void eval_Hs_integral_new(double *inTargetLoc, size_t locLen,
+                    COMPLEX128_t *outField, size_t outPtrLen,
+                    double xIntRange_min, double xIntRange_max,
+                    double yIntRange_min, double yIntRange_max,
+                    double zIntRange_min, double zIntRange_max);
+    void eval_PPM_new(double *inTargetLoc, size_t locLen,
+                    COMPLEX128_t *outPPM, size_t outPtrLen,
+                    double xIntRange_min, double xIntRange_max,
+                    double yIntRange_min, double yIntRange_max,
+                    double zIntRange_min, double zIntRange_max);
+    void checkConstrain(); //检查边界和悬挂棱边
+    void checkHangEdges(int *edgeTypeArr, uint64_t arrLen); //检查悬挂棱边
 };
 #endif
