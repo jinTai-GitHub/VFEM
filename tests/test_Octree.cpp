@@ -103,7 +103,7 @@ COMPLEX128_t cellEC_obj001(double x, double y, double z) {
     }
 }
 
-void test_Obj001() {
+void test_Obj001(bool isNewPlan, bool runLoop) {
     double halfXYZ = 1.25*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
@@ -126,11 +126,15 @@ void test_Obj001() {
     //矢量有限元计算测试
     //==========================================
     octree.setMetrialWithFunc(cellEC_obj001); 
-    bool isNewPlan=true;
     if (isNewPlan){
         octree.updateIndex();
+// outField Hs:  (3.30241e-10,4.24439e-09)  (4.98266e-24,-6.49885e-24) (-5.52989e-09,-2.78226e-08)
+// outPPM:     (-4.14993,-53.3366) (-6.2614e-14,8.1667e-14)        (69.4907,349.629)
     }else{
         octree.updateTotalLeafEdgeIndex();
+        // octree.updateIndex();
+// outField Hs:  (2.91726e-10,4.23598e-09)  (6.71936e-13,-1.56367e-11) (-5.08056e-09,-2.81192e-08)
+// outPPM:   (-3.66595,-53.2309) (-0.00844373,0.196497)      (63.8443,353.357)
     }    
     char *outGrid = "E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
@@ -154,8 +158,8 @@ void test_Obj001() {
         octree.evalSystemPrimaryField_MagSource(evalMagField);
         octree.assembleSystemMatrx_new(IsSymmetric);
     }else{
-        octree.applyBoundaryCondition();
-        // octree.checkConstrain();
+        // octree.applyBoundaryCondition();
+        octree.checkConstrain();
         octree.evalSystemPrimaryField_MagSource(evalMagField);
         octree.assembleSystemMatrx(IsSymmetric);
     }
@@ -192,7 +196,6 @@ void test_Obj001() {
     }
     std::cout<<"outPPM:"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
     //out to .csv
-    bool runLoop=false;
     if(runLoop){
         FILE* fp = fopen("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/obj001.csv", "w");
         if(isNewPlan){
@@ -237,7 +240,7 @@ void test_Obj001() {
     std::cout << "========================================" << std::endl;
 }
 
-void test_HalfSpace_new(){
+void test_HalfSpace_new(bool isNewPlan, bool runLOOP){
     double halfXYZ = 1.25*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
@@ -262,7 +265,6 @@ void test_HalfSpace_new(){
     //==========================================
     octree.setMetrialWithFunc(cellEC_Halfspace); 
     // VFEM
-    bool isNewPlan=true;
     if(isNewPlan){
         octree.updateIndex();
     }else{
@@ -291,7 +293,8 @@ void test_HalfSpace_new(){
         octree.assembleSystemMatrx_new(IsSymmetric);
         octree.solveWithMUMPS(IsSymmetric, true);
     }else{
-        octree.applyBoundaryCondition();
+        // octree.applyBoundaryCondition();
+        octree.checkConstrain();
         octree.evalSystemPrimaryField_MagSource(evalMagField);
         octree.assembleSystemMatrx(IsSymmetric);
         octree.solveWithMUMPS(IsSymmetric, true);
@@ -347,6 +350,8 @@ void test_HalfSpace_new(){
     octree.eval_Hs(airTarget,3, outField,3);
     std::cout<<"直接插值Hs:"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
 
+    
+    if (runLOOP){
     FILE* fp = fopen("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/halfSpace.csv", "w");
     if(isNewPlan){
         printf("new Index plan (simple)\n");
@@ -384,6 +389,7 @@ void test_HalfSpace_new(){
         printf("PPM: %8.1f, %8.2f, %8.2f, %8.2f, %8.2f, %8.2f, %8.2f\n", std::pow(base, i), outField[0].real(), outField[0].imag(),outField[1].real(), outField[1].imag(), outField[2].real(), outField[2].imag());
     }
     fclose(fp);
+    }
     std::cout << "========================================" << std::endl;
     std::cout << "========!!!   Quest Clear   !!!=========" << std::endl;
     std::cout << "========================================" << std::endl;
@@ -393,8 +399,10 @@ void test_HalfSpace_new(){
 
 void test_VFEM();
 int main() {
-    // test_HalfSpace_new();
-    test_Obj001();
+    bool isNewPlan=false;
+    bool runLOOP =false;
+    // test_HalfSpace_new(isNewPlan,runLOOP);
+    test_Obj001(isNewPlan,runLOOP);
     // test_VFEM();
     return 0;
 }

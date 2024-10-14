@@ -454,95 +454,142 @@ std::function<double(double, double, double)> depthOfLoc)
 
 void OcTreeCell::getTransFromMat(Eigen::SparseMatrix<double> &modifiedMat, std::vector<BinEdge *> &totalEdgesPtr)
 {
-    // 检测邻接单元以及其状态
+    // // 检测邻接单元以及其状态
+    // assert(totalEdgesPtr.size()==0);
+    // OcTreeCell* neighborCell[6];
+    // this->getNeighborCell(neighborCell, 6);
+    // bool isAddedFace[6]; //本单元是否添加过面中心,记载了6个面是否有增加面棱边
+    // std::array<BinEdge*, 12> addEdgesPtr;
+    // int addedCount=0;
+    // //检查面上是否有棱边
+    // //因为只有叶子节点会调用这个函数，所以本单元必定不含有面中心，
+    // //但是邻居可能进行了细分导致面上有棱边
+    // for (int i = 0; i < 6; ++i) {
+    //     if (neighborCell[i] //不为空，即该面不为边缘，那么必有邻居节点
+    //         && neighborCell[i]->depth==this->depth //深度相同，即邻居节点同级别，可能有面中心
+    //         && neighborCell[i]->faceCenterPtr){
+    //         isAddedFace[i]=true;
+    //         addEdgesPtr[faceEdgeIndex[2*i]] = neighborCell[i]->faceEdgePtr[faceEdgeNeighborIndex[2*i]];
+    //         addEdgesPtr[faceEdgeIndex[2*i+1]] = neighborCell[i]->faceEdgePtr[faceEdgeNeighborIndex[2*i+1]];
+    //         addedCount+=2;
+    //     }else{
+    //         isAddedFace[i]=false;
+    //         addEdgesPtr[faceEdgeIndex[2*i]] = nullptr;
+    //         addEdgesPtr[faceEdgeIndex[2*i+1]] = nullptr;
+    //     }
+    // }
+    // int addEdgeIndex[12];
+    // Eigen::SparseMatrix<double> matF;
+    // matF.resize(12, 12+addedCount);
+    // addedCount=0;
+    // for(int idx=0; idx<12; idx++){
+    //     if (addEdgesPtr[idx]){
+    //         addEdgeIndex[idx]=addedCount;
+    //         addedCount++;
+    //     }else{
+    //         addEdgeIndex[idx]=-1;
+    //     }
+    // }//endfor
+    // //根据标记的棱边，计算变换矩阵F
+    // for(int idx=0;idx<12;idx++){
+    //     switch(
+    //         (((int) isAddedFace[transFlag[idx][1]])<<1) | (int) isAddedFace[transFlag[idx][0]]
+    //         ){
+    //     case 0:
+    //         matF.coeffRef(idx, idx)=1;
+    //         break;
+    //     case 1://仅标记的第一条边变换
+    //         matF.coeffRef(idx, cellBorEdge[idx][0]) = -1;
+    //         matF.coeffRef(idx, 12+addEdgeIndex[addEdgeOfEi[idx][0]]) = 2;
+    //         break;
+    //     case 2://仅标记的第2条边变换
+    //         matF.coeffRef(idx, cellBorEdge[idx][1]) = -1;
+    //         matF.coeffRef(idx, 12+addEdgeIndex[addEdgeOfEi[idx][1]]) = 2;
+    //         break;
+    //     case 3:
+    //         matF.coeffRef(idx, cellBorEdge[idx][0]) = -0.5;
+    //         matF.coeffRef(idx, 12+addEdgeIndex[addEdgeOfEi[idx][0]]) = 1;
+    //         matF.coeffRef(idx, cellBorEdge[idx][1]) = -0.5;
+    //         matF.coeffRef(idx, 12+addEdgeIndex[addEdgeOfEi[idx][1]]) = 1;
+    //         break;
+    //     }//endswitch
+    // }//endfor
+        // 检测邻接单元以及其状态
     assert(totalEdgesPtr.size()==0);
     OcTreeCell* neighborCell[6];
     this->getNeighborCell(neighborCell, 6);
     bool isAddedFace[6]; //本单元是否添加过面中心,记载了6个面是否有增加面棱边
-    std::array<BinEdge*, 12> addEdgesPtr;
-    int addedCount=0;
-    //检查面上是否有棱边
-    //因为只有叶子节点会调用这个函数，所以本单元必定不含有面中心，
-    //但是邻居可能进行了细分导致面上有棱边
+    //每个单元12条边，如果棱边是悬挂边，则取面上两条边的平均值
+    //检查6个面，哪个面的邻居是比本单元更大的单元
+    
+    bool isBiggerCell[6];//6个面
+    uint64_t selfChildID = this->mortonCode & 0b111;
+    //不为空，即该面不为边缘，那么必有邻居节点
+    //深度更小,说明邻居节点比本单元大
     for (int i = 0; i < 6; ++i) {
-        if (neighborCell[i] //不为空，即该面不为边缘，那么必有邻居节点
-            && neighborCell[i]->depth==this->depth //深度相同，即邻居节点同级别，可能有面中心
-            && neighborCell[i]->faceCenterPtr){
-            isAddedFace[i]=true;
-            addEdgesPtr[faceEdgeIndex[2*i]] = neighborCell[i]->faceEdgePtr[faceEdgeNeighborIndex[2*i]];
-            addEdgesPtr[faceEdgeIndex[2*i+1]] = neighborCell[i]->faceEdgePtr[faceEdgeNeighborIndex[2*i+1]];
-            addedCount+=2;
+        if (neighborCell[i] && neighborCell[i]->depth<this->depth ){
+            isBiggerCell[i]=true;
         }else{
-            isAddedFace[i]=false;
-            addEdgesPtr[faceEdgeIndex[2*i]] = nullptr;
-            addEdgesPtr[faceEdgeIndex[2*i+1]] = nullptr;
+            isBiggerCell[i]=false;
         }
     }
-    int addEdgeIndex[12];
+    //对应的面，自己的childID*2, 对应的同胞棱边，对应的邻居棱边
+    static const int transFlag120[12][10] = {
+        {BOTTOM, 2, 3, 1, 2, FRONT, 4, 5, 2, 1},
+        {BOTTOM, 0, 1, 0, 3, BACK, 6, 7, 3, 0},
+        {FRONT, 0, 1, 0, 3, TOP, 6, 7, 3, 0},
+        {BACK, 2, 3, 1, 2, TOP, 4, 5, 2, 1},
+        {LEFT, 4, 6, 5, 6, BOTTOM, 1, 3, 6, 5},
+        {LEFT, 0, 2, 4, 7, TOP, 5, 7, 7, 4},
+        {BOTTOM, 0, 2, 4, 7, RIGHT, 5, 7, 7, 4},
+        {TOP, 4, 6, 5, 6, RIGHT, 1, 3, 6, 5},
+        {FRONT, 1, 5, 9, 10, LEFT, 2, 6, 10, 9},
+        {FRONT, 0, 4, 8, 11, RIGHT, 3, 7, 11, 8},
+        {LEFT, 0, 4, 8, 11, BACK, 3, 7, 11, 8},
+        {RIGHT, 1, 5, 9, 10, BACK, 2, 6, 10, 9}
+        }; // 记载了12条棱边各自相关的面
     Eigen::SparseMatrix<double> matF;
-    matF.resize(12, 12+addedCount);
-    addedCount=0;
-    for(int idx=0; idx<12; idx++){
-        if (addEdgesPtr[idx]){
-            addEdgeIndex[idx]=addedCount;
-            addedCount++;
-        }else{
-            addEdgeIndex[idx]=-1;
-        }
+    matF.resize(12, 12);
+    matF.setZero();
+    std::vector<BinEdge *> edgeForMatF;
+    edgeForMatF.reserve(12);
+    int edgeChild;
+    for (int i = 0; i < 12; ++i) {
+        if(isBiggerCell[transFlag120[i][0]] && (selfChildID==transFlag120[i][1] || selfChildID==transFlag120[i][2])
+        )
+        {//第一个面
+            edgeChild = (int)(selfChildID==transFlag120[i][2]);
+            edgeForMatF.push_back(neighborCell[transFlag120[i][0]]->outerEdgePtr[transFlag120[i][4]]->childernPtr[edgeChild]);
+            matF.coeffRef(i, transFlag120[i][3]) += 0.5;
+            matF.coeffRef(i, i) += 0.5;
+            // this->outerEdgePtr[i]->index = neighborCell[transFlag120[i][0]]->outerEdgePtr[transFlag120[i][4]]->index;
+        }else if(isBiggerCell[transFlag120[i][5]] && (selfChildID==transFlag120[i][6] || selfChildID==transFlag120[i][7]))
+        {//第2个面
+            edgeChild = (int)(selfChildID==transFlag120[i][7]);
+            edgeForMatF.push_back(neighborCell[transFlag120[i][5]]->outerEdgePtr[transFlag120[i][9]]->childernPtr[edgeChild]);
+            matF.coeffRef(i, transFlag120[i][8]) += 0.5;
+            matF.coeffRef(i, i) += 0.5;
+            // this->outerEdgePtr[i]->index = neighborCell[transFlag120[i][5]]->outerEdgePtr[transFlag120[i][9]]->index;
+        }else{//不需要变换
+            edgeForMatF.push_back(this->outerEdgePtr[i]);
+            matF.coeffRef(i, i) += 1;
+        }//endif
     }//endfor
-    //根据标记的棱边，计算变换矩阵F
-    for(int idx=0;idx<12;idx++){
-        switch(
-            (((int) isAddedFace[transFlag[idx][1]])<<1) | (int) isAddedFace[transFlag[idx][0]]
-            ){
-        case 0:
-            matF.coeffRef(idx, idx)=1;
-            break;
-        case 1://仅标记的第一条边变换
-            matF.coeffRef(idx, cellBorEdge[idx][0]) = -1;
-            matF.coeffRef(idx, 12+addEdgeIndex[addEdgeOfEi[idx][0]]) = 2;
-            break;
-        case 2://仅标记的第2条边变换
-            matF.coeffRef(idx, cellBorEdge[idx][1]) = -1;
-            matF.coeffRef(idx, 12+addEdgeIndex[addEdgeOfEi[idx][1]]) = 2;
-            break;
-        case 3:
-            matF.coeffRef(idx, cellBorEdge[idx][0]) = -0.5;
-            matF.coeffRef(idx, 12+addEdgeIndex[addEdgeOfEi[idx][0]]) = 1;
-            matF.coeffRef(idx, cellBorEdge[idx][1]) = -0.5;
-            matF.coeffRef(idx, 12+addEdgeIndex[addEdgeOfEi[idx][1]]) = 1;
-            break;
-        }//endswitch
-    }//endfor
-    
+    matF.makeCompressed();    
     //统计细分后棱边总数
-    addedCount=0;
+    int addedCount=0;
     for(int idx=0; idx<12; ++idx){
-        addedCount += this->outerEdgePtr[idx]->getLeafNum();
-        }
-    for(int idx=0; idx<12; ++idx){
-        if(addEdgesPtr[idx]){
-            addedCount += addEdgesPtr[idx]->getLeafNum();
-        }
+        addedCount += edgeForMatF[idx]->getLeafNum();
     }
     Eigen::SparseMatrix<double> matT;
     matT.resize(matF.cols(), addedCount);
     std::vector<double> coeffs;
     int colCount =0;
-    //将增加的棱边整合到一个数组中
-    std::vector<BinEdge*> pureAddEdgePtrs;
-    for (size_t idx = 0; idx < 12; idx++){
-        if(addEdgeIndex[idx]!= -1){
-            pureAddEdgePtrs.push_back(addEdgesPtr[idx]);
-        }//endif
-    }//endfor
-    int coeffLen=0;
+    int coeffLen =0;
     for(int idx=0; idx<matF.cols(); ++idx){
         if(idx<12){
-            this->outerEdgePtr[idx]->getFieldCoeff(coeffs, totalEdgesPtr, 1.0);
-        }else{
-            pureAddEdgePtrs[idx-12]->getFieldCoeff(coeffs, totalEdgesPtr, 1.0);
-        }//endif
+            edgeForMatF[idx]->getFieldCoeff(coeffs, totalEdgesPtr, 1.0);
+        }
         coeffLen = coeffs.size();
         for(int idCol=0;idCol<coeffLen;idCol++){
             matT.coeffRef(idx, colCount+idCol)=coeffs[idCol];
@@ -1195,22 +1242,22 @@ void OctreeVFEM::assembleSystemMatrx(bool IsSymmetric)
         #endif
         //遍历矩阵元素上三角并组装到系统矩阵
         for (int idRow=0; idRow<matSize; idRow++){
-            if(this->edgeIndexZip[cellEdgePtr[idRow]->index]==ISBOUND){continue;}//这一行对应删除的棱边，不处理
+            if(this->edgeIndexZip[cellEdgePtr[idRow]->index]<0){continue;}//这一行对应删除的棱边，不处理
             sysRow = this->edgeIndexZip[cellEdgePtr[idRow]->index];//有压缩后的棱边序号
             rhsVal=0.0;
             for (int idCol=0; idCol<matSize; idCol++){
-                if(this->edgeIndexZip[cellEdgePtr[idCol]->index]==ISBOUND){ continue;}//这一列对应删除的棱边，不处理
+                if(this->edgeIndexZip[cellEdgePtr[idCol]->index]<0){ continue;}//这一列对应删除的棱边，不处理
                 rhsVal+= matM.coeff(idRow, idCol)*this->ElecFieldPrimary[cellEdgePtr[idCol]->index];
             }//endfor
             this->rhs[sysRow]+=coeff_rhs*rhsVal;
         }//endfor
         //系统矩阵
         for (int idRow=0; idRow<matSize; idRow++){
-            if(this->edgeIndexZip[cellEdgePtr[idRow]->index]==ISBOUND){continue;}//这一行对应删除的棱边，不处理
+            if(this->edgeIndexZip[cellEdgePtr[idRow]->index]<0){continue;}//这一行对应删除的棱边，不处理
             sysRow = this->edgeIndexZip[cellEdgePtr[idRow]->index];//有压缩后的棱边序号
             for (int idCol=idRow; idCol<matSize; idCol++){
                 //这一列对应删除的棱边，不处理
-                if(this->edgeIndexZip[cellEdgePtr[idCol]->index]==ISBOUND){ continue;}
+                if(this->edgeIndexZip[cellEdgePtr[idCol]->index]<0){ continue;}
                 sysCol = this->edgeIndexZip[cellEdgePtr[idCol]->index];
                 this->matSystem->coeffRef(sysRow, sysCol) +=cellMat.coeff(idRow,idCol);
                 if(idRow!=idCol) {
