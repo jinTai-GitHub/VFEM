@@ -163,7 +163,7 @@ if __name__ == '__main__':
     ax1.scatter(xCoord, np.abs(yAna_Imag), marker='>', label='Imag(Hsx Analysis)',s=15, c='b',edgecolors='b')
     ax1.legend(frameon=False)
     ax1.set_xlabel(r'X(m)',fontdict=fontLegend)
-    ax1.set_ylabel("Hsz(ppm)",fontdict=fontLabel)
+    ax1.set_ylabel("Hsx(ppm)",fontdict=fontLabel)
     ax1.set_xscale('log')
     ax1.set_yscale('log')
     ax1.grid() 

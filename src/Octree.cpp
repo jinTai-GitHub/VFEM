@@ -114,6 +114,11 @@ int64_t BinEdge::getDirection()
     return -1;
 }
 
+double BinEdge::getLength()
+{
+    return sqrt(pow(this->startPtr->x - this->endPtr->x, 2) + pow(this->startPtr->y - this->endPtr->y, 2) + pow(this->startPtr->z - this->endPtr->z, 2));
+}
+
 //类静态成员，全部的类成员共享，这是是赋值(copy),会创建新内存
 Eigen::Matrix4d OcTreeCell::matA = Eigen::Map<Eigen::Matrix4d, Eigen::RowMajor>(&matA_arr2d[0], 4, 4);
 Eigen::Matrix4d OcTreeCell::matB = Eigen::Map<Eigen::Matrix4d, Eigen::RowMajor>(&matB_arr2d[0], 4, 4);//K1.dot(K2) 点乘； K1*K2 矩阵乘法
@@ -1317,24 +1322,20 @@ void OctreeVFEM::eval_EsCell(double *inLocPtr, uint64_t locLen, COMPLEX128_t *ou
     for(size_t idx =0;idx<outPtrLen;idx++){
         outField[idx] =0.0;
     }//初始化填充0
-    std::vector<double> coeffs;
-    std::vector<BinEdge*> edgePtrs;
-    uint64_t subEdgeSize;
-    for (int idEdge =0; idEdge<=11; idEdge++){
-        cellPtr->outerEdgePtr[idEdge]->getFieldCoeff(coeffs, edgePtrs, 1.0);
-        subEdgeSize = edgePtrs.size();
-        // assert(subEdgeSize<=4);
-        for (size_t idx=0; idx<subEdgeSize; idx++){
-            E_orH_NormField_inEdge += this->ElecFieldSecondary[edgePtrs[idx]->index]*coeffs[idx];
-        }
-        //secdonary field
-        outField[0]+=Ni_value[idEdge][0]*E_orH_NormField_inEdge;
-        outField[1]+=Ni_value[idEdge][1]*E_orH_NormField_inEdge;
-        outField[2]+=Ni_value[idEdge][2]*E_orH_NormField_inEdge;
-        coeffs.clear();
-        edgePtrs.clear();
-        E_orH_NormField_inEdge =0.0;
-    }//endfor
+    Eigen::SparseMatrix<double> modifiedMat;
+    std::vector<BinEdge*> cellEdgePtr;
+    cellPtr->getTransFromMat(modifiedMat, cellEdgePtr);
+    Eigen::VectorXcd EsEdge(cellEdgePtr.size()), EsCell(12);
+    for (int idRow=0; idRow<cellEdgePtr.size(); idRow++){
+        EsEdge.coeffRef(idRow) = this->ElecFieldSecondary[cellEdgePtr[idRow]->index];
+        // std::cout<<"EsEdge   Index:"<<cellEdgePtr[idRow]->index<<", "<<EsEdge.coeffRef(idRow)<<", len:"<<cellEdgePtr[idRow]->getLength()<<std::endl;
+    }
+    // std::cout<<"modifiedMat:\n"<<modifiedMat<<std::endl;
+    EsCell = modifiedMat*EsEdge;
+    Eigen::Map<Eigen::MatrixXd> matBaseNi(&Ni_value[0][0], 3, 12);//映射成为3行12列的矩阵
+    Eigen::Map<Eigen::VectorXcd> outVec3(outField, 3, 1);//映射成为3行1列的输出
+    outVec3 = matBaseNi*EsCell;
+    // std::cout<<"matBaseNi:\n"<<matBaseNi.transpose()<<std::endl;
 }
 
 void OctreeVFEM::eval_Es(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen)
@@ -1650,15 +1651,21 @@ void OctreeVFEM::eval_EsCell_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t
     cellPtr->getTransFromMat_new(modifiedMat, cellEdgePtr);
     Eigen::VectorXcd EsEdge(12), EsCell(12);
     for (int idRow=0; idRow<12; idRow++){
-        if(cellEdgePtr[idRow]->index==0){
-            EsEdge.coeffRef(idRow) = this->ElecFieldSecondary[cellEdgePtr[idRow]->childernPtr[0]->index];
-        }else{
-            EsEdge.coeffRef(idRow) = this->ElecFieldSecondary[cellEdgePtr[idRow]->index];
-        }
+        EsEdge.coeffRef(idRow) = this->ElecFieldSecondary[cellEdgePtr[idRow]->index];
+        // if(cellEdgePtr[idRow]->index==0){//这个等于0究竟是什么？好像没用处，边界是-1，内部是-2.相反index==0可能没用叶子节点
+        //     EsEdge.coeffRef(idRow) = this->ElecFieldSecondary[cellEdgePtr[idRow]->childernPtr[0]->index];
+        //     std::cout<<"meet cellEdgePtr[idRow]->index==0"<<std::endl;
+        // }else{
+        //     EsEdge.coeffRef(idRow) = this->ElecFieldSecondary[cellEdgePtr[idRow]->index];
+        // }
+        // printf("len:%4.1f, index:%4d, ", cellEdgePtr[idRow]->getLength(), cellEdgePtr[idRow]->index);
+        // cellEdgePtr[idRow]->print();
     }
     EsCell = modifiedMat*EsEdge;
     Eigen::Map<Eigen::MatrixXd> matBaseNi(&Ni_value[0][0], 3, 12);//映射成为3行12列的矩阵
     Eigen::Map<Eigen::VectorXcd> outVec3(outField, 3, 1);//映射成为3行1列的输出
+    // std::cout<<"EsCell:\n"<<EsEdge<<std::endl;
+    // std::cout<<"matBaseNi:\n"<<matBaseNi.transpose()<<std::endl;
     outVec3 = matBaseNi*EsCell;
 }
 void OctreeVFEM::eval_Hs_integral_new(double *inTargetLoc, size_t locLen, COMPLEX128_t *outField, size_t outPtrLen, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)

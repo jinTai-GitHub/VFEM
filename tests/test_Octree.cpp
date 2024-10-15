@@ -376,7 +376,7 @@ void test_HalfSpace_new(bool isNewPlan, bool runLOOP){
                         integralZone[2],integralZone[3],
                         integralZone[4],integralZone[5]);
         }else{
-            octree.applyBoundaryCondition();
+            octree.checkConstrain();
             octree.evalSystemPrimaryField_MagSource(evalMagField);
             octree.assembleSystemMatrx(IsSymmetric);
             octree.solveWithMUMPS(IsSymmetric, false);
@@ -397,17 +397,41 @@ void test_HalfSpace_new(bool isNewPlan, bool runLOOP){
 
 
 
-void test_VFEM();
+void test_VFEM(bool isNewPlan);
 int main() {
     bool isNewPlan=false;
-    bool runLOOP =false;
-    // test_HalfSpace_new(isNewPlan,runLOOP);
-    test_Obj001(isNewPlan,runLOOP);
-    // test_VFEM();
+    bool runLOOP =true;
+    if(isNewPlan){
+        test_HalfSpace_new(true,runLOOP);
+    // airTarget: (10.0, 0.0, -30.0)
+    // integral Zone: (-600.0~600.0,-600.0~600.0, 0.0~400.0)
+    // outField Hs:  (6.79225e-09,2.43441e-08)   (9.20206e-11,7.95189e-10) (-5.72495e-08,-8.75539e-08)
+    // 目标点empymod二次场Hz: (-5.988641930467777e-08-8.829106081853979e-08j)
+    // 目标点  cyFEM二次场Hz: (-5.6664215574510945e-08-8.71693863458717e-08j)
+    // outPPM:(-85.3542,-305.917) (-1.15637,-9.99266)    (719.42,1100.24)
+    // 直接插值Hs:  (4.51399e-09,1.14783e-08)  (-1.47719e-22,3.35977e-23) (-4.56373e-08,-6.96035e-08)
+    }else{
+        test_HalfSpace_new(false,runLOOP);
+    // airTarget: (10.0, 0.0, -30.0)
+    // integral Zone: (-600.0~600.0,-600.0~600.0, 0.0~400.0)
+    // outField Hs:  (5.60103e-09,1.39631e-08)  (-5.71061e-23,2.03187e-22) (-5.72759e-08,-8.74691e-08)
+    // 目标点empymod二次场Hz: (-5.988641930467777e-08-8.829106081853979e-08j)
+    // 目标点  cyFEM二次场Hz: (-5.6664215574510945e-08-8.71693863458717e-08j)
+    // outPPM:       (-70.3848,-175.466) (7.17618e-13,-2.55333e-12)          (719.752,1099.17)
+    // 直接插值Hs:  (4.58566e-09,1.13471e-08)   (9.06083e-23,-1.1222e-22) (-4.60903e-08,-6.82924e-08)
+    }
+    
+
+    // test_Obj001(true,runLOOP);
+    //outField Hs: (3.41237e-10,4.23727e-09) (-1.99044e-24,2.24374e-23) (-5.65244e-09,-2.7724e-08)
+    //outPPM:       (-4.28812,-53.2471) (2.50125e-14,-2.81957e-13)           (71.0308,348.39)
+
+    // test_VFEM(true);
+    // test_VFEM(false);
     return 0;
 }
 
-void test_VFEM(){
+void test_VFEM(bool isNewPlan){
     vec3 scale(1, 1, 1);
     vec3 halfSize(2*scale.x, 2*scale.y, 2*scale.z);
     vec3 center(0., 0., 0.);
@@ -415,24 +439,34 @@ void test_VFEM(){
     int64_t minDepth=1;
     OctreeVFEM octree(center, 1e-9, halfSize, maxDepth, minDepth);
 
-    octree.root->childrenPtr[0]->subdivide(maxDepth,minDepth);
+    octree.root->childrenPtr[7]->subdivide(maxDepth,minDepth);
+    octree.setMetrialWithFunc(cellEC_Halfspace);// Test case 3: Evaluate the electric field at a point
+    // VFEM
+    if(isNewPlan){
+        octree.updateIndex();
+    }else{
+        octree.updateTotalLeafEdgeIndex();
+    }
+    PRINT_LINE_NUMBER();
     Eigen::SparseMatrix<double> modifiedMat;
     std::vector<BinEdge*> totalEdgesPtr;
     std::vector<uint64_t> MortonCodeSet;
     std::vector<OcTreeCell*> leafNodes;
     char dir[3] = {'X', 'Y', 'Z'};
-    octree.root->childrenPtr[0]->childrenPtr[1]->getTransFromMat_new(modifiedMat, totalEdgesPtr);
+    // OcTreeCell* aimCell = octree.root->childrenPtr[7]->childrenPtr[0];
+    OcTreeCell* aimCell = octree.root->childrenPtr[4];
+    if(isNewPlan){
+        aimCell->getTransFromMat_new(modifiedMat, totalEdgesPtr);
+    }else{
+        aimCell->getTransFromMat(modifiedMat, totalEdgesPtr);
+    }   
     std::cout<<modifiedMat<<std::endl;
-    for (int i = 0; i < 12; i++) {
-        printf("dir: %c, ", dir[totalEdgesPtr[i]->getDirection()]);
+    for (int i = 0; i < totalEdgesPtr.size(); i++) {
+        printf("dir: %c, len:%4.1f, index:%4d, ", dir[totalEdgesPtr[i]->getDirection()], totalEdgesPtr[i]->getLength(), totalEdgesPtr[i]->index);
         totalEdgesPtr[i]->print();
     }
 
-    // octree.root->childrenPtr[4]->childrenPtr[4]->subdivide(maxDepth,minDepth);
-    octree.setMetrialWithFunc(cellEC_Halfspace);// Test case 3: Evaluate the electric field at a point
-    // VFEM
-    // octree.updateTotalLeafEdgeIndex();
-    octree.updateIndex();
+#if true
     octree.root->getLeafNodes(MortonCodeSet, leafNodes);
     std::vector<double> freqs;
     freqs.push_back(10000);
@@ -445,18 +479,23 @@ void test_VFEM(){
         magMoment, isMagDipoleSource, freqs);
     COMPLEX128_t backgroudEC=1e-9;
     octree.setBackgroundEC(backgroudEC);
-    // octree.applyBoundaryCondition();
-    octree.checkConstrain();
-    octree.evalSystemPrimaryField_MagSource(evalMagField);
     bool IsSymmetric=true;
-    octree.assembleSystemMatrx_new(IsSymmetric);
-    octree.solveWithMUMPS(IsSymmetric, true);
+    if(isNewPlan){
+        octree.checkConstrain();
+        octree.evalSystemPrimaryField_MagSource(evalMagField);
+        octree.assembleSystemMatrx_new(IsSymmetric);
+        octree.solveWithMUMPS(IsSymmetric, true);
+    }else{
+        octree.checkConstrain();
+        octree.evalSystemPrimaryField_MagSource(evalMagField);
+        octree.assembleSystemMatrx(IsSymmetric);
+        octree.solveWithMUMPS(IsSymmetric, true);
+    }  
     // double underGroundTarget[3] = {7.5, 1.0, 30};
     double underGroundTarget[3] = {0.5, 0.5, 0.5};
     double airTarget[3] = {10, 0, -30};
     COMPLEX128_t outField[3];
     octree.eval_Ep(underGroundTarget,3, outField,3);
-
     std::cout << "========================================" << std::endl;
     std::cout << "==========!!  Source Info  !!===========" << std::endl;
     std::cout << "========================================" << std::endl;
@@ -470,22 +509,33 @@ void test_VFEM(){
     std::cout << "========================================" << std::endl;
     printf("underGroundTarget: (%.1f, %.1f, %.1f)\n", underGroundTarget[0], underGroundTarget[1], underGroundTarget[2]);
     std::cout<<"outField Ep:"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
-    octree.eval_Es_new(underGroundTarget,3, outField,3);
+    if(isNewPlan){
+        octree.eval_Es_new(underGroundTarget,3, outField,3);
+    }else{
+        octree.eval_Es(underGroundTarget,3, outField,3);
+    }  
     std::cout<<"outField Es:"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
+#endif
 
+#if false
     std::cout << "========================================" << std::endl;
     std::cout << "=====!!!!   Air Target Test   !!!!======" << std::endl;
     std::cout << "========================================" << std::endl;
     double integralZone[6] = {-200, 200, -200, 200, 0, 200};
-
-    octree.eval_Hs_integral(airTarget,3, outField,3,
+    if(isNewPlan){
+        octree.eval_Hs_integral_new(airTarget,3, outField,3,
                             integralZone[0],integralZone[1],integralZone[2],integralZone[3],integralZone[4],integralZone[5]);
+    }else{
+        octree.eval_Hs_integral(airTarget,3, outField,3,
+                            integralZone[0],integralZone[1],integralZone[2],integralZone[3],integralZone[4],integralZone[5]);
+    }
     printf("airTarget: (%.1f, %.1f, %.1f)\n", airTarget[0], airTarget[1], airTarget[2]);
     printf("integral Zone: (%.1f~%.1f,%.1f~%.1f, %.1f~%.1f)\n",
     integralZone[0],integralZone[1],integralZone[2],integralZone[3],integralZone[4],integralZone[5]);
     std::cout<<"outField Hs:"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
     // std::cout<<36*octree.matSystem->toDense().real()<<std::endl;
     // std::cout<<"determinant():"<<octree.matSystem->toDense().determinant()<<std::endl;
+#endif
     std::cout << "========================================" << std::endl;
     std::cout << "========!!!   Quest Clear   !!!=========" << std::endl;
     std::cout << "========================================" << std::endl;

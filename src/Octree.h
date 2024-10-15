@@ -52,7 +52,7 @@ class BinEdge{
     uint64_t getLeafNum();
     void getLeafIndex(std::vector<uint64_t> &leafIndexList); //获得本棱边所有叶子节点的编号
     int64_t getDirection(); //获得本棱边方向
-
+    double getLength(); //获得本棱边长度
 };
 class OcTreeCell{
     public:
