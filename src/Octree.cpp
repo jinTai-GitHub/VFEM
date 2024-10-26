@@ -1625,7 +1625,6 @@ void OctreeVFEM::eval_Es_new(double * inLocPtr, uint64_t locLen, COMPLEX128_t * 
     OcTreeCell* cellPtr=nullptr;
     this->root->locateCell(inLocPtr, locLen, cellPtr);
     printf("        Find target in Cell(%.2f~%.2f, %.2f~%.2f,%.2f~%.2f)\n", cellPtr->center.x-cellPtr->halfSize.x, cellPtr->center.x+cellPtr->halfSize.x, cellPtr->center.y-cellPtr->halfSize.y, cellPtr->center.y+cellPtr->halfSize.y, cellPtr->center.z-cellPtr->halfSize.z, cellPtr->center.z+cellPtr->halfSize.z);
-    cellPtr->metrial = 100;
     if(cellPtr==nullptr){
         printf("Error: eval_Es: location out of analysis area!\n");
         return;
@@ -1639,7 +1638,7 @@ void OctreeVFEM::eval_EsCell_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t
     cellPtr->getNaturalCoord(inLocPtr, naturalCoord);
     double Ni_value[12][3];
     cellPtr->baseFunc(naturalCoord, (double*)Ni_value);
-    COMPLEX128_t E_orH_NormField_inEdge=0.0;
+    // COMPLEX128_t E_orH_NormField_inEdge=0.0;
     for(size_t idx =0;idx<outPtrLen;idx++){
         outField[idx] =0.0;
     }//初始化填充0
@@ -1728,6 +1727,7 @@ void OctreeVFEM::eval_PPM_new(double *inTargetLoc, size_t locLen, COMPLEX128_t *
 {
     COMPLEX128_t outField[3],primaryField[3];
     this->eval_Hs_integral_new(inTargetLoc,locLen, outField,3,xIntRange_min,xIntRange_max,yIntRange_min,yIntRange_max,zIntRange_min,zIntRange_max);
+    std::cout<<"    aimHs(evalPPMnew):"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
     this->eval_Hp(inTargetLoc, locLen, primaryField, 3);
     for (int i=0; i<3; i++){
         outPPM[i] = 1e6*outField[i]/primaryField[2].real();
