@@ -1283,9 +1283,6 @@ void OctreeVFEM::solveWithMUMPS(bool IsSymmetric, bool showInfo)
     if(IsSymmetric){
         this->matSystemUpperView = this->matSystem->triangularView<Eigen::Upper>();//取上半，带对角线
         this->matSystemUpperView.makeCompressed();
-        // std::cout<<"this->sparseMatrixPtr\n"<<36*this->matSystem[0].real()<<std::endl;
-        // std::cout<<"this->sparseMatrixPtr\n"<<36*this->matSystem[0].imag()<<std::endl;
-        // std::cout<<"rhs\n"<<Eigen::Map<Eigen::VectorXcd>(this->rhs, this->zipSize).real()<<std::endl;
         MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
                 this->matSystemUpperView.rows(),this->matSystemUpperView.cols(), 
                 this->matSystemUpperView.nonZeros(), this->matSystemUpperView.outerIndexPtr(), this->matSystemUpperView.innerIndexPtr(), this->matSystemUpperView.valuePtr()),
@@ -1303,9 +1300,6 @@ void OctreeVFEM::solveWithMUMPS(bool IsSymmetric, bool showInfo)
                 IsSymmetric,
                 showInfo);
     }
-    // Eigen::Map<Eigen::Matrix<COMPLEX128_t,Eigen::Dynamic,Eigen::Dynamic>>Es(ElecFieldSecZip, this->zipSize, 1);
-    // Eigen::VectorXcd rhsEval = this->matSystem[0] * Es;
-    
     for (uint64_t i=0; i<this->zipSize; i++){
         this->ElecFieldSecondary[this->edgeIndexUnZip[i]] = ElecFieldSecZip[i];
     }//endfor
@@ -1328,14 +1322,11 @@ void OctreeVFEM::eval_EsCell(double *inLocPtr, uint64_t locLen, COMPLEX128_t *ou
     Eigen::VectorXcd EsEdge(cellEdgePtr.size()), EsCell(12);
     for (int idRow=0; idRow<cellEdgePtr.size(); idRow++){
         EsEdge.coeffRef(idRow) = this->ElecFieldSecondary[cellEdgePtr[idRow]->index];
-        // std::cout<<"EsEdge   Index:"<<cellEdgePtr[idRow]->index<<", "<<EsEdge.coeffRef(idRow)<<", len:"<<cellEdgePtr[idRow]->getLength()<<std::endl;
     }
-    // std::cout<<"modifiedMat:\n"<<modifiedMat<<std::endl;
     EsCell = modifiedMat*EsEdge;
     Eigen::Map<Eigen::MatrixXd> matBaseNi(&Ni_value[0][0], 3, 12);//映射成为3行12列的矩阵
     Eigen::Map<Eigen::VectorXcd> outVec3(outField, 3, 1);//映射成为3行1列的输出
     outVec3 = matBaseNi*EsCell;
-    // std::cout<<"matBaseNi:\n"<<matBaseNi.transpose()<<std::endl;
 }
 
 void OctreeVFEM::eval_Es(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen)
@@ -1651,22 +1642,39 @@ void OctreeVFEM::eval_EsCell_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t
     Eigen::VectorXcd EsEdge(12), EsCell(12);
     for (int idRow=0; idRow<12; idRow++){
         EsEdge.coeffRef(idRow) = this->ElecFieldSecondary[cellEdgePtr[idRow]->index];
-        // if(cellEdgePtr[idRow]->index==0){//这个等于0究竟是什么？好像没用处，边界是-1，内部是-2.相反index==0可能没用叶子节点
-        //     EsEdge.coeffRef(idRow) = this->ElecFieldSecondary[cellEdgePtr[idRow]->childernPtr[0]->index];
-        //     std::cout<<"meet cellEdgePtr[idRow]->index==0"<<std::endl;
-        // }else{
-        //     EsEdge.coeffRef(idRow) = this->ElecFieldSecondary[cellEdgePtr[idRow]->index];
-        // }
-        // printf("len:%4.1f, index:%4d, ", cellEdgePtr[idRow]->getLength(), cellEdgePtr[idRow]->index);
-        // cellEdgePtr[idRow]->print();
     }
     EsCell = modifiedMat*EsEdge;
     Eigen::Map<Eigen::MatrixXd> matBaseNi(&Ni_value[0][0], 3, 12);//映射成为3行12列的矩阵
     Eigen::Map<Eigen::VectorXcd> outVec3(outField, 3, 1);//映射成为3行1列的输出
-    // std::cout<<"EsCell:\n"<<EsEdge<<std::endl;
-    // std::cout<<"matBaseNi:\n"<<matBaseNi.transpose()<<std::endl;
     outVec3 = matBaseNi*EsCell;
 }
+
+void OctreeVFEM::eval_EsCell_IntegralEquationMatrix(Eigen::Map<Eigen::SparseMatrix<double>> IEMat, double *inLocPtr, uint64_t locLen, OcTreeCell* &cellPtr)
+{
+    double naturalCoord[3];
+    cellPtr->getNaturalCoord(inLocPtr, naturalCoord);
+    double Ni_value[12][3];
+    cellPtr->baseFunc(naturalCoord, (double*)Ni_value);
+    Eigen::Map<Eigen::MatrixXd> matBaseNi(&Ni_value[0][0], 3, 12);//映射成为3行12列的矩阵
+
+    Eigen::SparseMatrix<double> modifiedMat;
+    std::vector<BinEdge*> cellEdgePtr;
+    cellPtr->getTransFromMat_new(modifiedMat, cellEdgePtr);
+    Eigen::MatrixXd IEmatSmall = matBaseNi*modifiedMat;//3*m, m=cellEdgePtr.size()
+    Eigen::SparseMatrix<double> IEmat;
+    IEmat.resize(3, this->unZipSize);
+    IEmat.reserve(3*modifiedMat.cols());
+    for (int idRow=0; idRow<3; idRow++){
+        for(int idCol=0; idCol<modifiedMat.cols(); idCol++){
+            IEmat.coeffRef(idRow, cellEdgePtr[idCol]->index) = IEmatSmall.coeff(idRow, idCol);
+        }
+    }
+    // Eigen::Map<Eigen::MatrixXcd> EsZipedVec(&this->ElecFieldSecondary[0], this->unZipSize, 1);//映射成为向量
+    // //计算IEmat和EsZipedVec的乘积
+    // Eigen::MatrixXcd IEMatEs= IEmat*EsZipedVec;
+    // std::cout<<"IE__Es: "<<IEMatEs.transpose()<<std::endl;
+}
+
 void OctreeVFEM::eval_Hs_integral_new(double *inTargetLoc, size_t locLen, COMPLEX128_t *outField, size_t outPtrLen, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
 {
     std::vector<OcTreeCell*> cells;
@@ -1721,13 +1729,92 @@ void OctreeVFEM::eval_Hs_integral_new(double *inTargetLoc, size_t locLen, COMPLE
         outField[1] += addIntHs[1]*detJ;
         outField[2] += addIntHs[2]*detJ;
     }//endfor Cell
+    // Eigen::SparseMatrix<COMPLEX128_t> IEmat(3, this->unZipSize);
+    // IEmat.setZero();
+    // eval_IntegralEquationMatrix(inTargetLoc, locLen, IEmat,
+    // xIntRange_min, xIntRange_max, yIntRange_min, yIntRange_max, zIntRange_min, zIntRange_max);
+}
+
+void OctreeVFEM::eval_IntegralEquationMatrix(double *inTargetLoc, size_t locLen, Eigen::SparseMatrix<COMPLEX128_t> &IE_EsMatGlobal, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max,double zIntRange_min, double zIntRange_max){
+    std::vector<OcTreeCell*> cells;
+    this->collectCells(cells, xIntRange_min, xIntRange_max, yIntRange_min, yIntRange_max, zIntRange_min, zIntRange_max);
+    //3pt-gaussPoint
+    double xpt[3] = {-sqrt(3.0/5.0), 0.0, sqrt(3.0/5.0)};
+    double wpt[3] = {5.0/9.0, 8.0/9.0, 5.0/9.0};        
+    size_t len_int = sizeof(xpt)/sizeof(xpt[0]);
+    double Ni_value[27][12][3]; //3点高斯积分有27个积分点。
+    COMPLEX128_t deltaSigma;
+    double globalCoord[3];
+    COMPLEX128_t Ep_intCoord[3];
+    COMPLEX128_t Es_intCoord[3];
+    COMPLEX128_t JpAndJs[3];
+    COMPLEX128_t greenTensor[3][3];
+    double detJ;// dx*dy*dz/8
+    //secondary Component
+    Eigen::SparseMatrix<COMPLEX128_t> IE_EsMatBase(3, 12);
+    //每个单元的积分点，采用的积分矩阵是相同的
+    double naturalCoord[3];//每个单元的积分点，采用的积分矩阵是相同的
+    std::vector<Eigen::Map<Eigen::MatrixXd>> matBaseNiVec;
+    for (size_t idx =0; idx<len_int; idx++){
+        naturalCoord[0] = xpt[idx];
+        for (size_t idy =0; idy<len_int; idy++){
+            naturalCoord[1] = xpt[idy];
+            for (size_t idz =0; idz<len_int; idz++){
+                naturalCoord[2] = xpt[idz];
+                cells[0]->baseFunc(naturalCoord, (double*)&Ni_value[idx*len_int*len_int+idy*len_int+idz][0][0]);
+                //映射成为3行12列的矩阵
+                matBaseNiVec.push_back(Eigen::Map<Eigen::MatrixXd>(&Ni_value[idx*len_int*len_int+idy*len_int+idz][0][0], 3, 12));
+            }
+        }
+    }
+    //对于每个单元，填充到对应稀疏矩阵中去
+    Eigen::MatrixXcd IE_EsMatCell;
+    Eigen::SparseMatrix<double> modifiedMat;
+    std::vector<BinEdge*> cellEdgePtr;
+    //稀疏矩阵的赋值时间复杂度非常高，因此，采用tripletList来存储，最后再一次性赋值
+    //同一位置的也可以分别加入Triplet，最后会自动相加
+    std::vector<Eigen::Triplet<COMPLEX128_t>> tripletList;
+    tripletList.reserve(3*this->unZipSize);
+    COMPLEX128_t* IEmatData = new COMPLEX128_t[3*this->unZipSize]{0.0};
+    size_t modifiedMatColsNum;
+    for(auto cellPtr : cells){
+        deltaSigma = cellPtr->metrial-this->backgroundEC;
+        detJ = cellPtr->halfSize.x*cellPtr->halfSize.y*cellPtr->halfSize.z;
+        cellPtr->getTransFromMat_new(modifiedMat, cellEdgePtr);
+        modifiedMatColsNum = modifiedMat.cols();
+        IE_EsMatCell.resize(3, modifiedMatColsNum);
+        for (size_t idx =0; idx<len_int; idx++){
+            for (size_t idy =0; idy<len_int; idy++){
+                for (size_t idz =0; idz<len_int; idz++){
+                    globalCoord[0] = cellPtr->center.x+xpt[idx]*cellPtr->halfSize.x;
+                    globalCoord[1] = cellPtr->center.y+xpt[idy]*cellPtr->halfSize.y;
+                    globalCoord[2] = cellPtr->center.z+xpt[idz]*cellPtr->halfSize.z;
+                    greenTensorH(globalCoord, 3,
+                                inTargetLoc, locLen,
+                                (COMPLEX128_t*)greenTensor, 9,
+                                this->backgroundEC, this->sourceFreqs.back());
+                    Eigen::Map<Eigen::Matrix<COMPLEX128_t, 3, 3>> Green_JH_Trans(&greenTensor[0][0]);//映射成为3行3列的矩阵,注意列优先存储,greenTensor是行优先计算的，使用时候需要转置
+                    IE_EsMatCell = Green_JH_Trans.transpose()*matBaseNiVec[idx*len_int*len_int+idy*len_int+idz]*modifiedMat;
+                    IE_EsMatCell *=wpt[idx]*wpt[idy]*wpt[idz]*deltaSigma*detJ;
+                    //赋值到三元组
+                    for (int idRow=0; idRow<3; idRow++){
+                        for(int idCol=0; idCol<modifiedMatColsNum; idCol++){
+                            tripletList.push_back(Eigen::Triplet<COMPLEX128_t>(idRow, cellEdgePtr[idCol]->index, IE_EsMatCell.coeff(idRow, idCol)));
+                        }//endfor idCol
+                    }//endfor idRow
+                } //end idz
+            }//end idy
+        }//end idx
+        cellEdgePtr.clear();
+    }//endfor auto
+    IE_EsMatGlobal.setZero();
+    IE_EsMatGlobal.setFromTriplets(tripletList.begin(), tripletList.end());
 }
 
 void OctreeVFEM::eval_PPM_new(double *inTargetLoc, size_t locLen, COMPLEX128_t *outPPM, size_t outPtrLen, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
 {
     COMPLEX128_t outField[3],primaryField[3];
     this->eval_Hs_integral_new(inTargetLoc,locLen, outField,3,xIntRange_min,xIntRange_max,yIntRange_min,yIntRange_max,zIntRange_min,zIntRange_max);
-    std::cout<<"    aimHs(evalPPMnew):"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
     this->eval_Hp(inTargetLoc, locLen, primaryField, 3);
     for (int i=0; i<3; i++){
         outPPM[i] = 1e6*outField[i]/primaryField[2].real();

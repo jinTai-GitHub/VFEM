@@ -195,11 +195,13 @@ class OctreeVFEM: public Octree{
     void assembleSystemMatrx_new(bool IsSymmetric);
     void eval_Es_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
     void eval_EsCell_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell* &cellPtr); //计算单个单元的电场
+    void eval_EsCell_IntegralEquationMatrix(Eigen::Map<Eigen::SparseMatrix<double>> IEmat, double *inLocPtr, uint64_t locLen, OcTreeCell* &cellPtr);
     void eval_Hs_integral_new(double *inTargetLoc, size_t locLen,
                     COMPLEX128_t *outField, size_t outPtrLen,
                     double xIntRange_min, double xIntRange_max,
                     double yIntRange_min, double yIntRange_max,
                     double zIntRange_min, double zIntRange_max);
+    void eval_IntegralEquationMatrix(double *inTargetLoc, size_t locLen, Eigen::SparseMatrix<COMPLEX128_t> &IE_EsMatGlobal, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max,double zIntRange_min, double zIntRange_max);
     void eval_PPM_new(double *inTargetLoc, size_t locLen,
                     COMPLEX128_t *outPPM, size_t outPtrLen,
                     double xIntRange_min, double xIntRange_max,

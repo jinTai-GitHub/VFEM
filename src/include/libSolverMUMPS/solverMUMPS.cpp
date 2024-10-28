@@ -149,7 +149,7 @@ void MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> Amat, Eigen::Map<
         std::cout<<"    Number no zero size:"<<nnz<<std::endl;
         std::cout<<"    rhs size:"<<n<<std::endl;
     }
-    getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(Amat.rows(),Amat.cols(), Amat.nonZeros(), Amat.outerIndexPtr(), Amat.innerIndexPtr(), Amat.valuePtr()),    irn, jcn, a, nnz);
+    getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(Amat.rows(), Amat.cols(), Amat.nonZeros(), Amat.outerIndexPtr(), Amat.innerIndexPtr(), Amat.valuePtr()),    irn, jcn, a, nnz);
     ZMUMPS_COMPLEX *rhs = new ZMUMPS_COMPLEX[n];
     for (int i =0; i<n;i++){
         rhs[i].r = ydelta[i].real();

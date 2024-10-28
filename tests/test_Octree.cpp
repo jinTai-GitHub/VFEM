@@ -310,17 +310,6 @@ void test_HalfSpace_new(bool isNewPlan, bool runLOOP){
                     integralZone[0],integralZone[1],
                     integralZone[2],integralZone[3],
                     integralZone[4],integralZone[5]);
-
-        // freqs.push_back(10000.0);
-        // octree.setSource(Eigen::Vector3d(0, 0, -30), Eigen::Vector3d(0, 0, 1), magMoment, isMagDipoleSource, freqs);
-        // octree.checkConstrain();
-        // octree.evalSystemPrimaryField_MagSource(evalMagField);
-        // octree.assembleSystemMatrx_new(IsSymmetric);
-        // octree.solveWithMUMPS(IsSymmetric, false);
-        // octree.eval_PPM_new(airTarget, 3, outPPM,3,
-        //             integralZone[0],integralZone[1],
-        //             integralZone[2],integralZone[3],
-        //             integralZone[4],integralZone[5]);
     }else{
         freqs.push_back(10000.0);
         octree.setSource(Eigen::Vector3d(0, 0, -30), Eigen::Vector3d(0, 0, 1), magMoment, isMagDipoleSource, freqs);
@@ -362,14 +351,12 @@ void test_HalfSpace_new(bool isNewPlan, bool runLOOP){
     }
     fprintf(fp, "freq(Hz),real(Hx)(ppm),imag(Hx)(ppm),real(Hy)(ppm),imag(Hy)(ppm),real(Hz)(ppm),imag(Hz)(ppm)\n");
     double base = 10.0; // 对数的底数
-    double start = 4.0; // 起始指数
-
-    // double step = 0.15;  // 指数的步长
-    // double end = 5.0+step;   // 结束指数
-
-    double step = 1.0;  // 指数的步长
-    double end = 4.0+step;   // 结束指数
-
+    double start = 2.0; // 起始指数
+    double step = 0.15;  // 指数的步长
+    double end = 5.0+step;   // 结束指数
+    // double start = 4.0; // 起始指数
+    // double step = 1.0;  // 指数的步长
+    // double end = 4.0+step;   // 结束指数
     for(double i=start; i<end; i+=step){
         freqs.push_back(std::pow(base, i));
         octree.setSource(Eigen::Vector3d(0, 0, -30), Eigen::Vector3d(0, 0, 1), magMoment, isMagDipoleSource, freqs);
@@ -407,33 +394,17 @@ void test_HalfSpace_new(bool isNewPlan, bool runLOOP){
 void test_VFEM(bool isNewPlan);
 int main() {
     bool isNewPlan=true;
-    bool runLOOP = true;
-    if(isNewPlan){
-        test_HalfSpace_new(true,runLOOP);
-    // airTarget: (10.0, 0.0, -30.0)
-    // integral Zone: (-600.0~600.0,-600.0~600.0, 0.0~400.0)
-    // outField Hs:  (6.79225e-09,2.43441e-08)   (9.20206e-11,7.95189e-10) (-5.72495e-08,-8.75539e-08)
-    // 目标点empymod二次场Hz: (-5.988641930467777e-08-8.829106081853979e-08j)
-    // 目标点  cyFEM二次场Hz: (-5.6664215574510945e-08-8.71693863458717e-08j)
-    //不知道为啥这里算10000Hz会算出来Hx-305,loop的时候又是对的。。。
-    // outPPM:(-85.3542,-305.917) (-1.15637,-9.99266)    (719.42,1100.24)
-    // 直接插值Hs:  (4.51399e-09,1.14783e-08)  (-1.47719e-22,3.35977e-23) (-4.56373e-08,-6.96035e-08)
-    }else{
-        test_HalfSpace_new(false,runLOOP);
-    // airTarget: (10.0, 0.0, -30.0)
-    // integral Zone: (-600.0~600.0,-600.0~600.0, 0.0~400.0)
-    // outField Hs:  (5.60103e-09,1.39631e-08)  (-5.71061e-23,2.03187e-22) (-5.72759e-08,-8.74691e-08)
-    // 目标点empymod二次场Hz: (-5.988641930467777e-08-8.829106081853979e-08j)
-    // 目标点  cyFEM二次场Hz: (-5.6664215574510945e-08-8.71693863458717e-08j)
-    // outPPM:       (-70.3848,-175.466) (7.17618e-13,-2.55333e-12)          (719.752,1099.17)
-    // 直接插值Hs:  (4.58566e-09,1.13471e-08)   (9.06083e-23,-1.1222e-22) (-4.60903e-08,-6.82924e-08)
-    }
-    
-
-    // test_Obj001(true,runLOOP);
-    //outField Hs: (3.41237e-10,4.23727e-09) (-1.99044e-24,2.24374e-23) (-5.65244e-09,-2.7724e-08)
-    //outPPM:       (-4.28812,-53.2471) (2.50125e-14,-2.81957e-13)           (71.0308,348.39)
-
+    bool runLOOP = false;
+    // if(isNewPlan){
+    //     test_HalfSpace_new(true,runLOOP);
+    // }else{
+    //     test_HalfSpace_new(false,runLOOP);
+    // }
+    test_Obj001(isNewPlan, runLOOP);
+    // outField Hs:  (3.30241e-10,4.24439e-09)   (3.1722e-24,-3.03182e-24) (-5.52989e-09,-2.78226e-08)
+    // outPPM:     (-4.14993,-53.3366) (-3.9863e-14,3.8099e-14)        (69.4907,349.629)
+    // outField Hs: (3.41237e-10,4.23727e-09) (-1.52333e-24,2.53543e-23) (-5.65244e-09,-2.7724e-08)
+    // outPPM:       (-4.28812,-53.2471) (1.91427e-14,-3.18612e-13)           (71.0308,348.39)
     // test_VFEM(true);
     // test_VFEM(false);
     return 0;
