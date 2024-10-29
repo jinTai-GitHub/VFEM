@@ -1549,48 +1549,74 @@ void OctreeVFEM::updateIndex()
     printf("finished set vertex Index, total vertex num: %lld\n", this->totalVertexNum);
 }
 
-void OctreeVFEM::assembleSystemMatrx_new(bool IsSymmetric)
+void OctreeVFEM::assembleSystemMatrx_new(bool IsSymmetric, bool isEvalAdjoint)
 {
     assert(this->totalLeafCellPtr.size()>0);
-    Eigen::SparseMatrix<double> cellMatFT;
-    std::vector<BinEdge *> cellEdgePtr;
     uint64_t sysRhsSize = this->zipSize;
     this->matSystem = new Eigen::SparseMatrix<COMPLEX128_t>(sysRhsSize, sysRhsSize);
     this->matSystem->resize(sysRhsSize, sysRhsSize);
     this->matSystem->reserve(Eigen::VectorXi::Constant(sysRhsSize, 24*4));//预分配内存
     this->rhs = new COMPLEX128_t[sysRhsSize]{0.0};
-    Eigen::MatrixXd matM;
-    Eigen::Matrix<COMPLEX128_t, Eigen::Dynamic, Eigen::Dynamic> cellMat;
-    COMPLEX128_t coeff_m,coeff_rhs;
+    std::vector<Eigen::Triplet<COMPLEX128_t>> tripletOrigin;
+    tripletOrigin.reserve(sysRhsSize*24*4*4);
+    // for(...)
+    // {
+    // // ...
+    // tripletOrigin.push_back(T(i,j,v_ij));
+    // }
+    // SparseMatrixType mat(rows,cols);
+    // mat.setFromTriplets(tripletList.begin(), tripletList.end());
+    // // mat is ready to go!
+    std::vector<Eigen::Triplet<COMPLEX128_t>> tripletAdjoint;
+    if(isEvalAdjoint){
+        this->matSystemAdjoint = new Eigen::SparseMatrix<COMPLEX128_t>(sysRhsSize, sysRhsSize);
+        this->matSystemAdjoint->resize(sysRhsSize, sysRhsSize);
+        this->matSystemAdjoint->reserve(Eigen::VectorXi::Constant(sysRhsSize, 24*4));//预分配内存
+        this->rhsAdjoint = new COMPLEX128_t[sysRhsSize]{0.0};
+        tripletAdjoint.reserve(sysRhsSize*24*4*4);
+    }
+
+    //处理每个单元时候需要用到的中间变量
+    Eigen::SparseMatrix<double> cellMatFT;//棱边变换
+    std::vector<BinEdge *> cellEdgePtr;//变换后的棱边
+    Eigen::MatrixXd matM;//单元质量矩阵，刚度矩阵全是一样的，不储存在这里
+    Eigen::Matrix<COMPLEX128_t, Eigen::Dynamic, Eigen::Dynamic> cellMat;//单元矩阵
+    COMPLEX128_t coeff_m, coeff_rhs, coeff_rhsAdjoint;
     uint64_t matSize;
     int countID=0;
     uint64_t sysRow,sysCol;
-    COMPLEX128_t rhsVal;
+    COMPLEX128_t rhsVal, rhsValAdjoint;
+    double mu = M_mu0*1.0;
+
     for(auto cellPtr: this->totalLeafCellPtr){
         countID++;
         cellEdgePtr.clear();
         cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);
         matSize = cellMatFT.cols();
-        double mu = M_mu0*1.0;
         coeff_m = 1.0i*2.0*M_PI*this->sourceFreqs.back()*mu*cellPtr->metrial;
         coeff_rhs = -1.0i*2.0*M_PI*this->sourceFreqs.back()*mu*(cellPtr->metrial - this->backgroundEC);
+        coeff_rhsAdjoint = -1.0i*2.0*M_PI*this->sourceFreqs.back()*mu;
         matM.resize(matSize, matSize);
         cellMat.resize(matSize, matSize);
-
         matM = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matM_depth[cellPtr->depth]*cellMatFT;
         cellMat = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matK_depth[cellPtr->depth]*cellMatFT + coeff_m*matM;
-        //遍历矩阵元素上三角并组装到系统矩阵
+        //遍历矩阵元素上三角并组装到右端项目
         for (int idRow=0; idRow<matSize; idRow++){
             assert(cellEdgePtr[idRow]->indexVersion==this->edgeIndexVersion);
-            if(this->edgeIndexZip[cellEdgePtr[idRow]->index]<0){continue;}//这一行对应删除的棱边，不处理
+            //这一行对应删除的棱边，不处理
+            if(this->edgeIndexZip[cellEdgePtr[idRow]->index]<0){continue;}
             sysRow = this->edgeIndexZip[cellEdgePtr[idRow]->index];//有压缩后的棱边序号
             rhsVal=0.0;
             for (int idCol=0; idCol<matSize; idCol++){
                 assert(cellEdgePtr[idCol]->indexVersion==this->edgeIndexVersion);
-                if(this->edgeIndexZip[cellEdgePtr[idCol]->index]<0){ continue;}//这一列对应删除的棱边，不处理
+                //这一列对应删除的棱边，不处理
+                if(this->edgeIndexZip[cellEdgePtr[idCol]->index]<0){ continue;}
                 rhsVal+= matM.coeff(idRow, idCol)*this->ElecFieldPrimary[cellEdgePtr[idCol]->index];
             }//endfor
             this->rhs[sysRow]+=coeff_rhs*rhsVal;
+            if(isEvalAdjoint){
+                this->rhsAdjoint[sysRow]+=coeff_rhsAdjoint*rhsVal;
+            }
         }//endfor
         //系统矩阵
         for (int idRow=0; idRow<matSize; idRow++){
@@ -1600,15 +1626,33 @@ void OctreeVFEM::assembleSystemMatrx_new(bool IsSymmetric)
                 //这一列对应删除的棱边，不处理
                 if(this->edgeIndexZip[cellEdgePtr[idCol]->index]<0){ continue;}
                 sysCol = this->edgeIndexZip[cellEdgePtr[idCol]->index];
-                this->matSystem->coeffRef(sysRow, sysCol) +=cellMat.coeff(idRow,idCol);
+                // this->matSystem->coeffRef(sysRow, sysCol) +=cellMat.coeff(idRow,idCol);
+                tripletOrigin.push_back(Eigen::Triplet<COMPLEX128_t>(sysRow, sysCol, cellMat.coeff(idRow,idCol)));
                 if(idRow!=idCol) {
                     //如果不是对角线上并且不生成对称矩阵，把下三角的值也赋值过去
-                    this->matSystem->coeffRef(sysCol, sysRow) +=cellMat.coeff(idCol,idRow);
+                    // this->matSystem->coeffRef(sysCol, sysRow) +=cellMat.coeff(idCol,idRow);
+                    tripletOrigin.push_back(Eigen::Triplet<COMPLEX128_t>(sysCol,sysRow, cellMat.coeff(idCol, idRow)));
                 }//endFor rhs_LowerView
+                //赋值伴随矩阵
+                if(isEvalAdjoint){
+                    tripletAdjoint.push_back(Eigen::Triplet<COMPLEX128_t>(sysRow, sysCol, coeff_rhsAdjoint*matM.coeff(idRow,idCol)));
+                    if(idRow!=idCol) {
+                        tripletAdjoint.push_back(Eigen::Triplet<COMPLEX128_t>(sysCol,sysRow, coeff_rhsAdjoint*matM.coeff(idCol,idRow)));
+                    }//end if adjoint
+                }//end if adjoint
             }//endFor inner
         }//endFor outer
     }//endfor cell
+    //设置元素
+    this->matSystem->setFromTriplets(tripletOrigin.begin(), tripletOrigin.end());
+    this->matSystem->makeCompressed();
+    if(isEvalAdjoint){
+        this->matSystemAdjoint->setFromTriplets(tripletAdjoint.begin(), tripletAdjoint.end());
+        this->matSystemAdjoint->makeCompressed();
+    }//end if adjoint
 }
+
+
 void OctreeVFEM::eval_Es_new(double * inLocPtr, uint64_t locLen, COMPLEX128_t * outField, uint64_t outPtrLen)
 {
     assert(locLen==3);
@@ -1745,9 +1789,6 @@ void OctreeVFEM::eval_IntegralEquationMatrix(double *inTargetLoc, size_t locLen,
     double Ni_value[27][12][3]; //3点高斯积分有27个积分点。
     COMPLEX128_t deltaSigma;
     double globalCoord[3];
-    COMPLEX128_t Ep_intCoord[3];
-    COMPLEX128_t Es_intCoord[3];
-    COMPLEX128_t JpAndJs[3];
     COMPLEX128_t greenTensor[3][3];
     double detJ;// dx*dy*dz/8
     //secondary Component

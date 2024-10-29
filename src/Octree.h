@@ -157,14 +157,18 @@ class OctreeVFEM: public Octree{
     Eigen::Vector3d sourceDipoleLoc, sourceDipoleDir;
     bool isMagDipole; //是否是磁偶极子,磁性源
     double magMoment;
-    uint64_t zipSize, unZipSize; //压缩后未知数大小，压缩前未知数大小
+    
     std::vector<int64_t> edgeIndexUnZip, edgeIndexZip; //降维压缩前后对应关系
     std::vector<double> sourceFreqs;
     COMPLEX128_t backgroundEC;
     COMPLEX128_t *ElecFieldPrimary, *ElecFieldSecondary; //主电场
-    COMPLEX128_t *rhs; //右端项
+    uint64_t zipSize, unZipSize; //压缩后未知数大小，压缩前未知数大小
+    Eigen::SparseMatrix<double> constrainMatrix; //约束矩阵unZipSize*zipSize，压缩未知数
+    COMPLEX128_t *rhs, *rhsAdjoint; //右端项
     Eigen::SparseMatrix<COMPLEX128_t> *matSystem, matSystemUpperView;//系统矩阵
-    OctreeVFEM(vec3 center,COMPLEX128_t EC, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth);
+    Eigen::SparseMatrix<COMPLEX128_t> *matSystemAdjoint, matSystemAdjointUpperView;//系统矩阵
+
+    OctreeVFEM(vec3 center, COMPLEX128_t EC, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth);
     ~OctreeVFEM();
     //计算得到全部叶子棱边上的一次场
     void setSource(Eigen::Vector3d sourceDipoleLoc, Eigen::Vector3d sourceDipoleDir, double magMoment, bool isMagDipole, std::vector<double> sourceFreqs);
@@ -189,10 +193,9 @@ class OctreeVFEM: public Octree{
                     double xIntRange_min, double xIntRange_max,
                     double yIntRange_min, double yIntRange_max,
                     double zIntRange_min, double zIntRange_max);
-
     //new solusion
     void updateIndex();
-    void assembleSystemMatrx_new(bool IsSymmetric);
+    void assembleSystemMatrx_new(bool IsSymmetric=true, bool isEvalAdjoint=false);
     void eval_Es_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
     void eval_EsCell_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell* &cellPtr); //计算单个单元的电场
     void eval_EsCell_IntegralEquationMatrix(Eigen::Map<Eigen::SparseMatrix<double>> IEmat, double *inLocPtr, uint64_t locLen, OcTreeCell* &cellPtr);
