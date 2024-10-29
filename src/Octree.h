@@ -177,7 +177,7 @@ class OctreeVFEM: public Octree{
     void applyBoundaryCondition();
     void evalSystemPrimaryField_MagSource(bool evalMagneticField);
     void assembleSystemMatrx(bool IsSymmetric);
-    void solveWithMUMPS(bool IsSymmetric, bool showInfo);
+    void solveWithMUMPS(bool IsSymmetric, bool showInfo = false, bool isEvalAdjoint=false);
     void eval_EsCell(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell* &cellPtr); //计算单个单元的电场
     void eval_Es(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
     void eval_Ep(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);

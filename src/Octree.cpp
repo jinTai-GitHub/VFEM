@@ -1274,10 +1274,10 @@ void OctreeVFEM::assembleSystemMatrx(bool IsSymmetric)
     }//endfor cell
 }
 
-void OctreeVFEM::solveWithMUMPS(bool IsSymmetric, bool showInfo)
+void OctreeVFEM::solveWithMUMPS(bool IsSymmetric, bool showInfo, bool isEvalAdjoint)
 {
     //slove linSystem in MUMPS START
-    COMPLEX128_t *ElecFieldSecZip= new COMPLEX128_t[this->zipSize];//也是降维后的结果
+    COMPLEX128_t *solvedX= new COMPLEX128_t[this->zipSize];//也是降维后的结果
     //############################################  method
     uint64_t nonZeroNum = this->matSystem->nonZeros();
     if(IsSymmetric){
@@ -1286,7 +1286,7 @@ void OctreeVFEM::solveWithMUMPS(bool IsSymmetric, bool showInfo)
         MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
                 this->matSystemUpperView.rows(),this->matSystemUpperView.cols(), 
                 this->matSystemUpperView.nonZeros(), this->matSystemUpperView.outerIndexPtr(), this->matSystemUpperView.innerIndexPtr(), this->matSystemUpperView.valuePtr()),
-                Eigen::Map<Eigen::VectorXcd>(ElecFieldSecZip, this->zipSize),
+                Eigen::Map<Eigen::VectorXcd>(solvedX, this->zipSize),
                 Eigen::Map<Eigen::VectorXcd>(this->rhs, this->zipSize),
                 IsSymmetric,
                 showInfo);
@@ -1295,14 +1295,43 @@ void OctreeVFEM::solveWithMUMPS(bool IsSymmetric, bool showInfo)
         MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
                 this->matSystem->rows(),this->matSystem->cols(), 
                 this->matSystem->nonZeros(), this->matSystem->outerIndexPtr(), this->matSystem->innerIndexPtr(), this->matSystem->valuePtr()),
-                Eigen::Map<Eigen::VectorXcd>(ElecFieldSecZip, this->zipSize),
+                Eigen::Map<Eigen::VectorXcd>(solvedX, this->zipSize),
                 Eigen::Map<Eigen::VectorXcd>(this->rhs, this->zipSize),
                 IsSymmetric,
                 showInfo);
     }
-    for (uint64_t i=0; i<this->zipSize; i++){
-        this->ElecFieldSecondary[this->edgeIndexUnZip[i]] = ElecFieldSecZip[i];
-    }//endfor
+    // for (uint64_t i=0; i<this->zipSize; i++){
+    //     this->ElecFieldSecondary[this->edgeIndexUnZip[i]] = solvedX[i];
+    // }//endfor
+    Eigen::Map<Eigen::MatrixXcd> EsDimensionReduction(solvedX, this->zipSize, 1);
+    Eigen::Map<Eigen::MatrixXcd> EsTotalEdge(this->ElecFieldSecondary, this->unZipSize, 1);
+    EsTotalEdge = this->constrainMatrix*EsDimensionReduction;
+    //adjoint forward
+    // if(isEvalAdjoint){
+    //     Eigen::Map<Eigen::MatrixXcd> rhsAdjoint(this->rhsAdjoint, this->zipSize, 1);//映射成矩阵
+    //     rhsAdjoint = rhsAdjoint+ this->matSystemAdjoint*EsDimensionReduction;
+    //     if(IsSymmetric){
+    //         this->matSystemUpperView = this->matSystem->triangularView<Eigen::Upper>();//取上半，带对角线
+    //         this->matSystemUpperView.makeCompressed();
+    //         MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
+    //                 this->matSystemUpperView.rows(),this->matSystemUpperView.cols(), 
+    //                 this->matSystemUpperView.nonZeros(), this->matSystemUpperView.outerIndexPtr(), this->matSystemUpperView.innerIndexPtr(), this->matSystemUpperView.valuePtr()),
+    //                 Eigen::Map<Eigen::VectorXcd>(solvedX, this->zipSize),
+    //                 Eigen::Map<Eigen::VectorXcd>(this->rhsAdjoint, this->zipSize),
+    //                 IsSymmetric,
+    //                 showInfo);
+    //     }else{
+    //         this->matSystem->makeCompressed();
+    //         MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
+    //                 this->matSystem->rows(),this->matSystem->cols(), 
+    //                 this->matSystem->nonZeros(), this->matSystem->outerIndexPtr(), this->matSystem->innerIndexPtr(), this->matSystem->valuePtr()),
+    //                 Eigen::Map<Eigen::VectorXcd>(solvedX, this->zipSize),
+    //                 Eigen::Map<Eigen::VectorXcd>(this->rhsAdjoint, this->zipSize),
+    //                 IsSymmetric,
+    //                 showInfo);
+    //     }
+    //     Eigen::Map<Eigen::MatrixXcd> vecVi(solvedX, this->zipSize, 1);
+    // }
 }
 
 void OctreeVFEM::eval_EsCell(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell *&cellPtr)
@@ -1557,25 +1586,14 @@ void OctreeVFEM::assembleSystemMatrx_new(bool IsSymmetric, bool isEvalAdjoint)
     this->matSystem->resize(sysRhsSize, sysRhsSize);
     this->matSystem->reserve(Eigen::VectorXi::Constant(sysRhsSize, 24*4));//预分配内存
     this->rhs = new COMPLEX128_t[sysRhsSize]{0.0};
-    std::vector<Eigen::Triplet<COMPLEX128_t>> tripletOrigin;
-    tripletOrigin.reserve(sysRhsSize*24*4*4);
-    // for(...)
-    // {
-    // // ...
-    // tripletOrigin.push_back(T(i,j,v_ij));
-    // }
-    // SparseMatrixType mat(rows,cols);
-    // mat.setFromTriplets(tripletList.begin(), tripletList.end());
-    // // mat is ready to go!
-    std::vector<Eigen::Triplet<COMPLEX128_t>> tripletAdjoint;
+    std::list<Eigen::Triplet<COMPLEX128_t>> tripletOrigin;
+    std::list<Eigen::Triplet<COMPLEX128_t>> tripletAdjoint;
     if(isEvalAdjoint){
         this->matSystemAdjoint = new Eigen::SparseMatrix<COMPLEX128_t>(sysRhsSize, sysRhsSize);
         this->matSystemAdjoint->resize(sysRhsSize, sysRhsSize);
         this->matSystemAdjoint->reserve(Eigen::VectorXi::Constant(sysRhsSize, 24*4));//预分配内存
         this->rhsAdjoint = new COMPLEX128_t[sysRhsSize]{0.0};
-        tripletAdjoint.reserve(sysRhsSize*24*4*4);
     }
-
     //处理每个单元时候需要用到的中间变量
     Eigen::SparseMatrix<double> cellMatFT;//棱边变换
     std::vector<BinEdge *> cellEdgePtr;//变换后的棱边
@@ -1713,10 +1731,6 @@ void OctreeVFEM::eval_EsCell_IntegralEquationMatrix(Eigen::Map<Eigen::SparseMatr
             IEmat.coeffRef(idRow, cellEdgePtr[idCol]->index) = IEmatSmall.coeff(idRow, idCol);
         }
     }
-    // Eigen::Map<Eigen::MatrixXcd> EsZipedVec(&this->ElecFieldSecondary[0], this->unZipSize, 1);//映射成为向量
-    // //计算IEmat和EsZipedVec的乘积
-    // Eigen::MatrixXcd IEMatEs= IEmat*EsZipedVec;
-    // std::cout<<"IE__Es: "<<IEMatEs.transpose()<<std::endl;
 }
 
 void OctreeVFEM::eval_Hs_integral_new(double *inTargetLoc, size_t locLen, COMPLEX128_t *outField, size_t outPtrLen, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
@@ -1773,10 +1787,6 @@ void OctreeVFEM::eval_Hs_integral_new(double *inTargetLoc, size_t locLen, COMPLE
         outField[1] += addIntHs[1]*detJ;
         outField[2] += addIntHs[2]*detJ;
     }//endfor Cell
-    // Eigen::SparseMatrix<COMPLEX128_t> IEmat(3, this->unZipSize);
-    // IEmat.setZero();
-    // eval_IntegralEquationMatrix(inTargetLoc, locLen, IEmat,
-    // xIntRange_min, xIntRange_max, yIntRange_min, yIntRange_max, zIntRange_min, zIntRange_max);
 }
 
 void OctreeVFEM::eval_IntegralEquationMatrix(double *inTargetLoc, size_t locLen, Eigen::SparseMatrix<COMPLEX128_t> &IE_EsMatGlobal, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max,double zIntRange_min, double zIntRange_max){
@@ -1814,8 +1824,7 @@ void OctreeVFEM::eval_IntegralEquationMatrix(double *inTargetLoc, size_t locLen,
     std::vector<BinEdge*> cellEdgePtr;
     //稀疏矩阵的赋值时间复杂度非常高，因此，采用tripletList来存储，最后再一次性赋值
     //同一位置的也可以分别加入Triplet，最后会自动相加
-    std::vector<Eigen::Triplet<COMPLEX128_t>> tripletList;
-    tripletList.reserve(3*this->unZipSize);
+    std::list<Eigen::Triplet<COMPLEX128_t>> tripletList;
     COMPLEX128_t* IEmatData = new COMPLEX128_t[3*this->unZipSize]{0.0};
     size_t modifiedMatColsNum;
     for(auto cellPtr : cells){
@@ -1894,18 +1903,26 @@ void OctreeVFEM::checkConstrain(){
     }//endfor
     this->checkHangEdges(edgeType, this->unZipSize);//检查全部棱边是否是悬挂边
     this->zipSize = 0;
+    //生成constrain矩阵
+    std::vector<Eigen::Triplet<double>> tripletList;
+    tripletList.reserve(this->unZipSize);
     for (uint64_t i=0; i<this->unZipSize; i++){
         //不为边界，不为悬挂边，在方程组中存在
         if(edgeType[i]==ISBOUND || edgeType[i] ==-2){
             this->edgeIndexZip.push_back(edgeType[i]);
         }else{
             this->edgeIndexZip.push_back(this->zipSize);
-            this->zipSize++;
             this->edgeIndexUnZip.push_back(i);
+            tripletList.push_back(Eigen::Triplet<double>(i, this->zipSize, 1.0));//填充三元组
+            this->zipSize++;
         }
     }//endfor
     // 删除不用的内存,不一定会减少，根据运行情况确定
     this->edgeIndexUnZip.shrink_to_fit();
+    //设置矩阵
+    this->constrainMatrix.resize(this->unZipSize, this->zipSize);
+    this->constrainMatrix.setZero();
+    this->constrainMatrix.setFromTriplets(tripletList.begin(), tripletList.end());
     delete[] edgeType;
 }
 void OctreeVFEM::checkHangEdges(int *edgeTypeArr, uint64_t arrLen){
