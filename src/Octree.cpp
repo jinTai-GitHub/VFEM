@@ -1230,21 +1230,6 @@ void OctreeVFEM::assembleSystemMatrx(bool IsSymmetric)
 
         matM = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matM_depth[cellPtr->depth]*cellMatFT;
         cellMat = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matK_depth[cellPtr->depth]*cellMatFT + coeff_m*matM;
-        #if false
-        std::cout<<"matKe: \n"<<6*cellMat.real()<<std::endl;
-        std::cout<<"matMe: \n"<<36*matM<<std::endl;
-        std::cout<<"cellMatFT: \n"<<cellMatFT<<std::endl;
-        printf("\ncenter: %.3f, %.3f, %.3f\n",cellPtr->center.x, cellPtr->center.y, cellPtr->center.z);
-        for (int i=0; i<matSize; i++){
-            if(this->edgeIndexZip[cellEdgePtr[i]->index]==ISBOUND){
-                printf("    index:%4d, ISBOUND\t",-1);
-                cellEdgePtr[i]->print();
-            }else{
-                printf("    index:%4d,        \t",this->edgeIndexZip[cellEdgePtr[i]->index]);
-                cellEdgePtr[i]->print();
-            }
-        }
-        #endif
         //遍历矩阵元素上三角并组装到系统矩阵
         for (int idRow=0; idRow<matSize; idRow++){
             if(this->edgeIndexZip[cellEdgePtr[idRow]->index]<0){continue;}//这一行对应删除的棱边，不处理
@@ -1307,31 +1292,31 @@ void OctreeVFEM::solveWithMUMPS(bool IsSymmetric, bool showInfo, bool isEvalAdjo
     Eigen::Map<Eigen::MatrixXcd> EsTotalEdge(this->ElecFieldSecondary, this->unZipSize, 1);
     EsTotalEdge = this->constrainMatrix*EsDimensionReduction;
     //adjoint forward
-    // if(isEvalAdjoint){
-    //     Eigen::Map<Eigen::MatrixXcd> rhsAdjoint(this->rhsAdjoint, this->zipSize, 1);//映射成矩阵
-    //     rhsAdjoint = rhsAdjoint+ this->matSystemAdjoint*EsDimensionReduction;
-    //     if(IsSymmetric){
-    //         this->matSystemUpperView = this->matSystem->triangularView<Eigen::Upper>();//取上半，带对角线
-    //         this->matSystemUpperView.makeCompressed();
-    //         MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
-    //                 this->matSystemUpperView.rows(),this->matSystemUpperView.cols(), 
-    //                 this->matSystemUpperView.nonZeros(), this->matSystemUpperView.outerIndexPtr(), this->matSystemUpperView.innerIndexPtr(), this->matSystemUpperView.valuePtr()),
-    //                 Eigen::Map<Eigen::VectorXcd>(solvedX, this->zipSize),
-    //                 Eigen::Map<Eigen::VectorXcd>(this->rhsAdjoint, this->zipSize),
-    //                 IsSymmetric,
-    //                 showInfo);
-    //     }else{
-    //         this->matSystem->makeCompressed();
-    //         MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
-    //                 this->matSystem->rows(),this->matSystem->cols(), 
-    //                 this->matSystem->nonZeros(), this->matSystem->outerIndexPtr(), this->matSystem->innerIndexPtr(), this->matSystem->valuePtr()),
-    //                 Eigen::Map<Eigen::VectorXcd>(solvedX, this->zipSize),
-    //                 Eigen::Map<Eigen::VectorXcd>(this->rhsAdjoint, this->zipSize),
-    //                 IsSymmetric,
-    //                 showInfo);
-    //     }
-    //     Eigen::Map<Eigen::MatrixXcd> vecVi(solvedX, this->zipSize, 1);
-    // }
+    if(isEvalAdjoint){
+        Eigen::Map<Eigen::MatrixXcd> rhsAdjoint(this->rhsAdjoint, this->zipSize, 1);//映射成矩阵
+        rhsAdjoint = rhsAdjoint+ this->matSystemAdjoint[0]*EsDimensionReduction;
+        if(IsSymmetric){
+            this->matSystemUpperView = this->matSystem->triangularView<Eigen::Upper>();//取上半，带对角线
+            this->matSystemUpperView.makeCompressed();
+            MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
+                    this->matSystemUpperView.rows(),this->matSystemUpperView.cols(), 
+                    this->matSystemUpperView.nonZeros(), this->matSystemUpperView.outerIndexPtr(), this->matSystemUpperView.innerIndexPtr(), this->matSystemUpperView.valuePtr()),
+                    Eigen::Map<Eigen::VectorXcd>(solvedX, this->zipSize),
+                    Eigen::Map<Eigen::VectorXcd>(this->rhsAdjoint, this->zipSize),
+                    IsSymmetric,
+                    showInfo);
+        }else{
+            this->matSystem->makeCompressed();
+            MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
+                    this->matSystem->rows(),this->matSystem->cols(), 
+                    this->matSystem->nonZeros(), this->matSystem->outerIndexPtr(), this->matSystem->innerIndexPtr(), this->matSystem->valuePtr()),
+                    Eigen::Map<Eigen::VectorXcd>(solvedX, this->zipSize),
+                    Eigen::Map<Eigen::VectorXcd>(this->rhsAdjoint, this->zipSize),
+                    IsSymmetric,
+                    showInfo);
+        }
+        Eigen::Map<Eigen::MatrixXcd> vecVi(solvedX, this->zipSize, 1);
+    }
 }
 
 void OctreeVFEM::eval_EsCell(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell *&cellPtr)
@@ -1512,7 +1497,8 @@ void OctreeVFEM::updateIndex()
         this->totalLeafCellMortonCode.clear();
         this->totalLeafCellPtr.clear();
     }//endif 如果已经有，说明编码过，重新来，清空
-    this->root->getLeafNodes(this->totalLeafCellMortonCode, this->totalLeafCellPtr);
+    this->root->getLeafNodes(this->totalLeafCellMortonCode, this->totalLeafCellPtr);//获取单元信息
+    this->updateMaterialsMatrix();//更新材料矩阵，与单元信息对应
     this->totalIndexEdgeNum=0;
     this->totalVertexNum=0;
     this->edgeIndexVersion++;
@@ -1601,18 +1587,23 @@ void OctreeVFEM::assembleSystemMatrx_new(bool IsSymmetric, bool isEvalAdjoint)
     Eigen::Matrix<COMPLEX128_t, Eigen::Dynamic, Eigen::Dynamic> cellMat;//单元矩阵
     COMPLEX128_t coeff_m, coeff_rhs, coeff_rhsAdjoint;
     uint64_t matSize;
-    int countID=0;
+    
     uint64_t sysRow,sysCol;
     COMPLEX128_t rhsVal, rhsValAdjoint;
-    double mu = M_mu0*1.0;
-
+    double mu = M_mu0*1.0;//暂时mu全部单元统一，后续可以更新在material中
+    COMPLEX128_t cellEC;// 单元电导率EC
+    uint64_t countID=0;
     for(auto cellPtr: this->totalLeafCellPtr){
+        cellEC  = this->materials[0][countID]; //电导率被设置在了material中0号指针
+        // cellEC  = cellPtr->metrial;
+        // std::cout << "cellEC: " << cellEC << "cellEC: "<<this->materials[0][countID]<< std::endl;
+        // assert(cellPtr->metrial==this->materials[0][countID]);
         countID++;
         cellEdgePtr.clear();
         cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);
         matSize = cellMatFT.cols();
-        coeff_m = 1.0i*2.0*M_PI*this->sourceFreqs.back()*mu*cellPtr->metrial;
-        coeff_rhs = -1.0i*2.0*M_PI*this->sourceFreqs.back()*mu*(cellPtr->metrial - this->backgroundEC);
+        coeff_m = 1.0i*2.0*M_PI*this->sourceFreqs.back()*mu*cellEC;
+        coeff_rhs = -1.0i*2.0*M_PI*this->sourceFreqs.back()*mu*(cellEC - this->backgroundEC);
         coeff_rhsAdjoint = -1.0i*2.0*M_PI*this->sourceFreqs.back()*mu;
         matM.resize(matSize, matSize);
         cellMat.resize(matSize, matSize);
@@ -1966,4 +1957,40 @@ void OctreeVFEM::checkHangEdges(int *edgeTypeArr, uint64_t arrLen){
             }
         }//endfor
     }//endfor
+}
+
+void OctreeVFEM::updateMaterialsMatrix()
+{
+    uint64_t cellNum = this->totalLeafCellPtr.size();
+    if (this->materials.size() != 0){
+        for (auto material : this->materials){
+            delete[] material;
+        }//删除全部属性
+        this->materials.clear();//清空全部材料
+    }
+    COMPLEX128_t *cellSigmaArr = new COMPLEX128_t[cellNum];    
+    // wait for update
+    double airSigma = 1e-5;// 如果单元电导率小于这个值，则认为空气单元，不参与反演， 这里有待更新
+    std::list<Eigen::Triplet<double>> tripletList_Model2Total;
+    uint64_t countTotal=0;
+    uint64_t countModel=0;
+    for (auto cellPtr : this->totalLeafCellPtr){
+        cellSigmaArr[countTotal] = cellPtr->metrial;
+        if(cellPtr->metrial.real()>airSigma){
+            tripletList_Model2Total.push_back(Eigen::Triplet<double>(countTotal, countModel, 1.0));
+            countModel++;
+        }
+        countTotal++;
+    }
+    this->updateModelMatrix.resize(countTotal, countModel);
+    //模型更新矩阵
+    this->updateModelMatrix.setFromTriplets(tripletList_Model2Total.begin(), tripletList_Model2Total.end());
+    COMPLEX128_t *cellSigmaModelArr = new COMPLEX128_t[countModel];
+    COMPLEX128_t *cellSigmaModelArr_Update = new COMPLEX128_t[countModel];
+    this->materials.push_back(cellSigmaArr);
+    this->materials.push_back(cellSigmaModelArr);
+    this->materials.push_back(cellSigmaModelArr_Update);
+    Eigen::Map<Eigen::MatrixXcd> celltotalEC(cellSigmaArr, cellNum,1);
+    Eigen::Map<Eigen::MatrixXcd> cellModEC(cellSigmaModelArr, countModel,1);
+    cellModEC = this->updateModelMatrix.transpose()*celltotalEC;//载入模型参数
 }

@@ -128,13 +128,8 @@ void test_Obj001(bool isNewPlan, bool runLoop) {
     octree.setMetrialWithFunc(cellEC_obj001); 
     if (isNewPlan){
         octree.updateIndex();
-// outField Hs:  (3.30241e-10,4.24439e-09)  (4.98266e-24,-6.49885e-24) (-5.52989e-09,-2.78226e-08)
-// outPPM:     (-4.14993,-53.3366) (-6.2614e-14,8.1667e-14)        (69.4907,349.629)
     }else{
         octree.updateTotalLeafEdgeIndex();
-        // octree.updateIndex();
-// outField Hs:  (2.91726e-10,4.23598e-09)  (6.71936e-13,-1.56367e-11) (-5.08056e-09,-2.81192e-08)
-// outPPM:   (-3.66595,-53.2309) (-0.00844373,0.196497)      (63.8443,353.357)
     }    
     char *outGrid = "E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/testOctree.vtk";
     octree.toVTKFile(outGrid);

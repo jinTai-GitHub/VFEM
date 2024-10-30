@@ -168,6 +168,10 @@ class OctreeVFEM: public Octree{
     Eigen::SparseMatrix<COMPLEX128_t> *matSystem, matSystemUpperView;//系统矩阵
     Eigen::SparseMatrix<COMPLEX128_t> *matSystemAdjoint, matSystemAdjointUpperView;//系统矩阵
 
+    std::vector<COMPLEX128_t*> materials; //totalLeafCellPtrs.size()个介质参数, 可能有别的参数，用vector存储.
+    std::vector<COMPLEX128_t*> materials_modelx;
+    Eigen::SparseMatrix<double> updateModelMatrix; //materials =updateModelMatrix*materials_modelx
+
     OctreeVFEM(vec3 center, COMPLEX128_t EC, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth);
     ~OctreeVFEM();
     //计算得到全部叶子棱边上的一次场
@@ -212,5 +216,6 @@ class OctreeVFEM: public Octree{
                     double zIntRange_min, double zIntRange_max);
     void checkConstrain(); //检查边界和悬挂棱边
     void checkHangEdges(int *edgeTypeArr, uint64_t arrLen); //检查悬挂棱边
+    void updateMaterialsMatrix();
 };
 #endif
