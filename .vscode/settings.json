@@ -114,5 +114,6 @@
     "cmake.configureOnOpen": true,
     "cmake.ignoreCMakeListsMissing": true,
     "C_Cpp.errorSquiggles": "disabled",
-    "Codegeex.RepoIndex": true
+    "Codegeex.RepoIndex": true,
+    "fortran.fortls.disabled": true
 }

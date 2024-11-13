@@ -154,7 +154,7 @@ class Octree{
 
 class OctreeVFEM: public Octree{
     public:
-    Eigen::Vector3d sourceDipoleLoc, sourceDipoleDir;
+    Eigen::Vector3d sourceDipoleLoc, sourceDipoleDir, receiverLoc, receiverDir;
     bool isMagDipole; //是否是磁偶极子,磁性源
     double magMoment;
     
@@ -164,18 +164,35 @@ class OctreeVFEM: public Octree{
     COMPLEX128_t *ElecFieldPrimary, *ElecFieldSecondary; //主电场
     uint64_t zipSize, unZipSize; //压缩后未知数大小，压缩前未知数大小
     Eigen::SparseMatrix<double> constrainMatrix; //约束矩阵unZipSize*zipSize，压缩未知数
-    COMPLEX128_t *rhs, *rhsAdjoint; //右端项
+    COMPLEX128_t *rhs, *rhsAdjoint, *rhsBd_partical_x; //右端项
     Eigen::SparseMatrix<COMPLEX128_t> *matSystem, matSystemUpperView;//系统矩阵
-    Eigen::SparseMatrix<COMPLEX128_t> *matSystemAdjoint, matSystemAdjointUpperView;//系统矩阵
+    Eigen::SparseMatrix<COMPLEX128_t> *matAd_partical_x, matSystemAdjointUpperView;//系统矩阵A对x偏导数
+    Eigen::MatrixXcd jacobi_vecT; //shape: (1, this->modelSize) , 行向量，本观测数据对模型的偏导数
 
-    std::vector<COMPLEX128_t*> materials; //totalLeafCellPtrs.size()个介质参数, 可能有别的参数，用vector存储.
+    //积分方程矩阵; 
+    // Hs = matIntgralEquationOfEs*(ElecFieldSecondary+ElecFieldPrimary)
+    //矩阵大小 3*unZipSize
+    Eigen::SparseMatrix<COMPLEX128_t> matIntgralEquationOfEs;
+    // Hs = (matIE_partical_x*(ElecFieldSecondary+ElecFieldPrimary)).reshaped(3, modelSize).transpose()*delta_x
+    Eigen::SparseMatrix<COMPLEX128_t> matIE_partical_x; //对x偏导数 3*modelSize x unZipSize
+    Eigen::MatrixXd evalLocOfIEmat;//矩阵大小 3*1; 存储积分方程矩阵积分点坐标
+
+    int64_t modelSize; //介质参数个数
+    //totalLeafCellPtrs.size()个介质参数, 可能有别的参数，用vector存储. 
+    //materials[0]存储全部介质参数1, materials[1]存储模型介质参数2, materials[2]存储模型介质更新参数2,...
+    uint64_t TOTAL=0; //介质参数1
+    uint64_t MODEL=1; //介质参数2
+    uint64_t UPDATE=2; //介质参数更新2
+    std::vector<COMPLEX128_t*> materials; 
     std::vector<COMPLEX128_t*> materials_modelx;
-    Eigen::SparseMatrix<double> updateModelMatrix; //materials =updateModelMatrix*materials_modelx
+    Eigen::SparseMatrix<double> updateModelMatrix; //materials = updateModelMatrix*materials_modelx
+    std::vector<int64_t> index_cellToMod, index_modToCell; //cellToMod: cellIndex->modIndex,modToCell: modIndex->cellIndex
 
     OctreeVFEM(vec3 center, COMPLEX128_t EC, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth);
     ~OctreeVFEM();
     //计算得到全部叶子棱边上的一次场
     void setSource(Eigen::Vector3d sourceDipoleLoc, Eigen::Vector3d sourceDipoleDir, double magMoment, bool isMagDipole, std::vector<double> sourceFreqs);
+    void setReceiver(Eigen::Vector3d receiverLoc, Eigen::Vector3d receiverDir);
     void setBackgroundEC(COMPLEX128_t backgroundEC);
     //应用边界条件,进一步缩减待求解边数量
     void applyBoundaryCondition();
@@ -208,7 +225,12 @@ class OctreeVFEM: public Octree{
                     double xIntRange_min, double xIntRange_max,
                     double yIntRange_min, double yIntRange_max,
                     double zIntRange_min, double zIntRange_max);
-    void eval_IntegralEquationMatrix(double *inTargetLoc, size_t locLen, Eigen::SparseMatrix<COMPLEX128_t> &IE_EsMatGlobal, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max,double zIntRange_min, double zIntRange_max);
+    //matrix_L
+    void collectCells(std::vector<OcTreeCell*>& cellsVec, std::vector<int64_t> &cellModIndex, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max);
+    void eval_IntegralEquationMatrix(double *inTargetLoc, size_t locLen, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max,double zIntRange_min, double zIntRange_max);
+    //这里其实是算的不准的，因为这里把一次场也用用矩阵积分插值了，其实一次场是可以直接计算的
+    void eval_Hs_withIEmat(COMPLEX128_t *outField, size_t outPtrLen);//利用IE_EsMatGlobal计算Hs
+    void eval_PPM_withIEmat(COMPLEX128_t *outPPM, size_t outPtrLen);//利用IE_EsMatGlobal计算PPM
     void eval_PPM_new(double *inTargetLoc, size_t locLen,
                     COMPLEX128_t *outPPM, size_t outPtrLen,
                     double xIntRange_min, double xIntRange_max,
@@ -217,5 +239,31 @@ class OctreeVFEM: public Octree{
     void checkConstrain(); //检查边界和悬挂棱边
     void checkHangEdges(int *edgeTypeArr, uint64_t arrLen); //检查悬挂棱边
     void updateMaterialsMatrix();
+
+    //多测点计算
+    Eigen::MatrixXd multiSource_Loc, multiSource_Dir, multiTarget_Loc, multiTarget_Dir;
+    Eigen::MatrixXi multiSource_IsMagDipole;
+    Eigen::MatrixXd multi_freqsForEachSource, multi_momentForEachSource;
+    uint64_t multiSourceNum, multiFreqNum;
+    Eigen::MatrixXd integralRangeForMultiPoint;
+    Eigen::MatrixXcd simulationRes;
+    Eigen::MatrixXcd matJacobi; //全部观测数据对模型的雅可比矩阵 shape(ptNum*freqNum, modelNum)
+    /// @brief 设置多源信息
+    /// @params multiSource_Loc，multiSource_Dir，multiTarget_Loc，multiTarget_Dir: 每个源的空间信息，
+    /// shape(3, ptNum),列优先存储
+    /// @params multiSource_IsMagDipole: 每个源是否为磁偶极子，shape(ptNum)
+    /// @params multi_freqsForEachSource，multi_momentForEachSource: 每个源的频率和每个频率的强度 shape(freqNum)
+    void setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> multiSource_Loc,
+                        Eigen::Map<Eigen::MatrixXd> multiSource_Dir,
+                        Eigen::Map<Eigen::MatrixXd> multiTarget_Loc,
+                        Eigen::Map<Eigen::MatrixXd> multiTarget_Dir,
+                        Eigen::Map<Eigen::MatrixXi> multiSource_IsMagDipole);
+    void setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> multi_momentForEachSource,
+                            Eigen::Map<Eigen::MatrixXd> multi_freqsForEachSource);
+    void setIntegralRangeForMultiPoint(double xIntRange_min, double xIntRange_max,
+                    double yIntRange_min, double yIntRange_max,
+                    double zIntRange_min, double zIntRange_max);
+    void runMultiPointSimulation(bool IsSymmetric=true, bool isEvalAdjoint=false);
+    void getSimulationRes(Eigen::Map<Eigen::MatrixXcd> simulationRes);
 };
 #endif

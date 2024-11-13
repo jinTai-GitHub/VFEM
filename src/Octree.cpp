@@ -1027,6 +1027,7 @@ void Octree::collectCells(std::vector<OcTreeCell *> &cellsVec, double xIntRange_
         }//endif
     }//endfor
 }
+
 void Octree::toVTKFile(const char *filename)
 {
     // 把网格的信息输出到.vtk文件里
@@ -1118,7 +1119,14 @@ void OctreeVFEM::setSource(Eigen::Vector3d sourceDipoleLoc, Eigen::Vector3d sour
     this->isMagDipole = isMagDipole;
     this->sourceFreqs = sourceFreqs;
 }
-void OctreeVFEM::setBackgroundEC(COMPLEX128_t backgroundEC){
+void OctreeVFEM::setReceiver(Eigen::Vector3d receiverLoc, Eigen::Vector3d receiverDir)
+{
+    this->receiverLoc = receiverLoc;
+    this->receiverDir = receiverDir;
+}
+
+void OctreeVFEM::setBackgroundEC(COMPLEX128_t backgroundEC)
+{
     this->backgroundEC = backgroundEC;
     std::cout<<"this->backgroundEC:"<<this->backgroundEC<<std::endl;
 }
@@ -1214,11 +1222,11 @@ void OctreeVFEM::assembleSystemMatrx(bool IsSymmetric)
     Eigen::Matrix<COMPLEX128_t, Eigen::Dynamic, Eigen::Dynamic> cellMat;
     COMPLEX128_t coeff_m,coeff_rhs;
     uint64_t matSize;
-    int countID=0;
+    int indexCell=0;
     uint64_t sysRow,sysCol;
     COMPLEX128_t rhsVal;
     for(auto cellPtr: this->totalLeafCellPtr){
-        countID++;
+        indexCell++;
         cellEdgePtr.clear();
         cellPtr->getTransFromMat(cellMatFT, cellEdgePtr);
         matSize = cellMatFT.cols();
@@ -1285,23 +1293,23 @@ void OctreeVFEM::solveWithMUMPS(bool IsSymmetric, bool showInfo, bool isEvalAdjo
                 IsSymmetric,
                 showInfo);
     }
-    // for (uint64_t i=0; i<this->zipSize; i++){
-    //     this->ElecFieldSecondary[this->edgeIndexUnZip[i]] = solvedX[i];
-    // }//endfor
     Eigen::Map<Eigen::MatrixXcd> EsDimensionReduction(solvedX, this->zipSize, 1);
     Eigen::Map<Eigen::MatrixXcd> EsTotalEdge(this->ElecFieldSecondary, this->unZipSize, 1);
     EsTotalEdge = this->constrainMatrix*EsDimensionReduction;
     //adjoint forward
     if(isEvalAdjoint){
-        Eigen::Map<Eigen::MatrixXcd> rhsAdjoint(this->rhsAdjoint, this->zipSize, 1);//映射成矩阵
-        rhsAdjoint = rhsAdjoint+ this->matSystemAdjoint[0]*EsDimensionReduction;
+        this->rhsAdjoint = new COMPLEX128_t[this->zipSize]{0.0};
+        Eigen::Map<Eigen::MatrixXcd> matRhsAdjoint(this->rhsAdjoint, this->zipSize, 1);
+        matRhsAdjoint = this->constrainMatrix.transpose()*this->matIntgralEquationOfEs.transpose()*this->receiverDir;
+        COMPLEX128_t *solvedViT= new COMPLEX128_t[this->zipSize];//伴随正演的解
+        Eigen::Map<Eigen::MatrixXcd> matSolvedViT(solvedViT, this->zipSize, 1);
         if(IsSymmetric){
             this->matSystemUpperView = this->matSystem->triangularView<Eigen::Upper>();//取上半，带对角线
             this->matSystemUpperView.makeCompressed();
             MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
                     this->matSystemUpperView.rows(),this->matSystemUpperView.cols(), 
                     this->matSystemUpperView.nonZeros(), this->matSystemUpperView.outerIndexPtr(), this->matSystemUpperView.innerIndexPtr(), this->matSystemUpperView.valuePtr()),
-                    Eigen::Map<Eigen::VectorXcd>(solvedX, this->zipSize),
+                    Eigen::Map<Eigen::VectorXcd>(solvedViT, this->zipSize),
                     Eigen::Map<Eigen::VectorXcd>(this->rhsAdjoint, this->zipSize),
                     IsSymmetric,
                     showInfo);
@@ -1310,13 +1318,21 @@ void OctreeVFEM::solveWithMUMPS(bool IsSymmetric, bool showInfo, bool isEvalAdjo
             MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(
                     this->matSystem->rows(),this->matSystem->cols(), 
                     this->matSystem->nonZeros(), this->matSystem->outerIndexPtr(), this->matSystem->innerIndexPtr(), this->matSystem->valuePtr()),
-                    Eigen::Map<Eigen::VectorXcd>(solvedX, this->zipSize),
-                    Eigen::Map<Eigen::VectorXcd>(this->rhsAdjoint, this->zipSize),
+                    Eigen::Map<Eigen::VectorXcd>(solvedViT, this->zipSize),
+                    Eigen::Map<Eigen::VectorXcd>(this->rhsBd_partical_x, this->zipSize),
                     IsSymmetric,
                     showInfo);
         }
-        Eigen::Map<Eigen::MatrixXcd> vecVi(solvedX, this->zipSize, 1);
-    }
+        //乘上后面的项目
+        Eigen::Map<Eigen::MatrixXcd> matBd_partical_x(this->rhsBd_partical_x, this->zipSize, this->modelSize);//映射成向量先，方便计算
+        //确认这里是不是加号（负号是否包含在矩阵中 matAd_partical_x 了）
+        matBd_partical_x = matBd_partical_x+ (this->matAd_partical_x[0]*EsDimensionReduction).reshaped(this->modelSize,this->zipSize).transpose();//偏导数矩阵需要转置
+        //jacobi_vecT size 1 x modelSize
+        this->jacobi_vecT = matSolvedViT.transpose()*matBd_partical_x;//乘上后面的项目
+        delete[] this->rhsAdjoint;//计算完成后清空
+        this->rhsAdjoint = nullptr;
+    }//end Adjoint
+    delete[] solvedX;
 }
 
 void OctreeVFEM::eval_EsCell(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell *&cellPtr)
@@ -1430,7 +1446,8 @@ void OctreeVFEM::eval_Hp(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outFie
 void OctreeVFEM::eval_Hs_integral(double *inTargetLoc, size_t locLen, COMPLEX128_t *outField, size_t outPtrLen, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
 {
     std::vector<OcTreeCell*> cells;
-    this->collectCells(cells, xIntRange_min, xIntRange_max, yIntRange_min, yIntRange_max, zIntRange_min, zIntRange_max);
+    std::vector<int64_t> cellModIndex;
+    this->collectCells(cells, cellModIndex, xIntRange_min, xIntRange_max, yIntRange_min, yIntRange_max, zIntRange_min, zIntRange_max);
     //2点高斯积分
     double xpt[3] = {-sqrt(3.0/5.0), 0.0, sqrt(3.0/5.0)};
     double wpt[3] = {5.0/9.0, 8.0/9.0, 5.0/9.0};        
@@ -1573,12 +1590,10 @@ void OctreeVFEM::assembleSystemMatrx_new(bool IsSymmetric, bool isEvalAdjoint)
     this->matSystem->reserve(Eigen::VectorXi::Constant(sysRhsSize, 24*4));//预分配内存
     this->rhs = new COMPLEX128_t[sysRhsSize]{0.0};
     std::list<Eigen::Triplet<COMPLEX128_t>> tripletOrigin;
-    std::list<Eigen::Triplet<COMPLEX128_t>> tripletAdjoint;
+    std::list<Eigen::Triplet<COMPLEX128_t>> tripletA_partical_x;
     if(isEvalAdjoint){
-        this->matSystemAdjoint = new Eigen::SparseMatrix<COMPLEX128_t>(sysRhsSize, sysRhsSize);
-        this->matSystemAdjoint->resize(sysRhsSize, sysRhsSize);
-        this->matSystemAdjoint->reserve(Eigen::VectorXi::Constant(sysRhsSize, 24*4));//预分配内存
-        this->rhsAdjoint = new COMPLEX128_t[sysRhsSize]{0.0};
+        this->matAd_partical_x = new Eigen::SparseMatrix<COMPLEX128_t>(sysRhsSize*this->modelSize, sysRhsSize);
+        this->rhsBd_partical_x = new COMPLEX128_t[sysRhsSize*this->modelSize]{0.0};
     }
     //处理每个单元时候需要用到的中间变量
     Eigen::SparseMatrix<double> cellMatFT;//棱边变换
@@ -1592,13 +1607,13 @@ void OctreeVFEM::assembleSystemMatrx_new(bool IsSymmetric, bool isEvalAdjoint)
     COMPLEX128_t rhsVal, rhsValAdjoint;
     double mu = M_mu0*1.0;//暂时mu全部单元统一，后续可以更新在material中
     COMPLEX128_t cellEC;// 单元电导率EC
-    uint64_t countID=0;
+    int64_t indexCell=0;
+    int64_t indexMod;//可能是负数
+
     for(auto cellPtr: this->totalLeafCellPtr){
-        cellEC  = this->materials[0][countID]; //电导率被设置在了material中0号指针
-        // cellEC  = cellPtr->metrial;
-        // std::cout << "cellEC: " << cellEC << "cellEC: "<<this->materials[0][countID]<< std::endl;
-        // assert(cellPtr->metrial==this->materials[0][countID]);
-        countID++;
+        cellEC  = this->materials[0][indexCell]; //电导率被设置在了material中0号指针
+        indexMod = this->index_cellToMod[indexCell];// 负数表示这个单元不是模型单元（空气等）
+        indexCell++;
         cellEdgePtr.clear();
         cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);
         matSize = cellMatFT.cols();
@@ -1623,8 +1638,9 @@ void OctreeVFEM::assembleSystemMatrx_new(bool IsSymmetric, bool isEvalAdjoint)
                 rhsVal+= matM.coeff(idRow, idCol)*this->ElecFieldPrimary[cellEdgePtr[idCol]->index];
             }//endfor
             this->rhs[sysRow]+=coeff_rhs*rhsVal;
-            if(isEvalAdjoint){
-                this->rhsAdjoint[sysRow]+=coeff_rhsAdjoint*rhsVal;
+            if(isEvalAdjoint && indexMod>=0){//若需要计算伴随，并且为模型单元，则计算伴随
+                //应该是等于，因为每个单元只会被遍历一遍，只会赋值一次
+                this->rhsBd_partical_x[indexMod*sysRhsSize +sysRow] = coeff_rhsAdjoint*rhsVal;//列优先
             }
         }//endfor
         //系统矩阵
@@ -1634,21 +1650,24 @@ void OctreeVFEM::assembleSystemMatrx_new(bool IsSymmetric, bool isEvalAdjoint)
             for (int idCol=idRow; idCol<matSize; idCol++){
                 //这一列对应删除的棱边，不处理
                 if(this->edgeIndexZip[cellEdgePtr[idCol]->index]<0){ continue;}
+
                 sysCol = this->edgeIndexZip[cellEdgePtr[idCol]->index];
-                // this->matSystem->coeffRef(sysRow, sysCol) +=cellMat.coeff(idRow,idCol);
                 tripletOrigin.push_back(Eigen::Triplet<COMPLEX128_t>(sysRow, sysCol, cellMat.coeff(idRow,idCol)));
+
                 if(idRow!=idCol) {
                     //如果不是对角线上并且不生成对称矩阵，把下三角的值也赋值过去
-                    // this->matSystem->coeffRef(sysCol, sysRow) +=cellMat.coeff(idCol,idRow);
                     tripletOrigin.push_back(Eigen::Triplet<COMPLEX128_t>(sysCol,sysRow, cellMat.coeff(idCol, idRow)));
                 }//endFor rhs_LowerView
-                //赋值伴随矩阵
-                if(isEvalAdjoint){
-                    tripletAdjoint.push_back(Eigen::Triplet<COMPLEX128_t>(sysRow, sysCol, coeff_rhsAdjoint*matM.coeff(idRow,idCol)));
+
+                if(isEvalAdjoint && indexMod>=0){//若需要计算伴随，并且为模型单元，则计算伴随
+                    // assert(sysRow*this->modelSize+indexMod> this->modelSize*sysRhsSize);
+                    tripletA_partical_x.push_back(Eigen::Triplet<COMPLEX128_t>(sysRow*this->modelSize+indexMod, sysCol, coeff_rhsAdjoint*matM.coeff(idRow,idCol)));
                     if(idRow!=idCol) {
-                        tripletAdjoint.push_back(Eigen::Triplet<COMPLEX128_t>(sysCol,sysRow, coeff_rhsAdjoint*matM.coeff(idCol,idRow)));
+                        //注意行列号，不是这里不是完全的对称，因为行现在是没展开的向量（矩阵的子矩阵）
+                        tripletA_partical_x.push_back(Eigen::Triplet<COMPLEX128_t>(sysCol*this->modelSize+indexMod, sysRow, coeff_rhsAdjoint*matM.coeff(idCol,idRow)));
                     }//end if adjoint
                 }//end if adjoint
+
             }//endFor inner
         }//endFor outer
     }//endfor cell
@@ -1656,8 +1675,8 @@ void OctreeVFEM::assembleSystemMatrx_new(bool IsSymmetric, bool isEvalAdjoint)
     this->matSystem->setFromTriplets(tripletOrigin.begin(), tripletOrigin.end());
     this->matSystem->makeCompressed();
     if(isEvalAdjoint){
-        this->matSystemAdjoint->setFromTriplets(tripletAdjoint.begin(), tripletAdjoint.end());
-        this->matSystemAdjoint->makeCompressed();
+        this->matAd_partical_x->setFromTriplets(tripletA_partical_x.begin(), tripletA_partical_x.end());
+        this->matAd_partical_x->makeCompressed();
     }//end if adjoint
 }
 
@@ -1727,7 +1746,8 @@ void OctreeVFEM::eval_EsCell_IntegralEquationMatrix(Eigen::Map<Eigen::SparseMatr
 void OctreeVFEM::eval_Hs_integral_new(double *inTargetLoc, size_t locLen, COMPLEX128_t *outField, size_t outPtrLen, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
 {
     std::vector<OcTreeCell*> cells;
-    this->collectCells(cells, xIntRange_min, xIntRange_max, yIntRange_min, yIntRange_max, zIntRange_min, zIntRange_max);
+    std::vector<int64_t> cellModIndex;
+    this->collectCells(cells, cellModIndex, xIntRange_min, xIntRange_max, yIntRange_min, yIntRange_max, zIntRange_min, zIntRange_max);
     //2点高斯积分
     double xpt[3] = {-sqrt(3.0/5.0), 0.0, sqrt(3.0/5.0)};
     double wpt[3] = {5.0/9.0, 8.0/9.0, 5.0/9.0};        
@@ -1780,9 +1800,10 @@ void OctreeVFEM::eval_Hs_integral_new(double *inTargetLoc, size_t locLen, COMPLE
     }//endfor Cell
 }
 
-void OctreeVFEM::eval_IntegralEquationMatrix(double *inTargetLoc, size_t locLen, Eigen::SparseMatrix<COMPLEX128_t> &IE_EsMatGlobal, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max,double zIntRange_min, double zIntRange_max){
+void OctreeVFEM::eval_IntegralEquationMatrix(double *inTargetLoc, size_t locLen, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max,double zIntRange_min, double zIntRange_max){
     std::vector<OcTreeCell*> cells;
-    this->collectCells(cells, xIntRange_min, xIntRange_max, yIntRange_min, yIntRange_max, zIntRange_min, zIntRange_max);
+    std::vector<int64_t> cellModIndex;
+    this->collectCells(cells, cellModIndex, xIntRange_min, xIntRange_max, yIntRange_min, yIntRange_max, zIntRange_min, zIntRange_max);
     //3pt-gaussPoint
     double xpt[3] = {-sqrt(3.0/5.0), 0.0, sqrt(3.0/5.0)};
     double wpt[3] = {5.0/9.0, 8.0/9.0, 5.0/9.0};        
@@ -1813,12 +1834,15 @@ void OctreeVFEM::eval_IntegralEquationMatrix(double *inTargetLoc, size_t locLen,
     Eigen::MatrixXcd IE_EsMatCell;
     Eigen::SparseMatrix<double> modifiedMat;
     std::vector<BinEdge*> cellEdgePtr;
-    //稀疏矩阵的赋值时间复杂度非常高，因此，采用tripletList来存储，最后再一次性赋值
+    //稀疏矩阵的赋值时间复杂度非常高，因此，采用 triplet_IEmat 来存储，最后再一次性赋值
     //同一位置的也可以分别加入Triplet，最后会自动相加
-    std::list<Eigen::Triplet<COMPLEX128_t>> tripletList;
-    COMPLEX128_t* IEmatData = new COMPLEX128_t[3*this->unZipSize]{0.0};
+    std::list<Eigen::Triplet<COMPLEX128_t>> triplet_IEmat, triplet_IEmat_partical_x;
     size_t modifiedMatColsNum;
+    int64_t modIndex;
+    int64_t loopIndex = 0;
     for(auto cellPtr : cells){
+        modIndex = cellModIndex[loopIndex];
+        loopIndex++;
         deltaSigma = cellPtr->metrial-this->backgroundEC;
         detJ = cellPtr->halfSize.x*cellPtr->halfSize.y*cellPtr->halfSize.z;
         cellPtr->getTransFromMat_new(modifiedMat, cellEdgePtr);
@@ -1840,7 +1864,8 @@ void OctreeVFEM::eval_IntegralEquationMatrix(double *inTargetLoc, size_t locLen,
                     //赋值到三元组
                     for (int idRow=0; idRow<3; idRow++){
                         for(int idCol=0; idCol<modifiedMatColsNum; idCol++){
-                            tripletList.push_back(Eigen::Triplet<COMPLEX128_t>(idRow, cellEdgePtr[idCol]->index, IE_EsMatCell.coeff(idRow, idCol)));
+                            triplet_IEmat.push_back(Eigen::Triplet<COMPLEX128_t>(idRow, cellEdgePtr[idCol]->index, IE_EsMatCell.coeff(idRow, idCol)));
+                            triplet_IEmat_partical_x.push_back(Eigen::Triplet<COMPLEX128_t>(idRow*this->modelSize+modIndex, cellEdgePtr[idCol]->index, IE_EsMatCell.coeff(idRow, idCol)/deltaSigma));
                         }//endfor idCol
                     }//endfor idRow
                 } //end idz
@@ -1848,8 +1873,42 @@ void OctreeVFEM::eval_IntegralEquationMatrix(double *inTargetLoc, size_t locLen,
         }//end idx
         cellEdgePtr.clear();
     }//endfor auto
-    IE_EsMatGlobal.setZero();
-    IE_EsMatGlobal.setFromTriplets(tripletList.begin(), tripletList.end());
+    this->matIntgralEquationOfEs.resize(3, this->unZipSize);
+    this->matIntgralEquationOfEs.setZero();
+    this->matIntgralEquationOfEs.setFromTriplets(triplet_IEmat.begin(), triplet_IEmat.end());
+    this->matIE_partical_x.resize(3*this->modelSize, this->unZipSize);
+    this->matIE_partical_x.setZero();
+    this->matIE_partical_x.setFromTriplets(triplet_IEmat_partical_x.begin(), triplet_IEmat_partical_x.end());
+    this->evalLocOfIEmat.resize(3, 1);
+    this->evalLocOfIEmat.setZero();
+    this->evalLocOfIEmat<<inTargetLoc[0], inTargetLoc[1], inTargetLoc[2];
+}
+
+void OctreeVFEM::eval_Hs_withIEmat(COMPLEX128_t *outField, size_t outPtrLen)
+{
+    Eigen::Map<Eigen::MatrixXcd> Hs(outField, outPtrLen, 1);
+    Eigen::Map<Eigen::MatrixXcd> EsTotal(this->ElecFieldSecondary, this->unZipSize, 1);
+    Eigen::Map<Eigen::MatrixXcd> EpTotal(this->ElecFieldPrimary, this->unZipSize, 1);
+    //这里其实是算的不准的，因为这里把一次场也用积分插值了，其实一次场是可以直接计算的
+    // Hs = this->matIntgralEquationOfEs*(EsTotal+EpTotal);
+    // planB。
+    // Hs = (matIE_partical_x*(ElecFieldSecondary+ElecFieldPrimary)).reshaped(3, modelSize).transpose()*delta_x
+    Eigen::Map<Eigen::MatrixXcd> vecModSigma(this->materials[this->MODEL], this->modelSize, 1);
+    COMPLEX128_t *bgEC = new COMPLEX128_t[this->modelSize]{this->backgroundEC};
+    Eigen::Map<Eigen::MatrixXcd> bgModSigma(bgEC, this->modelSize, 1);
+    Eigen::MatrixXcd vecDeltaSigma = vecModSigma - bgModSigma;
+    Hs = (this->matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
+}
+
+void OctreeVFEM::eval_PPM_withIEmat(COMPLEX128_t *outPPM, size_t outPtrLen)
+{
+    COMPLEX128_t outField[3], primaryField[3];
+    this->eval_Hs_withIEmat(outField, 3);
+    // printf("Hs: %e, %e, %e, %e, %e, %e\n", outField[0].real(), outField[0].imag(), outField[1].real(), outField[1].imag(), outField[2].real(), outField[2].imag());
+    this->eval_Hp(this->evalLocOfIEmat.data(), 3, primaryField, 3);
+    for (int i=0; i<3; i++){
+        outPPM[i] = 1e6*outField[i]/primaryField[2].real();
+    }
 }
 
 void OctreeVFEM::eval_PPM_new(double *inTargetLoc, size_t locLen, COMPLEX128_t *outPPM, size_t outPtrLen, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
@@ -1962,35 +2021,141 @@ void OctreeVFEM::checkHangEdges(int *edgeTypeArr, uint64_t arrLen){
 void OctreeVFEM::updateMaterialsMatrix()
 {
     uint64_t cellNum = this->totalLeafCellPtr.size();
+    //初始化检测
     if (this->materials.size() != 0){
         for (auto material : this->materials){
             delete[] material;
         }//删除全部属性
         this->materials.clear();//清空全部材料
+        this->index_cellToMod.clear();
+        this->index_modToCell.clear();
     }
-    COMPLEX128_t *cellSigmaArr = new COMPLEX128_t[cellNum];    
+    COMPLEX128_t *cellSigmaArr = new COMPLEX128_t[cellNum];
+    this->index_cellToMod.reserve(cellNum);
+    this->index_modToCell.reserve(cellNum);//多留一些空间，防止resize
     // wait for update
     double airSigma = 1e-5;// 如果单元电导率小于这个值，则认为空气单元，不参与反演， 这里有待更新
     std::list<Eigen::Triplet<double>> tripletList_Model2Total;
     uint64_t countTotal=0;
-    uint64_t countModel=0;
+    this->modelSize = 0;
     for (auto cellPtr : this->totalLeafCellPtr){
         cellSigmaArr[countTotal] = cellPtr->metrial;
         if(cellPtr->metrial.real()>airSigma){
-            tripletList_Model2Total.push_back(Eigen::Triplet<double>(countTotal, countModel, 1.0));
-            countModel++;
+            tripletList_Model2Total.push_back(Eigen::Triplet<double>(countTotal, this->modelSize, 1.0));
+            this->index_cellToMod[countTotal] = this->modelSize;
+            this->index_modToCell[this->modelSize] = countTotal;
+            this->modelSize++;
+        }else{
+            this->index_cellToMod[countTotal] = -1; //标记空气单元
         }
         countTotal++;
     }
-    this->updateModelMatrix.resize(countTotal, countModel);
+    this->index_modToCell.shrink_to_fit();//释放多余空间
+    this->updateModelMatrix.resize(countTotal, this->modelSize);
     //模型更新矩阵
     this->updateModelMatrix.setFromTriplets(tripletList_Model2Total.begin(), tripletList_Model2Total.end());
-    COMPLEX128_t *cellSigmaModelArr = new COMPLEX128_t[countModel];
-    COMPLEX128_t *cellSigmaModelArr_Update = new COMPLEX128_t[countModel];
+    COMPLEX128_t *cellSigmaModelArr = new COMPLEX128_t[this->modelSize];
+    COMPLEX128_t *cellSigmaModelArr_Update = new COMPLEX128_t[this->modelSize];
     this->materials.push_back(cellSigmaArr);
     this->materials.push_back(cellSigmaModelArr);
     this->materials.push_back(cellSigmaModelArr_Update);
     Eigen::Map<Eigen::MatrixXcd> celltotalEC(cellSigmaArr, cellNum,1);
-    Eigen::Map<Eigen::MatrixXcd> cellModEC(cellSigmaModelArr, countModel,1);
+    Eigen::Map<Eigen::MatrixXcd> cellModEC(cellSigmaModelArr, this->modelSize,1);
     cellModEC = this->updateModelMatrix.transpose()*celltotalEC;//载入模型参数
+    // printf("totalCell = %d == %d, modelSize = %d\n", countTotal, this->totalLeafCellPtr.size(), this->modelSize);
+}
+
+void OctreeVFEM::setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> multiSource_Loc, Eigen::Map<Eigen::MatrixXd> multiSource_Dir, Eigen::Map<Eigen::MatrixXd> multiTarget_Loc, Eigen::Map<Eigen::MatrixXd> multiTarget_Dir, Eigen::Map<Eigen::MatrixXi> multiSource_IsMagDipole){
+    //源和接受点性质
+    //全部复制
+    // wait for update 检查输入信息
+    this->multiSource_Loc = multiSource_Loc;
+    this->multiSource_Dir = multiSource_Dir;
+    this->multiTarget_Loc = multiTarget_Loc;
+    this->multiTarget_Dir = multiTarget_Dir;
+    this->multiSource_IsMagDipole = multiSource_IsMagDipole;
+
+    this->multiSourceNum = multiSource_IsMagDipole.size();
+}
+void OctreeVFEM::setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> multi_momentForEachSource,Eigen::Map<Eigen::MatrixXd> multi_freqsForEachSource){
+    this->multi_momentForEachSource = multi_momentForEachSource;
+    this->multi_freqsForEachSource = multi_freqsForEachSource;
+    this->multiFreqNum = multi_freqsForEachSource.size();
+}
+void OctreeVFEM::setIntegralRangeForMultiPoint(double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
+{
+    this->integralRangeForMultiPoint.resize(6,1);
+    this->integralRangeForMultiPoint << xIntRange_min, xIntRange_max, yIntRange_min, yIntRange_max, zIntRange_min, zIntRange_max;
+}
+void OctreeVFEM::runMultiPointSimulation(bool IsSymmetric, bool isEvalAdjoint)
+{
+    std::vector<double> freqs;
+    COMPLEX128_t *outField = new COMPLEX128_t[3];
+    this->simulationRes.resize(3, this->multiSourceNum*this->multiFreqNum);
+    if(isEvalAdjoint){
+        this->matJacobi.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
+    }
+    for (uint64_t idPt = 0; idPt < this->multiSourceNum; idPt++){
+        for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
+            freqs.push_back(this->multi_freqsForEachSource.coeff(idFreq));
+            this->setSource(this->multiSource_Loc.col(idPt),
+            this->multiSource_Dir.col(idPt),
+            this->multi_momentForEachSource.coeff(idFreq),
+            (bool) this->multiSource_IsMagDipole.coeff(idPt),
+            freqs);
+            this->checkConstrain();
+            this->evalSystemPrimaryField_MagSource(false);//一次场是电场
+            this->assembleSystemMatrx_new(IsSymmetric, isEvalAdjoint);
+
+            this->eval_IntegralEquationMatrix(this->multiTarget_Loc.col(idPt).data(), 3,
+                this->multiTarget_Loc.coeff(0, idPt)+ this->integralRangeForMultiPoint.coeff(0),
+                this->multiTarget_Loc.coeff(0, idPt)+ this->integralRangeForMultiPoint.coeff(1),
+                this->multiTarget_Loc.coeff(1, idPt)+ this->integralRangeForMultiPoint.coeff(2),
+                this->multiTarget_Loc.coeff(1, idPt)+ this->integralRangeForMultiPoint.coeff(3),
+                this->integralRangeForMultiPoint.coeff(4),
+                this->integralRangeForMultiPoint.coeff(5));
+            this->solveWithMUMPS(IsSymmetric, false, isEvalAdjoint); // adjoint 需要用到 IEmat
+            if(isEvalAdjoint){
+                this->matJacobi.row(idPt*this->multiFreqNum+idFreq) = this->jacobi_vecT;
+            }
+            //loc 信息在 eval_IntegralEquationMatrix 中已经设置
+            this->eval_PPM_withIEmat(outField,3);
+            printf("sLoc:[%.1f,%.1f,%.1f], freq:%.1f, PPM: %8.2f, %8.2f, %8.2f, %8.2f, %8.2f, %8.2f\n", 
+            this->sourceDipoleLoc(0), this->sourceDipoleLoc(1), this->sourceDipoleLoc(2),
+            this->sourceFreqs.back(),
+            outField[0].real(), outField[0].imag(),outField[1].real(), outField[1].imag(), outField[2].real(), outField[2].imag());
+            this->simulationRes.col(idPt*this->multiFreqNum+idFreq) << outField[0], outField[1], outField[2];
+            freqs.clear();
+        }
+        freqs.clear();
+        this->sourceFreqs.clear();
+    }
+}
+
+void OctreeVFEM::getSimulationRes(Eigen::Map<Eigen::MatrixXcd> simulationRes)
+{
+    assert(simulationRes.rows() == 3);
+    assert(simulationRes.cols() == this->multiSourceNum*this->multiFreqNum);
+    simulationRes = this->simulationRes;
+}
+
+void OctreeVFEM::collectCells(std::vector<OcTreeCell *> &cellsVec, std::vector<int64_t> &cellModIndex, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
+{
+    // std::vector<OcTreeCell*> leafVec;
+    // std::vector<uint64_t> leafMortonCode;
+    // this->root->getLeafNodes(leafMortonCode, leafVec);
+    cellsVec.clear();
+    cellModIndex.clear();
+    cellsVec.reserve(this->totalLeafCellPtr.size());
+    cellModIndex.reserve(this->totalLeafCellPtr.size());
+    int64_t cellIndex=0;
+    for(auto leafCellPtr : this->totalLeafCellPtr){
+        if(leafCellPtr->center.x>=xIntRange_min && leafCellPtr->center.x<=xIntRange_max && leafCellPtr->center.y>=yIntRange_min && leafCellPtr->center.y<=yIntRange_max && leafCellPtr->center.z>=zIntRange_min && leafCellPtr->center.z<=zIntRange_max){
+            cellsVec.push_back(leafCellPtr);
+            cellModIndex.push_back(this->index_cellToMod[cellIndex]);
+        }//endif
+        cellIndex++;
+    }//endfor
+    cellsVec.shrink_to_fit();
+    cellModIndex.shrink_to_fit();
 }

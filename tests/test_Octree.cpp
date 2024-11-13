@@ -202,7 +202,7 @@ void test_Obj001(bool isNewPlan, bool runLoop) {
         double xLoc = -150.0;
         for(int i=0; i<31; i++){
             octree.setSource(
-            Eigen::Vector3d(xLoc+i*10.0, 0, -20),Eigen::Vector3d(0, 0, 1),magMoment, isMagDipoleSource, freqs);
+            Eigen::Vector3d(xLoc+i*10.0, 0, -20), Eigen::Vector3d(0, 0, 1),magMoment, isMagDipoleSource, freqs);
             airTarget[0] = xLoc+i*10.0 +10;
             integralZone[0] = -600+xLoc+i*10.0;
             integralZone[1] = 600+xLoc+i*10.0;
@@ -384,24 +384,267 @@ void test_HalfSpace_new(bool isNewPlan, bool runLOOP){
     std::cout << "========================================" << std::endl;
 }
 
+void test_HalfSpace_multi(bool isNewPlan, bool runLoop, bool isEvalAdjoint){
+    double halfXYZ = 1.25*std::pow(2,10);
+    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
+    vec3 center(0., 0., 0.);
+    int64_t maxDepth=20;//6
+    int64_t minDepth=4;
+    OctreeVFEM octree(center, 1e-9, halfSize, maxDepth, minDepth);
+
+
+    octree.subdivideBalanced();
+    double rangeXYZ[6]={-100, 100, -100, 100, -10, 100};
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, rangeXYZ, 6, gR_halfspace001);
+    double rangeXYZ2[6]={-50, 50, -50, 50, 0, 40};
+    octree.subdivideWithMetralFunc((uint64_t)10,(uint64_t)10, 0.01, rangeXYZ2, 6, gR_halfspace002);
+    double rangeXYZ3[6]={-50, 50, -50, 50, -5, 5};
+    octree.subdivideWithMetralFunc((uint64_t)11,(uint64_t)11, 0.01, rangeXYZ3, 6, gR_halfspace003);
+    double rangeSource[6]={-10, 10, -10, 10, -35, -25};
+    octree.subdivideWithMetralFunc((uint64_t)11,(uint64_t)11, 1e-9, rangeSource, 6, sourceDiv);
+    octree.subdivideByECcheck(1e-2, maxDepth, 2);
+    octree.subdivideBalanced();
+    //==========================================
+    //矢量有限元计算测试
+    //==========================================
+    octree.setMetrialWithFunc(cellEC_Halfspace); 
+    // VFEM
+    if(isNewPlan){
+        octree.updateIndex();
+    }else{
+        octree.updateTotalLeafEdgeIndex();
+    }
+    char *outGrid = "E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/testOctree.vtk";
+    octree.toVTKFile(outGrid);
+    std::cout<<"outGrid is:"<<outGrid<<std::endl;
+
+    uint64_t nPt = 1;
+    uint64_t nFreqs = 1;
+    if (runLoop){
+        nPt=1;
+        nFreqs=21;
+    }
+    double *multiSource_Loc = new double[3*nPt]{0.0};
+    double *multiSource_Dir = new double[3*nPt]{0.0};
+    double *multiTarget_Loc = new double[3*nPt]{0.0};
+    double *multiTarget_Dir = new double[3*nPt]{0.0};
+    int *multiSource_IsMagDipole = new int[nPt]{1};
+
+    for(uint64_t i=0; i<nPt; i++){
+        multiSource_Loc[3*i+0] = 0.0;//x
+        multiSource_Loc[3*i+1] = 0.0;//y
+        multiSource_Loc[3*i+2] = -30.0;//z
+
+        multiSource_Dir[3*i+0] = 0.0;//x
+        multiSource_Dir[3*i+1] = 0.0;//y
+        multiSource_Dir[3*i+2] = 1.0;//z
+
+        multiTarget_Loc[3*i+0] = 10.0;//x
+        multiTarget_Loc[3*i+1] = 0.0;//y
+        multiTarget_Loc[3*i+2] = -30.0;//z
+
+        multiTarget_Dir[3*i+0] = 0.0;//x
+        multiTarget_Dir[3*i+1] = 0.0;//y
+        multiTarget_Dir[3*i+2] = 1.0;//z
+
+        multiSource_IsMagDipole[i] = (int)true;
+    }
+    //==========================================
+    octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiSource_Dir, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiTarget_Loc, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiTarget_Dir, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXi> (multiSource_IsMagDipole, 1, nPt));
+    
+    double *multi_momentForEachSource = new double[nFreqs]{1.0};
+    double *multi_freqsForEachSource = new double[nFreqs]{10000.0};
+    if (runLoop){
+        double base = 10.0; // 对数的底数
+        double start = 2.0; // 起始指数
+        double step = 0.15;  // 指数的步长
+        double end = 5.0+step;   // 结束指数
+        int index=0;
+        for(double i=start; i<end; i+=step){
+            multi_freqsForEachSource[index] = std::pow(base, i);
+            multi_momentForEachSource[index] = 1.0;
+            index++;
+        }
+    }
+    octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
+                            Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
+    octree.setBackgroundEC(1e-6);
+    octree.setIntegralRangeForMultiPoint(-600, 600, -600, 600, 0, 400);//x_min, x_max, y_min, y_max, z_min, z_max
+    bool IsSymmetric=true;
+    octree.runMultiPointSimulation(IsSymmetric, isEvalAdjoint);
+    COMPLEX128_t *outField = new COMPLEX128_t[3*nPt*nFreqs];
+    octree.getSimulationRes(Eigen::Map<Eigen::MatrixXcd> (outField, 3, nPt*nFreqs));
+    Eigen::Map<Eigen::MatrixXcd> outFieldMat(outField, 3, nPt*nFreqs);
+    std::cout<<"outField is:\n"<<outFieldMat.transpose()<<std::endl;
+
+    //savetoCSV
+    if (runLoop){
+        FILE* fp = fopen("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/halfSpace_multi.csv", "w");
+        fprintf(fp, "freq(Hz),real(Hx)(ppm),imag(Hx)(ppm),real(Hy)(ppm),imag(Hy)(ppm),real(Hz)(ppm),imag(Hz)(ppm)\n");
+        for (uint64_t idPt = 0; idPt < nPt; idPt++){
+            for (uint64_t idFreq = 0; idFreq < nFreqs; idFreq++){
+                fprintf(fp, "%5.1f, %8.2f, %8.2f, %8.2f, %8.2f, %8.2f, %8.2f\n",
+                multi_freqsForEachSource[idFreq],
+                outField[3*(idPt*nFreqs+idFreq)+ 0].real(), outField[3*(idPt*nFreqs+idFreq)+  0].imag(),
+                outField[3*(idPt*nFreqs+idFreq)+  1].real(), outField[3*(idPt*nFreqs+idFreq)+  1].imag(),
+                outField[3*(idPt*nFreqs+idFreq)+  2].real(), outField[3*(idPt*nFreqs+idFreq)+  2].imag());
+                printf("PPM: %5.1f, %8.2f, %8.2f, %8.2f, %8.2f, %8.2f, %8.2f\n",
+                multi_freqsForEachSource[idFreq],
+                outField[3*(idPt*nFreqs+idFreq)+ 0].real(), outField[3*(idPt*nFreqs+idFreq)+  0].imag(),
+                outField[3*(idPt*nFreqs+idFreq)+  1].real(), outField[3*(idPt*nFreqs+idFreq)+  1].imag(),
+                outField[3*(idPt*nFreqs+idFreq)+  2].real(), outField[3*(idPt*nFreqs+idFreq)+  2].imag());
+            }
+        }
+        fclose(fp);
+    }    
+    std::cout << "========================================" << std::endl;
+    std::cout << "========!!!   Quest Clear   !!!=========" << std::endl;
+    std::cout << "========================================" << std::endl;
+    delete[] multiTarget_Dir;
+    delete[] multiSource_IsMagDipole;
+    delete[] multiSource_Dir;
+    delete[] multiSource_Loc;
+    delete[] multiTarget_Loc;
+    delete[] multi_momentForEachSource;
+    delete[] multi_freqsForEachSource;
+    delete[] outField;
+}
+
+void test_Obj001_multiPt(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
+    double halfXYZ = 1.25*std::pow(2,10);
+    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
+    vec3 center(0., 0., 0.);
+    int64_t maxDepth=20;//6
+    int64_t minDepth=4;
+    OctreeVFEM octree(center, 1e-6, halfSize, maxDepth, minDepth);
+
+    double rangeXYZ[6]={-160, 160, -20, 20, -5, 5};
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, groundRange);
+
+    double rangeObj001[6]={-10, 10,-100,100, 50, 125};
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1.0, rangeObj001, 6, obj001);
+
+    double rangeSource[6]={-160, 160, -5, 5, -25,-15};
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1e-6, rangeSource, 6, sourceDiv_obj001);
+
+    octree.subdivideByECcheck(1e-2, maxDepth, 2);
+    octree.subdivideBalanced();
+    //==========================================
+    //矢量有限元计算测试
+    //==========================================
+    octree.setMetrialWithFunc(cellEC_obj001); 
+    if (isNewPlan){
+        octree.updateIndex();
+    }else{
+        octree.updateTotalLeafEdgeIndex();
+    }
+    char *outGrid = "E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/testOctree.vtk";
+    octree.toVTKFile(outGrid);
+    std::cout<<"outGrid is:"<<outGrid<<std::endl;
+
+    uint64_t nPt = 1;
+    uint64_t nFreqs = 1;
+    if (runLoop){
+        nPt=31;
+    }
+    double *multiSource_Loc = new double[3*nPt]{0.0};
+    double *multiSource_Dir = new double[3*nPt]{0.0};
+    double *multiTarget_Loc = new double[3*nPt]{0.0};
+    double *multiTarget_Dir = new double[3*nPt]{0.0};
+    int *multiSource_IsMagDipole = new int[nPt]{1};
+
+    for(uint64_t i=0; i<nPt; i++){
+        multiSource_Loc[3*i+0] = 0.0;//x
+        if (runLoop) multiSource_Loc[3*i+0] = -150.0+10*i;//x
+        multiSource_Loc[3*i+1] = 0.0;//y
+        multiSource_Loc[3*i+2] = -20.0;//z
+
+        multiSource_Dir[3*i+0] = 0.0;//x
+        multiSource_Dir[3*i+1] = 0.0;//y
+        multiSource_Dir[3*i+2] = 1.0;//z
+
+        multiTarget_Loc[3*i+0] = 10.0;//x
+        if (runLoop) multiTarget_Loc[3*i+0] = -150.0+10*i+10.0;//x
+        multiTarget_Loc[3*i+1] = 0.0;//y
+        multiTarget_Loc[3*i+2] = -20.0;//z
+
+        multiTarget_Dir[3*i+0] = 0.0;//x
+        multiTarget_Dir[3*i+1] = 0.0;//y
+        multiTarget_Dir[3*i+2] = 1.0;//z
+
+        multiSource_IsMagDipole[i] = (int)true;
+    }
+    //==========================================
+    octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiSource_Dir, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiTarget_Loc, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiTarget_Dir, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXi> (multiSource_IsMagDipole, 1, nPt));
+    
+    double *multi_momentForEachSource = new double[nFreqs]{1.0};
+    double *multi_freqsForEachSource = new double[nFreqs]{900.0};
+    octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
+                            Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
+    octree.setBackgroundEC(1e-6);
+    octree.setIntegralRangeForMultiPoint(-600, 600, -600, 600, 0, 400);//x_min, x_max, y_min, y_max, z_min, z_max
+    bool IsSymmetric=true;
+    octree.runMultiPointSimulation(IsSymmetric, isEvalAdjoint);
+    COMPLEX128_t *outField = new COMPLEX128_t[3*nPt*nFreqs];
+    octree.getSimulationRes(Eigen::Map<Eigen::MatrixXcd> (outField, 3, nPt*nFreqs));
+    Eigen::Map<Eigen::MatrixXcd> outFieldMat(outField, 3, nPt*nFreqs);
+    std::cout<<"outField is:\n"<<outFieldMat.transpose()<<std::endl;
+
+    //savetoCSV
+    if (runLoop){
+        FILE* fp = fopen("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/obj001_multi.csv", "w");
+        fprintf(fp, "x,real(Hx)(ppm),imag(Hx)(ppm),real(Hy)(ppm),imag(Hy)(ppm),real(Hz)(ppm),imag(Hz)(ppm)\n");
+        for (uint64_t idPt = 0; idPt < nPt; idPt++){
+            for (uint64_t idFreq = 0; idFreq < nFreqs; idFreq++){
+                fprintf(fp, "%5.1f, %8.2f, %8.2f, %8.2f, %8.2f, %8.2f, %8.2f\n",
+                -150+idPt*10.0+5.0, 
+                outField[3*(idPt*nFreqs+idFreq)+ 0].real(), outField[3*(idPt*nFreqs+idFreq)+  0].imag(),
+                outField[3*(idPt*nFreqs+idFreq)+  1].real(), outField[3*(idPt*nFreqs+idFreq)+  1].imag(),
+                outField[3*(idPt*nFreqs+idFreq)+  2].real(), outField[3*(idPt*nFreqs+idFreq)+  2].imag());
+                printf("PPM: %5.1f, %8.2f, %8.2f, %8.2f, %8.2f, %8.2f, %8.2f\n",
+                -150+idPt*10.0+5.0, 
+                outField[3*(idPt*nFreqs+idFreq)+ 0].real(), outField[3*(idPt*nFreqs+idFreq)+  0].imag(),
+                outField[3*(idPt*nFreqs+idFreq)+  1].real(), outField[3*(idPt*nFreqs+idFreq)+  1].imag(),
+                outField[3*(idPt*nFreqs+idFreq)+  2].real(), outField[3*(idPt*nFreqs+idFreq)+  2].imag());
+            }
+        }
+        fclose(fp);
+    }    
+    std::cout << "========================================" << std::endl;
+    std::cout << "========!!!   Quest Clear   !!!=========" << std::endl;
+    std::cout << "========================================" << std::endl;
+    delete[] multiTarget_Dir;
+    delete[] multiSource_IsMagDipole;
+    delete[] multiSource_Dir;
+    delete[] multiSource_Loc;
+    delete[] multiTarget_Loc;
+    delete[] multi_momentForEachSource;
+    delete[] multi_freqsForEachSource;
+    delete[] outField;
+}
 
 
 void test_VFEM(bool isNewPlan);
 int main() {
     bool isNewPlan=true;
     bool runLOOP = false;
-    // if(isNewPlan){
-    //     test_HalfSpace_new(true,runLOOP);
-    // }else{
-    //     test_HalfSpace_new(false,runLOOP);
-    // }
-    test_Obj001(isNewPlan, runLOOP);
-    // outField Hs:  (3.30241e-10,4.24439e-09)   (3.1722e-24,-3.03182e-24) (-5.52989e-09,-2.78226e-08)
-    // outPPM:     (-4.14993,-53.3366) (-3.9863e-14,3.8099e-14)        (69.4907,349.629)
-    // outField Hs: (3.41237e-10,4.23727e-09) (-1.52333e-24,2.53543e-23) (-5.65244e-09,-2.7724e-08)
-    // outPPM:       (-4.28812,-53.2471) (1.91427e-14,-3.18612e-13)           (71.0308,348.39)
-    // test_VFEM(true);
-    // test_VFEM(false);
+    bool isEvalAdjoint=false;
+    // test_HalfSpace_new(isNewPlan,runLOOP);
+//     目标点empymod二次场Hz: (-5.988641930467777e-08-8.829106081853979e-08j)
+// 目标点  cyFEM二次场Hz: (-5.6664215574510945e-08-8.71693863458717e-08j)
+// outPPM:       (-70.2829,-176.107) (-1.64711e-12,1.33669e-12)          (720.154,1106.57)
+// 直接插值Hs:  (4.51399e-09,1.14783e-08)  (-5.94203e-24,8.60005e-23) (-4.56373e-08,-6.96035e-08)
+    // test_Obj001(isNewPlan, runLOOP);
+    test_Obj001_multiPt(isNewPlan, runLOOP, isEvalAdjoint);
+    // test_HalfSpace_multi(isNewPlan, runLOOP, isEvalAdjoint);
     return 0;
 }
 

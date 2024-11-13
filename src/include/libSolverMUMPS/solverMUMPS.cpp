@@ -1,4 +1,6 @@
-﻿#include "solverMUMPS.h"
+﻿#ifndef solverMUMPS_CPP
+#define solverMUMPS_CPP
+#include "solverMUMPS.h"
 void MUMPS_slover(size_t* irnDataPtr, size_t* jcnDataPtr, COMPLEX128_t* sysValuePtr, size_t sysLen, COMPLEX128_t* rhsValuePtr,COMPLEX128_t* outPtr,size_t rhsLen,bool IsSymmetric, bool showInfoFlag){
 /* When compiling with -DINTSIZE64, MUMPS_INT is 64-bit but MPI
    ilp64 versions may still require standard int for C interface. */
@@ -241,3 +243,4 @@ void getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> sparseMatr
         }//endfor_it
     };//endfor_k
 }/*endFunc*/
+#endif

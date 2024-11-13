@@ -17,6 +17,7 @@
 #include "greenFuncField.h"
 #include "greenTensor.h"
 #include "E:/Documents/Auther_JintaiPhD/code/VFEM/src/include/libSolverMUMPS/solverMUMPS.cpp"
+#include "inversion.hpp"
 typedef std::complex<double> COMPLEX128_t;
 
 #ifndef FaceIndex
