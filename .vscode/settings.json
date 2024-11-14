@@ -109,7 +109,11 @@
         "cinttypes": "cpp",
         "memory_resource": "cpp",
         "regex": "cpp",
-        "variant": "cpp"
+        "variant": "cpp",
+        "*.traits": "cpp",
+        "nonlinearoptimization": "cpp",
+        "resumable": "cpp",
+        "future": "cpp"
     },
     "cmake.configureOnOpen": true,
     "cmake.ignoreCMakeListsMissing": true,

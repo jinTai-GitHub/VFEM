@@ -1,6 +1,7 @@
 ﻿#ifndef Octree_h
 #define Octree_h
 #include "OctreeSupport.h"
+#include "inversion.hpp" //反演模块
 #include <list>
 #include <array>
 #include <functional> // std::function

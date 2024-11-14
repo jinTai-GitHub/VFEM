@@ -13,6 +13,7 @@
 #include "include/eigen3/Eigen/Core"
 #include "include/eigen3/Eigen/Geometry"
 #include "include/eigen3/Eigen/Sparse"
+#include "LBFGS.hpp" //LBFGS库 /EHsc启用异常处理
 #include "E:/Documents/Auther_JintaiPhD/code/VFEM/src/include/libSolverMUMPS/solverMUMPS.cpp"
 #include "E:/Documents/Auther_JintaiPhD/code/VFEM/src/include/csrch/dcsrch.h"
 typedef std::complex<double> COMPLEX128_t;
@@ -64,7 +65,7 @@ void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::Vec
     NewtonInvOnce(matHessienUPVIEW, vecNegativeGrad, vecUpdateDx_k, true, false);
 }
 
-//
+//拟牛顿法 LBFGS_hpp中
 
 //非线性共轭梯度反演
 #endif
