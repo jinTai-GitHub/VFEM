@@ -113,7 +113,8 @@
         "*.traits": "cpp",
         "nonlinearoptimization": "cpp",
         "resumable": "cpp",
-        "future": "cpp"
+        "future": "cpp",
+        "*.expression": "cpp"
     },
     "cmake.configureOnOpen": true,
     "cmake.ignoreCMakeListsMissing": true,
