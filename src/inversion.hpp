@@ -51,13 +51,13 @@ void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::Vec
 /// @param listMatWxTWx 模型约束矩阵WxTWx，直接在这里乘，免得重复计算，权重矩阵
 /// @param listVec_xk_xRef 模型向量与参考模型向量之差， 模型最小项的话就用x_k, 有参考就输入x_k-x_ref
 /// @param listLambda 模型约束项每个的lambda
-void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<COMPLEX128_t> &matWyTWy, std::vector<Eigen::SparseMatrix<COMPLEX128_t>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xk_xRef, std::vector<double> listLambda)
+void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWyTWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xk_xRef, std::vector<double> listLambda)
 {
     Eigen::SparseMatrix<COMPLEX128_t> matHessien = matJacobi.transpose()*matWyTWy*matJacobi;
     Eigen::VectorXcd vecNegativeGrad = -1 * matJacobi.transpose()*matWyTWy* vecR;
     //有输入约束，加入
     for (int i = 0; i < listLambda.size(); i++){
-        matHessien += listLambda[i] * listMatWxTWx[i];
+        matHessien += (listLambda[i] * listMatWxTWx[i]).cast<COMPLEX128_t>();
         vecNegativeGrad -= listLambda[i] *listMatWxTWx[i]*listVec_xk_xRef[i];
     }
     Eigen::SparseMatrix<COMPLEX128_t> matHessienUPVIEW = matHessien.triangularView<Eigen::Upper>();
@@ -167,6 +167,82 @@ int GaussNewtonInv(Foo &objFunc, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorX
     }//endInv
     return max_iterations;
 }
+
+
+/// @brief 
+/// @tparam Foo 函数返回值类型，与Scalar一致，默认为double
+/// @tparam Scalar 目标函数返回值类型，默认为double
+/// @param targetPtr 目标类定义了 double operator()(x, yPred, yRes, matJacobi, grad_x)
+/// @param fx f(x) = objFunc(x, yPred, yRes, matJacobi, grad_x)
+/// @param x Eigen::VectorXcd 模型参数
+/// @param yObs y观测值
+/// @param yPred y在x模型处的预测值
+/// @param yRes 残差
+/// @param matWyTWy y的权重矩阵
+/// @param listMatWxTWx x的权重矩阵
+/// @param listVec_xk_xRef x的参考值
+/// @param listLambda 正则化参数
+/// @return 反演迭代次数
+template <typename className, typename Scalar=double>
+int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorXcd& yObs, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes, Eigen::SparseMatrix<double> &matWyTWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xk_xRef, std::vector<double> listLambda){
+    Eigen::SparseMatrix<COMPLEX128_t> matJacobi(yObs.size(), x.size()); //雅可比矩阵
+    Eigen::VectorXcd updateDx_k(x.size());//更新方向
+    Eigen::VectorXcd grad_x(x.size()); //初始点f对x的导数值 grad_x = matJacobi.transpose()*yRes;
+    double g_step; //目标函数对步长stp的导数值
+    //反演迭代
+    lsParam lsParam;
+    double stp;//线搜索步长
+    int max_iterations = 100;
+    //CONV test    
+    int fpast = 2; //记录前past次迭代的目标函数值
+    std::vector<Scalar> m_fx;//记录前past次迭代的目标函数值
+    m_fx.reserve(fpast);
+    Scalar m_gnorm; //梯度模长
+    Scalar epsilon = 1e-5; //CONV test 梯度
+    Scalar epsilon_rel = 1e-5;//CONV test 梯度
+    Scalar delta = 1e-5;//CONV test 函数值
+    //start Loop
+    for (int k=1; k<=max_iterations; k++){
+        //Func函数根据x计算 f 和 yPred, yRes, matJacobi, grad_x
+        fx = targetPtr[0](x, yPred, yRes, matJacobi, grad_x);
+        GaussNewtonInvOnce(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
+        //初始点的导数值, 注意每一步必须为负的，要求必须是下降方向
+        //正常情况下g^T*p < 0是必定满足的，这里需要注意是因为用解析表达式计算了
+        g_step = grad_x.adjoint().dot(updateDx_k).real(); //g_step must < 0
+        //寻找步长stp
+        lsParam.reset_ls();
+        stp= 1.0;
+        for (int idx=0; idx<lsParam.max_linesearch;idx++){
+            //检测并更新步长
+            DCSRCH(&stp, &fx, &g_step, &lsParam.ftol, &lsParam.gtol, &lsParam.xtol, lsParam.task, &lsParam.stpmin, &lsParam.stpmax, lsParam.isave, lsParam.dsave);
+            //计算新步长处的目标函数值
+            if(lsParam.isFG_DCSRCH()){
+                fx = targetPtr[0](x+stp*updateDx_k, yPred, yRes, matJacobi, grad_x);
+                g_step = grad_x.adjoint().dot(updateDx_k).real();
+            }else{
+                break;
+            }
+        }//end DCSRCH
+        x += stp*updateDx_k;
+        m_gnorm = grad_x.norm();
+        // Convergence test -- gradient
+        if (m_gnorm <= epsilon || m_gnorm <= epsilon_rel * x.norm())
+        {
+            return k;
+        }
+        // Convergence test -- objective function value
+        if (fpast > 0){
+            const Scalar fxd = m_fx[k % fpast];
+            if (k >= fpast && std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1)))
+                return k;
+            m_fx[k % fpast] = fx;
+        }
+    }//endInv
+    return max_iterations;
+}
+
+
+
 
 //拟牛顿法 LBFGS_hpp中
 

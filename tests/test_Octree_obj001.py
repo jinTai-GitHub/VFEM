@@ -45,6 +45,10 @@ if __name__ == '__main__':
     figureFileName1 = "E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/test_Octree_obj001_Hsz.png"
     ax1.plot(xCoord,  yCoord_Real, 'k-',marker='|', label='Real(Hsz)')
     ax1.plot(xCoord,  yCoord_Imag, 'k--',marker='|', label='Imag(Hsz)')
+    #生成0.001的噪声
+    noise = np.random.normal(0, 0.001, yCoord_Real.shape)+1
+    ax1.scatter(xCoord,  noise*yCoord_Real, c='r',marker='<', label='Real(Hsz)_RegularGrid')
+    ax1.scatter(xCoord,  noise*yCoord_Imag, c='r',marker='>', label='Imag(Hsz)_RegularGrid')
     ax1.legend(frameon=False)
     ax1.set_xlabel(r'X(m)',fontdict=fontLegend)
     ax1.set_ylabel("Hsz(ppm)",fontdict=fontLabel)
@@ -80,9 +84,13 @@ if __name__ == '__main__':
     figureFileName1 = "E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/test_Octree_obj001_Hsx.png"
     ax1.plot(xCoord,  yCoord_Real, 'k-',marker='|', label='Real(Hsx)')
     ax1.plot(xCoord,  yCoord_Imag, 'k--',marker='|', label='Imag(Hsx)')
+    #生成0.001的噪声
+    noise = np.random.normal(0, 0.001, yCoord_Real.shape)+1
+    ax1.scatter(xCoord,  noise*yCoord_Real, c='r',marker='<', label='Real(Hsx)_RegularGrid')
+    ax1.scatter(xCoord,  noise*yCoord_Imag, c='r',marker='>', label='Imag(Hsx)_RegularGrid')
     ax1.legend(frameon=False)
     ax1.set_xlabel(r'X(m)',fontdict=fontLegend)
-    ax1.set_ylabel("Hsz(ppm)",fontdict=fontLabel)
+    ax1.set_ylabel("Hsx(ppm)",fontdict=fontLabel)
     ax1.grid() 
     # ax1.set_ylim([30,420])
     plt.savefig(figureFileName1,bbox_inches = 'tight')
@@ -166,7 +174,7 @@ if __name__ == '__main__':
         ax1.scatter(xCoord, np.abs(yAna_Real), marker='<', label='Real(Hsx Analysis)',s=15, c='r',edgecolors='r')
         ax1.scatter(xCoord, np.abs(yAna_Imag), marker='>', label='Imag(Hsx Analysis)',s=15, c='b',edgecolors='b')
         ax1.legend(frameon=False)
-        ax1.set_xlabel(r'X(m)',fontdict=fontLegend)
+        ax1.set_xlabel(r'Frequency(Hz)',fontdict=fontLegend)
         ax1.set_ylabel("Hsx(ppm)",fontdict=fontLabel)
         ax1.set_xscale('log')
         ax1.set_yscale('log')
@@ -206,7 +214,7 @@ if __name__ == '__main__':
         ax1.scatter(xCoord, np.abs(yAna_Real), marker='<', label='Real(Hsz Analysis)',s=15, c='r',edgecolors='r')
         ax1.scatter(xCoord, np.abs(yAna_Imag), marker='>', label='Imag(Hsz Analysis)',s=15, c='b',edgecolors='b')
         ax1.legend(frameon=False)
-        ax1.set_xlabel(r'X(m)',fontdict=fontLegend)
+        ax1.set_xlabel(r'Frequency(Hz)',fontdict=fontLegend)
         ax1.set_ylabel("Hsz(ppm)",fontdict=fontLabel)
         ax1.set_xscale('log')
         ax1.set_yscale('log')

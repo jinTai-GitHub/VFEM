@@ -65,6 +65,7 @@ class OcTreeCell{
     std::list<Point*> containPointsPtr; //节点包含的点
     OcTreeCell** childrenPtr; //不一定会有,用动态数组,8个子节点的指针，每个都是动态变量
     OcTreeCell* parent; //end public
+    int64_t modIndex,totalIndex; //记录本单元在模型单元/全部单元中的编号。modeIndex==-1,表示本单元不是模型单元
 
     std::array<vec3*, 8> vertexPtr; //节点包含的8个顶点
     std::array<BinEdge*, 12> outerEdgePtr; //节点包含的12条边
@@ -92,6 +93,9 @@ class OcTreeCell{
     void subdivide(const uint64_t maxDepth, const uint64_t minDepth);
     void divideByECCheck(const double ECtolerance, const uint64_t maxDepth, const uint64_t minDepth);
     void getLeafNodes(std::vector<uint64_t> &MortonCodeSet, std::vector<OcTreeCell*> &leafNodes);
+    /// @brief 返回本节点的6个邻居withorder(LEFT=0, RIGHT, FRONT, BACK, BOTTOM, TOP)
+    /// @param neighborNode out 节点列表
+    /// @param Length 6
     void getNeighborCell(OcTreeCell** neighborNode, size_t Length);
     void setMetrialWithFunc(std::function<COMPLEX128_t(double, double, double)> metrialFunc);
     void divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, uint64_t &minDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace);
@@ -158,7 +162,9 @@ class OctreeVFEM: public Octree{
     Eigen::Vector3d sourceDipoleLoc, sourceDipoleDir, receiverLoc, receiverDir;
     bool isMagDipole; //是否是磁偶极子,磁性源
     double magMoment;
-    
+    bool isEvalAdjoint=false; //是否计算伴随场(用于反演的灵敏度信息)
+
+    std::vector<OcTreeCell*> modCellsPtr, nonModCellsPtr;//模型单元与非模型单元的指针
     std::vector<int64_t> edgeIndexUnZip, edgeIndexZip; //降维压缩前后对应关系
     std::vector<double> sourceFreqs;
     COMPLEX128_t backgroundEC;
@@ -167,8 +173,8 @@ class OctreeVFEM: public Octree{
     Eigen::SparseMatrix<double> constrainMatrix; //约束矩阵unZipSize*zipSize，压缩未知数
     COMPLEX128_t *rhs=nullptr, *rhsAdjoint=nullptr, *rhsBd_partical_x=nullptr; //右端项
     Eigen::SparseMatrix<COMPLEX128_t> *matSystem=nullptr, matSystemUpperView;//系统矩阵
-    Eigen::SparseMatrix<COMPLEX128_t> *matAd_partical_x=nullptr, matSystemAdjointUpperView;//系统矩阵A对x偏导数
-    Eigen::MatrixXcd jacobi_vecT; //shape: (1, this->modelSize) , 行向量，本观测数据对模型的偏导数
+    Eigen::SparseMatrix<COMPLEX128_t> *matAd_partical_x=nullptr, *matRhsBd_partical_x=nullptr, matSystemAdjointUpperView;//系统矩阵A对x偏导数
+    Eigen::MatrixXcd jacobi_E_vecT, jacobi_L_vecT;//shape: (1, this->modelSize) , 行向量，本观测数据对模型的偏导数
 
     //积分方程矩阵; 
     // Hs = matIntgralEquationOfEs*(ElecFieldSecondary+ElecFieldPrimary)
@@ -218,6 +224,7 @@ class OctreeVFEM: public Octree{
     //new solusion
     void updateIndex();
     void assembleSystemMatrx_new(bool IsSymmetric=true, bool isEvalAdjoint=false);
+    void evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> jacobi_E_vecT, Eigen::Map<Eigen::MatrixXcd> solvedEsd, Eigen::Map<Eigen::MatrixXcd> solvedvT);
     void eval_Es_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
     void eval_EsCell_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell* &cellPtr); //计算单个单元的电场
     void eval_EsCell_IntegralEquationMatrix(Eigen::Map<Eigen::SparseMatrix<double>> IEmat, double *inLocPtr, uint64_t locLen, OcTreeCell* &cellPtr);
@@ -240,7 +247,6 @@ class OctreeVFEM: public Octree{
     void checkConstrain(); //检查边界和悬挂棱边
     void checkHangEdges(int *edgeTypeArr, uint64_t arrLen); //检查悬挂棱边
     void updateMaterialsMatrix();
-
     //多测点计算
     Eigen::MatrixXd multiSource_Loc, multiSource_Dir, multiTarget_Loc, multiTarget_Dir;
     Eigen::MatrixXi multiSource_IsMagDipole;
@@ -248,7 +254,9 @@ class OctreeVFEM: public Octree{
     uint64_t multiSourceNum, multiFreqNum;
     Eigen::MatrixXd integralRangeForMultiPoint;
     Eigen::MatrixXcd simulationPPM, simulationHs, simulationHp;
-    Eigen::MatrixXcd matJacobi; //全部观测数据对模型的雅可比矩阵 shape(ptNum*freqNum, modelNum)
+    //全部观测数据对模型的雅可比矩阵 shape(ptNum*freqNum, modelNum)
+    //matJacobi_E:有限元雅可比矩阵；matJacobi_L:积分方程雅可比矩阵
+    Eigen::MatrixXcd matJacobi_E, matJacobi_L; 
     /// @brief 设置多源信息
     /// @params multiSource_Loc，multiSource_Dir，multiTarget_Loc，multiTarget_Dir: 每个源的空间信息，
     /// shape(3, ptNum),列优先存储
@@ -274,7 +282,17 @@ class OctreeVFEM: public Octree{
     Eigen::VectorXcd xRef, xInv, f_grad_x;
 
     /// @brief 将 x 中的数据更新到 matMaterials[TOTAL],matMaterials[MODEL]中，并将原来的这两个矩阵放在matMaterials[pushback]中
-    void updateSimulationModel(const Eigen::VectorXcd &x); //更新模型 
+    void updateSimulationModel(const Eigen::VectorXcd &x); //更新模型
+    void setObsData(const Eigen::VectorXcd& yObs);
+    void setRefModel(const Eigen::VectorXcd& xRef);
+    void setInvModel(const Eigen::VectorXcd& xInv);
+    void getModel(Eigen::VectorXcd& model);
+    Eigen::SparseMatrix<double> matWmTWm_diff1_x, matWmTWm_diff1_y, matWmTWm_diff1_z, matWyTWy, matWmTWm;
+    double lambda_m=1.0, lambda_diff1_x=1.0, lambda_diff1_y=1.0, lambda_diff1_z=1.0;
+    /// @brief 生成模型一阶差分约束算子
+    void genConstraintWm();
+    void genDataConstraintWy();
+    void setlambda(double lambda_m, double lambda_diff1_x, double lambda_diff1_y, double lambda_diff1_z);
     /// @brief 高斯牛顿反演 f(x) = gaussNewtonObjFunc(x, yPred, yRes, matJacobi, grad_x)
     /// @param x in 模型参数，size(modelNum); out 反演结果模型
     /// @param yPred out 模型x预测数据 shape(ptNum*freqNum)
@@ -282,6 +300,7 @@ class OctreeVFEM: public Octree{
     /// @param matJacobi out 雅可比矩阵，shape(ptNum*freqNum, modelNum)
     /// @param grad_x out 目标函数在x处的梯度，shape(modelNum)
     /// @return 目标函数在x处的值
-    double gaussNewtonObjFunc(const Eigen::VectorXcd& x, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x);
+    double operator()(const Eigen::VectorXcd& x, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x);
+    int gaussNewtonInversion();
 };
 #endif
