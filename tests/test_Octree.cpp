@@ -2,8 +2,8 @@
 #include <fstream>
 #include <cassert>
 #include <cmath>
-#include "E:\\Documents\\Auther_JintaiPhD\\code\\VFEM\\src\\Octree.cpp"
-#include "E:\Documents\Auther_JintaiPhD\code\VFEM\tests\test_inversion.hpp"
+#include "../src/Octree.cpp"
+#include "test_inversion.hpp"
 #define GroundXYrange 140
 
 void testMap(Eigen::Map<Eigen::Matrix2d> matA, int x) {
@@ -132,7 +132,7 @@ void test_Obj001(bool isNewPlan, bool runLoop) {
     }else{
         octree.updateTotalLeafEdgeIndex();
     }    
-    char *outGrid = "E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/testOctree.vtk";
+    char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     std::cout<<"outGrid is:"<<outGrid<<std::endl;
 
@@ -193,7 +193,7 @@ void test_Obj001(bool isNewPlan, bool runLoop) {
     std::cout<<"outPPM:"<<Eigen::Vector3cd(outField[0], outField[1], outField[2]).transpose()<<std::endl;
     //out to .csv
     if(runLoop){
-        FILE* fp = fopen("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/obj001.csv", "w");
+        FILE* fp = fopen("./outs/obj001.csv", "w");
         if(isNewPlan){
             printf("new Index plan (simple)\n");
         }else{
@@ -266,7 +266,7 @@ void test_HalfSpace_new(bool isNewPlan, bool runLOOP){
     }else{
         octree.updateTotalLeafEdgeIndex();
     }
-    char *outGrid = "E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/testOctree.vtk";
+    char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     std::cout<<"outGrid is:"<<outGrid<<std::endl;
 
@@ -339,7 +339,7 @@ void test_HalfSpace_new(bool isNewPlan, bool runLOOP){
 #endif
 
     if (runLOOP){
-    FILE* fp = fopen("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/halfSpace.csv", "w");
+    FILE* fp = fopen("./outs/halfSpace.csv", "w");
     if(isNewPlan){
         printf("new Index plan (simple)\n");
     }else{
@@ -415,7 +415,7 @@ void test_HalfSpace_multi(bool isNewPlan, bool runLoop, bool isEvalAdjoint){
     }else{
         octree.updateTotalLeafEdgeIndex();
     }
-    char *outGrid = "E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/testOctree.vtk";
+    char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     std::cout<<"outGrid is:"<<outGrid<<std::endl;
 
@@ -484,7 +484,7 @@ void test_HalfSpace_multi(bool isNewPlan, bool runLoop, bool isEvalAdjoint){
 
     //savetoCSV
     if (runLoop){
-        FILE* fp = fopen("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/halfSpace_multi.csv", "w");
+        FILE* fp = fopen("./outs/halfSpace_multi.csv", "w");
         fprintf(fp, "freq(Hz),real(Hx)(ppm),imag(Hx)(ppm),real(Hy)(ppm),imag(Hy)(ppm),real(Hz)(ppm),imag(Hz)(ppm)\n");
         for (uint64_t idPt = 0; idPt < nPt; idPt++){
             for (uint64_t idFreq = 0; idFreq < nFreqs; idFreq++){
@@ -543,7 +543,7 @@ void test_Obj001_multiPt(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
     }else{
         octree.updateTotalLeafEdgeIndex();
     }
-    char *outGrid = "E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/testOctree.vtk";
+    char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     std::cout<<"outGrid is:"<<outGrid<<std::endl;
 
@@ -601,7 +601,7 @@ void test_Obj001_multiPt(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
 
     //savetoCSV
     if (runLoop){
-        FILE* fp = fopen("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/obj001_multi.csv", "w");
+        FILE* fp = fopen("./outs/obj001_multi.csv", "w");
         fprintf(fp, "x,real(Hx)(ppm),imag(Hx)(ppm),real(Hy)(ppm),imag(Hy)(ppm),real(Hz)(ppm),imag(Hz)(ppm)\n");
         for (uint64_t idPt = 0; idPt < nPt; idPt++){
             for (uint64_t idFreq = 0; idFreq < nFreqs; idFreq++){
@@ -661,7 +661,7 @@ void test_Obj001_multiPt_obsData(bool isNewPlan, bool runLoop, bool isEvalAdjoin
     }else{
         octree.updateTotalLeafEdgeIndex();
     }
-    char *outGrid = "E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/testOctree.vtk";
+    char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     std::cout<<"outGrid is:"<<outGrid<<std::endl;
 
@@ -736,8 +736,8 @@ void test_Obj001_multiPt_obsData(bool isNewPlan, bool runLoop, bool isEvalAdjoin
         std::cout<<"outPPM is:\n"<<outFieldMat.transpose()<<std::endl;
         delete[] outPPM;
     }
-    octree.saveObsData("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/obj001_multi_obsData.csv");
-    octree.readObsData("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/obj001_multi_obsData.csv");
+    octree.saveObsData("./outs/obj001_multi_obsData.csv");
+    octree.readObsData("./outs/obj001_multi_obsData.csv");
     std::cout << "========================================" << std::endl;
     std::cout << "========!!!   Quest Clear   !!!=========" << std::endl;
     std::cout << "========================================" << std::endl;
@@ -787,7 +787,7 @@ void test_Obj001_Jacobi(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
     }else{
         octree.updateTotalLeafEdgeIndex();
     }
-    char *outGrid = "E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/testOctree.vtk";
+    char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     std::cout<<"outGrid is:"<<outGrid<<std::endl;
 
@@ -843,7 +843,7 @@ void test_Obj001_Jacobi(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
     Eigen::Map<Eigen::MatrixXcd> outFieldMat(outField, 3, nPt*nFreqs);
     std::cout<<"outField is:\n"<<outFieldMat.transpose()<<std::endl;
 
-    std::ofstream file("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/obj001_jacobi.csv");
+    std::ofstream file("./outs/obj001_jacobi.csv");
     Eigen::MatrixXcd jacobi_;
     jacobi_.resize(3*nPt*nFreqs, octree.matJacobi_E.cols());
     jacobi_.block(0, 0, 1*nPt*nFreqs, octree.matJacobi_E.cols()) = octree.matJacobi_E;
@@ -903,7 +903,7 @@ void test_Obj001_multiPt_inversion(bool isNewPlan, bool runLoop, bool isEvalAdjo
     }else{
         octree.updateTotalLeafEdgeIndex();
     }
-    char *outGrid = "E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/testOctree.vtk";
+    char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     std::cout<<"outGrid is:"<<outGrid<<std::endl;
 
@@ -1022,8 +1022,8 @@ int main() {
     // test_Obj001_multiPt(isNewPlan, true, false);
     // test_Obj001_Jacobi(isNewPlan, false, true);
     // test_HalfSpace_multi(isNewPlan, true, isEvalAdjoint);
-    test_Obj001_multiPt_obsData(isNewPlan, true, isEvalAdjoint);
-    // test_Obj001_multiPt_inversion(isNewPlan, true, true);
+    // test_Obj001_multiPt_obsData(isNewPlan, true, isEvalAdjoint);
+    test_Obj001_multiPt_inversion(isNewPlan, true, true);
     // test_gaussNewton();
     // test_LBFGS();
     return 0;

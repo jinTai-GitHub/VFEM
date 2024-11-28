@@ -2,7 +2,7 @@
 #define solverMUMPS_H
 #include <stdio.h>
 #include "D:/intel/oneAPI/mpi/latest/include/mpi.h"
-#include "D:/Programs/buildLibs/mumps/5.7.3/include/zmumps_c.h"
+#include <zmumps_c.h>//mumps求解器
 #include "Eigen/Dense"//Eigen库,使用需要 -IE:\Documents\Auther_JintaiPhD\code\VFEM\src\include\eigen3
 #include "unsupported/Eigen/MatrixFunctions"
 #include "Eigen/Core"
