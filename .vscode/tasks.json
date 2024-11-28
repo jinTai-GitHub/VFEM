@@ -13,9 +13,10 @@
                 "-Wall",
                 "-O3",
                 "-openmp",
-                "-g",//调试信息
+                "-g",
                 "-fiopenmp",
-                "-o","${fileDirname}\\${fileBasenameNoExtension}.o",
+                "-o",
+                "${fileDirname}\\${fileBasenameNoExtension}.o",
                 "-ID:\\Intel\\oneAPI\\mpi\\latest\\include",
                 "-ID:\\Programs\\buildLibs\\GKlib\\include",
                 "-ID:\\Programs\\buildLibs\\METIS\\include",
@@ -25,8 +26,7 @@
                 "-ID:\\Programs\\include",
                 "-ID:\\Intel\\oneAPI\\mpi\\latest\\include",
                 "-ID:\\Intel\\oneAPI\\mpi\\latest\\include\\mpi",
-                "-ID:\\Intel\\oneAPI\\mkl\\latest\\include",
-                // "-IE:\\Documents\\Auther_JintaiPhD\\code\\VFEM\\src\\include\\libSolverMUMPS",
+                "-ID:\\Intel\\oneAPI\\mkl\\latest\\include"
             ],
             "group": "build",
             "presentation": {
@@ -59,8 +59,8 @@
                 "D:/Intel/oneAPI/mkl/latest/lib/mkl_scalapack_lp64_dll.lib",
                 "D:/Intel/oneAPI/mkl/latest/lib/mkl_intel_lp64_dll.lib",
                 "D:/Intel/oneAPI/mkl/latest/lib/mkl_intel_thread_dll.lib",
-                "D:/Intel/oneAPI/mkl/latest/lib/mkl_core_dll.lib",  
-                "D:/Intel/oneAPI/mkl/latest/lib/mkl_blacs_lp64_dll.lib",  
+                "D:/Intel/oneAPI/mkl/latest/lib/mkl_core_dll.lib",
+                "D:/Intel/oneAPI/mkl/latest/lib/mkl_blacs_lp64_dll.lib",
                 "D:/Intel/oneAPI/compiler/latest/lib/libiomp5md.lib",
                 "D:/Intel/oneAPI/mpi/latest/lib/impi.lib",
                 "D:/Intel/oneAPI/mkl/latest/lib/mkl_scalapack_lp64.lib",
@@ -69,18 +69,12 @@
                 "D:/Intel/oneAPI/mkl/latest/lib/mkl_intel_thread.lib",
                 "D:/Intel/oneAPI/mkl/latest/lib/mkl_core.lib",
                 "D:/Intel/oneAPI/mkl/latest/lib/mkl_scalapack_ilp64_dll.lib",
-                // "D:/Intel/oneAPI/mkl/latest/bin/mkl_scalapack_ilp64.2.dll",
                 "D:/Intel/oneAPI/mkl/latest/lib/mkl_cdft_core_dll.lib",
-                // "D:/Intel/oneAPI/mkl/latest/bin/mkl_cdft_core.2.dll",
                 "D:/Intel/oneAPI/mkl/latest/lib/mkl_intel_ilp64_dll.lib",
                 "D:/Intel/oneAPI/mkl/latest/lib/mkl_intel_thread_dll.lib",
-                // "D:/Intel/oneAPI/mkl/latest/bin/mkl_intel_thread.2.dll",
                 "D:/Intel/oneAPI/mkl/latest/lib/mkl_core_dll.lib",
-                // "D:/Intel/oneAPI/mkl/latest/bin/mkl_core.2.dll",
                 "D:/Intel/oneAPI/mkl/latest/lib/mkl_blacs_ilp64_dll.lib",
-                // "D:/Intel/oneAPI/mkl/latest/bin/mkl_blacs_ilp64.2.dll",
-                "D:/Intel/oneAPI/compiler/latest/lib/libiomp5md.lib",
-                // "E:\\Documents\\Auther_JintaiPhD\\code\\VFEM\\src\\include\\libSolverMUMPS\\solverMUMPS.dll",
+                "D:/Intel/oneAPI/compiler/latest/lib/libiomp5md.lib"
             ],
             "dependsOn": "Compile with mpiicx",
             "options": {
@@ -184,28 +178,7 @@
                 "/FS",
                 "/Zi",
                 "/EHsc",
-                "/Fe:${fileDirname}\\${fileBasenameNoExtension}.exe",
-                // "/ID:\\Programs\\include",
-                // "/ID:\\Programs\\Miniconda3\\Include",
-                // "/ID:\\Intel\\oneAPI\\mpi\\latest\\include",
-                // "/ID:\\Programs\\Miniconda3\\include",
-                // "/ID:\\Programs\\buildLibs\\GKlib\\include",
-                // "/ID:\\Programs\\buildLibs\\METIS\\include",
-                // "/ID:\\Programs\\buildLibs\\ParMETIS\\include",
-                // "/ID:\\Programs\\buildLibs\\mumps\\5.7.3\\include",
-                // "/IE:\\Documents\\Auther_JintaiPhD\\code\\VFEM\\src\\include\\libSolverMUMPS\\solverMUMPS.h",
-                // "/link",
-                // "D:/Programs/buildLibs/mumps/5.7.3/lib/*.lib",
-                // "D:/Programs/buildLibs/ParMETIS/lib/parmetis.lib",
-                // "D:/Programs/buildLibs/METIS/lib/metis.lib",
-                // "D:/Programs/buildLibs/GKlib/lib/GKlib.lib",
-                // "D:/Programs/Miniconda3/libs/python39.lib",
-                // "D:/Intel/oneAPI/mkl/latest/lib/mkl_scalapack_lp64.lib",
-                // "D:/Intel/oneAPI/mkl/latest/lib/mkl_blacs_intelmpi_lp64.lib",
-                // "D:/Intel/oneAPI/mkl/latest/lib/mkl_intel_lp64.lib",
-                // "D:/Intel/oneAPI/mkl/latest/lib/mkl_intel_thread.lib",
-                // "D:/Intel/oneAPI/mkl/latest/lib/mkl_core.lib",
-                // "/IE:\\Documents\\Auther_JintaiPhD\\code\\VFEM\\src\\include\\libSolverMUMPS\\solverMUMPS.lib",
+                "/Fe:${fileDirname}\\${fileBasenameNoExtension}.exe"
             ],
             "options": {
                 "cwd": "D:\\Intel\\oneAPI\\compiler\\2024.2\\bin"
@@ -222,5 +195,28 @@
             ],
             "detail": "运行cpp"
         },
+        {
+            "type": "cppbuild",
+            "label": "C/C++: g++.exe 生成活动文件",
+            "command": "D:\\Programs\\mingw64\\bin\\g++.exe",
+            "args": [
+                "-fdiagnostics-color=always",
+                "-g",
+                "${file}",
+                "-o",
+                "${fileDirname}\\${fileBasenameNoExtension}.exe"
+            ],
+            "options": {
+                "cwd": "${fileDirname}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "detail": "调试器生成的任务。"
+        }
     ]
 }

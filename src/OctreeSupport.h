@@ -7,6 +7,11 @@
 #include <complex>
 #include <vector>
 #include <cmath>
+#include <math.h>
+#include <chrono>//计时
+#include <list>
+#include <array>
+#include <functional> // std::function
 #include "include/eigen3/Eigen/Dense"//Eigen库
 #include "include/eigen3/Eigen/Core"
 #include "include/eigen3/Eigen/Geometry"
@@ -16,7 +21,7 @@
 #include "include/libmorton/morton.h"
 #include "greenFuncField.h"
 #include "greenTensor.h"
-#include "E:/Documents/Auther_JintaiPhD/code/VFEM/src/include/libSolverMUMPS/solverMUMPS.cpp"
+#include "include/libSolverMUMPS/solverMUMPS.cpp"
 #include "inversion.hpp"
 typedef std::complex<double> COMPLEX128_t;
 
@@ -41,7 +46,6 @@ static const int faceEdgeEndIndex[12] =   {9,11,6,7, 1,3,10,11, 5,7,2,3};
 //faceEdgeIndex[i]表示第i个面上的的边索引, 索引的对象是12条faceEdge
 static const int faceEdgeIndex[12] = {6,8, 7,9, 0,10, 1,11, 2,4, 3,5};
 static const int faceEdgeNeighborIndex[12] = {7,9, 6,8, 1,11, 0,10, 3,5, 2,4};
-#define PRINT_LINE_NUMBER() std::cout<<"    "<< __FILE__ << ", Line: " << __LINE__ << std::endl
 //faceCenterIndex[i]表示第FaceIndex个面的中心点索引, 索引的对象是单元的八个顶点
 static const int faceCenterIndex[12] = {0,6, 1,7, 0,5, 2,7, 0,3, 4,7};
 //子节点在父节点棱边的索引, 索引的对象是12条棱边
@@ -186,6 +190,31 @@ void assignNeighborMortonCode(const uint64_t &currentCode, const uint64_t &depth
             assignedCodetrs[4]=assignedCodetrs[5];
             assignedCodetrs[5]=temp;
         }//endif z
+    }//endIF
+}
+
+
+
+double evalTimeInfoChrono(std::string jobName="job001", bool isPrintf=true){
+    static std::vector<std::chrono::high_resolution_clock::time_point> start;
+    static std::vector<std::string> jobNames;
+    std::chrono::high_resolution_clock::time_point nowTime = std::chrono::high_resolution_clock::now();
+    //寻找jobName,是否存在于其中
+    auto it = std::find(jobNames.begin(), jobNames.end(), jobName);
+    if (it == jobNames.end()) {//没有这个名字的任务，就添加进去，开始计时
+        jobNames.push_back(jobName);
+        start.push_back(nowTime);
+    }else{//找到了,从列表删除这个jobNames
+        int index = std::distance(jobNames.begin(), it);
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(nowTime - start[index]);
+        start.erase(start.begin() + index);
+        jobNames.erase(jobNames.begin() + index);
+        if (isPrintf) {
+            printf("%40s time cost: %6.3f s\n", jobName.c_str(), duration.count()/1e6);
+            return duration.count()/1e6;
+        }else{
+            return duration.count()/1e6;
+        }
     }//endIF
 }
 #endif

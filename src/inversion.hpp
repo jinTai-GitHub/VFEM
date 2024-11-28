@@ -14,8 +14,8 @@
 #include "include/eigen3/Eigen/Geometry"
 #include "include/eigen3/Eigen/Sparse"
 #include "LBFGS.hpp" //LBFGS库 /EHsc启用异常处理
-#include "E:/Documents/Auther_JintaiPhD/code/VFEM/src/include/libSolverMUMPS/solverMUMPS.cpp"
-#include "E:/Documents/Auther_JintaiPhD/code/VFEM/src/include/csrch/dcsrch.h"
+#include "include/libSolverMUMPS/solverMUMPS.cpp"
+#include "include/csrch/dcsrch.h"
 typedef std::complex<double> COMPLEX128_t;
 
 //牛顿反演, 
@@ -202,13 +202,18 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     Scalar epsilon_rel = 1e-5;//CONV test 梯度
     Scalar delta = 1e-5;//CONV test 函数值
     //start Loop
+    PRINT_LINE_NUMBER();
     for (int k=1; k<=max_iterations; k++){
         //Func函数根据x计算 f 和 yPred, yRes, matJacobi, grad_x
+        PRINT_LINE_NUMBER();
         fx = targetPtr[0](x, yPred, yRes, matJacobi, grad_x);
+        PRINT_LINE_NUMBER();
         GaussNewtonInvOnce(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
+        PRINT_LINE_NUMBER();
         //初始点的导数值, 注意每一步必须为负的，要求必须是下降方向
         //正常情况下g^T*p < 0是必定满足的，这里需要注意是因为用解析表达式计算了
         g_step = grad_x.adjoint().dot(updateDx_k).real(); //g_step must < 0
+        PRINT_LINE_NUMBER();
         //寻找步长stp
         lsParam.reset_ls();
         stp= 1.0;

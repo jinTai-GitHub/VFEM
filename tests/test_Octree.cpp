@@ -529,8 +529,8 @@ void test_Obj001_multiPt(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
     double rangeObj001[6]={-10, 10,-100,100, 50, 125};
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1.0, rangeObj001, 6, obj001);
 
-    double rangeSource[6]={-160, 160, -5, 5, -25,-15};
-    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1e-6, rangeSource, 6, sourceDiv_obj001);
+    // double rangeSource[6]={-160, 160, -5, 5, -25,-15};
+    // octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1e-6, rangeSource, 6, sourceDiv_obj001);
 
     octree.subdivideByECcheck(1e-2, maxDepth, 2);
     octree.subdivideBalanced();
@@ -736,8 +736,8 @@ void test_Obj001_multiPt_obsData(bool isNewPlan, bool runLoop, bool isEvalAdjoin
         std::cout<<"outPPM is:\n"<<outFieldMat.transpose()<<std::endl;
         delete[] outPPM;
     }
-    octree.saveSimulationRes("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/obj001_multi_obsData.csv");
-
+    octree.saveObsData("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/obj001_multi_obsData.csv");
+    octree.readObsData("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/obj001_multi_obsData.csv");
     std::cout << "========================================" << std::endl;
     std::cout << "========!!!   Quest Clear   !!!=========" << std::endl;
     std::cout << "========================================" << std::endl;
@@ -889,8 +889,8 @@ void test_Obj001_multiPt_inversion(bool isNewPlan, bool runLoop, bool isEvalAdjo
     double rangeObj001[6]={-10, 10,-100,100, 50, 125};
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1.0, rangeObj001, 6, obj001);
 
-    double rangeSource[6]={-160, 160, -160, 160, -25,-15};
-    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1e-6, rangeSource, 6, sourceDiv_obj_inv);
+    // double rangeSource[6]={-160, 160, -160, 160, -25,-15};
+    // octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1e-6, rangeSource, 6, sourceDiv_obj_inv);
 
     octree.subdivideByECcheck(1e-2, maxDepth, 2);
     octree.subdivideBalanced();
@@ -970,35 +970,28 @@ void test_Obj001_multiPt_inversion(bool isNewPlan, bool runLoop, bool isEvalAdjo
     octree.setBackgroundEC(1e-6);
     octree.setIntegralRangeForMultiPoint(-600, 600, -600, 600, 0, 400);//x_min, x_max, y_min, y_max, z_min, z_max
     bool IsSymmetric=true;
-    octree.runMultiPointSimulation(IsSymmetric, isEvalAdjoint);
-    if(!runLoop){
-        COMPLEX128_t *outPPM = new COMPLEX128_t[3*nPt*nFreqs];
-        octree.getSimulationRes(Eigen::Map<Eigen::MatrixXcd> (outPPM, 3, nPt*nFreqs));
-        Eigen::Map<Eigen::MatrixXcd> outFieldMat(outPPM, 3, nPt*nFreqs);
-        std::cout<<"outPPM is:\n"<<outFieldMat.transpose()<<std::endl;
-        delete[] outPPM;
-    }
-    octree.saveSimulationRes("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/obj001_multi_obsData.csv");
-
     std::cout << "========================================" << std::endl;
     std::cout << "========!!!   Inversion   !!!=========" << std::endl;
     std::cout << "========================================" << std::endl;
-    Eigen::MatrixXcd simulationHs(nPt*nFreqs, 1);
     Eigen::MatrixXcd XRef(octree.modelSize, 1);
     XRef.setOnes();
     XRef *= 1e-2;//背景电导率
-    octree.getSimulationHs(Eigen::Map<Eigen::MatrixXcd>(simulationHs.data(), nPt*nFreqs,1), true);
-    std::ofstream file("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/obj001_multi_obsData_onlyHsMatrix.csv");
-    file << simulationHs << std::endl;
-    file.close();
-    octree.setObsData(simulationHs);
-    octree.setRefModel(XRef);
+    PRINT_LINE_NUMBER();
+    octree.readObsData("./outs/obj001_multi_obsData.csv");
+    PRINT_LINE_NUMBER();
+    octree.setRefModel(XRef);//设置参考模型
+    octree.setInvInitModel(XRef);//设置初始模型
+    PRINT_LINE_NUMBER();
     octree.setlambda(1.0, 1.0, 1.0, 1.0);
+    PRINT_LINE_NUMBER();
     Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);
     octree.getModel(XReal);
+    PRINT_LINE_NUMBER();
     octree.gaussNewtonInversion();
+    PRINT_LINE_NUMBER();
     octree.getModel(XOut);
-    std::ofstream file2("E:/Documents/Auther_JintaiPhD/code/VFEM/tests/outs/obj001_multi_InvRes.csv");
+    PRINT_LINE_NUMBER();
+    std::ofstream file2("./outs/obj001_multi_InvRes.csv");
     Eigen::MatrixXcd modelComp;
     modelComp.resize(octree.modelSize, 2);
     modelComp.block(0, 0, octree.modelSize, 1) = XReal;
@@ -1026,12 +1019,13 @@ int main() {
     bool isEvalAdjoint=false;
     // test_HalfSpace_new(isNewPlan,runLOOP);
     // test_Obj001(isNewPlan, runLOOP);
-    // test_Obj001_multiPt(isNewPlan, false, false);
-    test_Obj001_Jacobi(isNewPlan, false, true);
+    // test_Obj001_multiPt(isNewPlan, true, false);
+    // test_Obj001_Jacobi(isNewPlan, false, true);
     // test_HalfSpace_multi(isNewPlan, true, isEvalAdjoint);
-    // test_Obj001_multiPt_obsData(isNewPlan, true, isEvalAdjoint);
-    test_gaussNewton();
-    test_LBFGS();
+    test_Obj001_multiPt_obsData(isNewPlan, true, isEvalAdjoint);
+    // test_Obj001_multiPt_inversion(isNewPlan, true, true);
+    // test_gaussNewton();
+    // test_LBFGS();
     return 0;
 }
 

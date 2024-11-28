@@ -2,10 +2,10 @@
 #define Octree_h
 #include "OctreeSupport.h"
 #include "inversion.hpp" //反演模块
-#include <list>
-#include <array>
-#include <functional> // std::function
-#include <math.h>
+#include <iostream>
+#include <string>
+#include <fstream>//文件流
+
 struct vec3{
     double x, y, z;
     int64_t index,indexVersion;
@@ -172,7 +172,8 @@ class OctreeVFEM: public Octree{
     uint64_t zipSize, unZipSize; //压缩后未知数大小，压缩前未知数大小
     Eigen::SparseMatrix<double> constrainMatrix; //约束矩阵unZipSize*zipSize，压缩未知数
     COMPLEX128_t *rhs=nullptr, *rhsAdjoint=nullptr, *rhsBd_partical_x=nullptr; //右端项
-    Eigen::SparseMatrix<COMPLEX128_t> *matSystem=nullptr, matSystemUpperView;//系统矩阵
+    Eigen::SparseMatrix<COMPLEX128_t> *matSystem=nullptr,  matSystemUpperView;//系统矩阵
+    Eigen::SparseMatrix<COMPLEX128_t> matSystem_K, matSystem_M_Model, matSystem_M_Model_RHS, matSystem_M_NotModel, matSystem_M_NotModel_RHS;
     Eigen::SparseMatrix<COMPLEX128_t> *matAd_partical_x=nullptr, *matRhsBd_partical_x=nullptr, matSystemAdjointUpperView;//系统矩阵A对x偏导数
     Eigen::MatrixXcd jacobi_E_vecT, jacobi_L_vecT;//shape: (1, this->modelSize) , 行向量，本观测数据对模型的偏导数
 
@@ -224,6 +225,10 @@ class OctreeVFEM: public Octree{
     //new solusion
     void updateIndex();
     void assembleSystemMatrx_new(bool IsSymmetric=true, bool isEvalAdjoint=false);
+    /// @brief 按照非模型单元和模型单元生成系统矩阵，非模型单元在不同频率下的矩阵是相同的，模型单元在不同频率下矩阵不同，因此多频计算时候只需要计算一次非模型单元矩阵
+    /// @param IsSymmetric 是否生成对称矩阵。是的话，矩阵的右上角和左下角是对称的，不会填充另一半
+    /// @param isEvalTwoComponents 如果为true，则计算两个矩阵，否则只计算模型单元矩阵
+    void assembleSystemMatrx_twoPart(bool IsSymmetric=true, bool isEvalTwoComponents=true);
     void evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> jacobi_E_vecT, Eigen::Map<Eigen::MatrixXcd> solvedEsd, Eigen::Map<Eigen::MatrixXcd> solvedvT);
     void eval_Es_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
     void eval_EsCell_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell* &cellPtr); //计算单个单元的电场
@@ -273,19 +278,22 @@ class OctreeVFEM: public Octree{
                     double yIntRange_min, double yIntRange_max,
                     double zIntRange_min, double zIntRange_max);
     void runMultiPointSimulation(bool IsSymmetric=true, bool isEvalAdjoint=false);
+    void runPrediction(bool IsSymmetric=true, bool isEvalAdjoint=false);
     void getSimulationRes(Eigen::Map<Eigen::MatrixXcd> simulationPPM, bool isDirectional = false);
     void getSimulationHs(Eigen::Map<Eigen::MatrixXcd> simulationHs, bool isDirectional = false);
     void saveSimulationRes(const std::string& filename);
 
     //inversion
-    Eigen::VectorXcd yObs, yPred, yRes;
+    Eigen::VectorXcd yObs, yPred, yRes;//runMultiPointSimulation会计算yPred;
     Eigen::VectorXcd xRef, xInv, f_grad_x;
 
     /// @brief 将 x 中的数据更新到 matMaterials[TOTAL],matMaterials[MODEL]中，并将原来的这两个矩阵放在matMaterials[pushback]中
     void updateSimulationModel(const Eigen::VectorXcd &x); //更新模型
+    void saveObsData(const std::string& filename);
+    void readObsData(const std::string& filename);
     void setObsData(const Eigen::VectorXcd& yObs);
     void setRefModel(const Eigen::VectorXcd& xRef);
-    void setInvModel(const Eigen::VectorXcd& xInv);
+    void setInvInitModel(const Eigen::VectorXcd& xInv);
     void getModel(Eigen::VectorXcd& model);
     Eigen::SparseMatrix<double> matWmTWm_diff1_x, matWmTWm_diff1_y, matWmTWm_diff1_z, matWyTWy, matWmTWm;
     double lambda_m=1.0, lambda_diff1_x=1.0, lambda_diff1_y=1.0, lambda_diff1_z=1.0;

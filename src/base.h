@@ -21,4 +21,8 @@
     #include <math.h>
 #endif
 
+#ifndef PRINT_LINE_NUMBER()
+#define PRINT_LINE_NUMBER() std::cout<<"    "<< __FILE__ << ", Line: " << __LINE__ << std::endl
+#endif
+
 #endif // base_h
