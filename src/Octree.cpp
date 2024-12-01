@@ -1763,6 +1763,11 @@ void OctreeVFEM::assembleSystemMatrix_Brhs()
     int64_t indexCell=0;
     int64_t indexMod;//可能是负数
     evalTimeInfoChrono("travelXXXXCellsXXXXX");
+    Eigen::SparseMatrix<double> systemTransMatrix;//单元变换矩阵
+    systemTransMatrix.resize(sysRhsSize, sysRhsSize);
+    // systemTransMatrix.reserve(Eigen::VectorXi::Constant(sysRhsSize, 33*4*2));//预分配内存
+    std::vector<Eigen::Triplet<COMPLEX128_t>> tripletFTmat;
+
     for(auto cellPtr: this->totalLeafCellPtr){
         cellEC  = this->materials[0][indexCell]; //电导率被设置在了material中0号指针
         indexMod = this->index_cellToMod[indexCell];// 负数表示这个单元不是模型单元（空气等）
