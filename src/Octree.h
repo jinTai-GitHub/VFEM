@@ -233,6 +233,8 @@ class OctreeVFEM: public Octree{
     /// @param IsSymmetric 是否生成对称矩阵。是的话，矩阵的右上角和左下角是对称的，不会填充另一半
     /// @param isEvalTwoComponents 如果为true，则计算两个矩阵，否则只计算模型单元矩阵
     void assembleSystemMatrx_twoPart(bool IsSymmetric=true, bool isEvalTwoComponents=true);
+    void assembleSystemMatrx_twoPart_Amat(double &Frequency);
+    void assembleSystemMatrx_twoPart_Brhs(double &Frequency);
     void evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> jacobi_E_vecT, Eigen::Map<Eigen::MatrixXcd> solvedEsd, Eigen::Map<Eigen::MatrixXcd> solvedvT);
     void eval_Es_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
     void eval_EsCell_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell* &cellPtr); //计算单个单元的电场

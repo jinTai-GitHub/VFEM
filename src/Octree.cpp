@@ -1898,14 +1898,15 @@ void OctreeVFEM::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwoCom
     Eigen::MatrixXd matM;//单元质量矩阵(不包含频率项 coeff_mEC )
     Eigen::MatrixXd cellMat_CtKC;//单元刚度矩阵,转化后的；刚度矩阵全是一样的
     Eigen::Matrix<COMPLEX128_t, Eigen::Dynamic, Eigen::Dynamic> cellMat_KandM;//单元矩阵
-    COMPLEX128_t coeff_mEC, coeff_mFreq, coeff_rhsEC, coeff_rhsFreq, coeff_rhsAdjoint;
+    COMPLEX128_t coeff_mEC, coeff_rhsEC;
     uint64_t matSize;
     uint64_t sysRow,sysCol;
     COMPLEX128_t rhsVal, rhsValAdjoint;
     double mu = M_mu0*1.0;//暂时mu全部单元统一，后续可以更新在material中
     COMPLEX128_t cellEC;// 单元电导率EC
-    coeff_mFreq = 1.0i*2.0*M_PI*this->sourceFreqs.back();//非单元信息（源信息）
-    coeff_rhsFreq = -1.0i*2.0*M_PI*this->sourceFreqs.back();//非单元信息（源信息）
+    // COMPLEX128_t coeff_mFreq, coeff_rhsFreq;//频率项
+    // coeff_mFreq = 1.0i*2.0*M_PI*this->sourceFreqs.back();//非单元信息（源信息）
+    // coeff_rhsFreq = -1.0i*2.0*M_PI*this->sourceFreqs.back();//非单元信息（源信息）
 
     int processLoop;//分几次处理单元
     if(isEvalTwoComponents){//两个都要算，应该是源移动到了新的位置，全部要重新算
@@ -1985,11 +1986,44 @@ void OctreeVFEM::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwoCom
     triplet_matM_Model.clear();
     triplet_matM_Model_RHS.clear();
 
+    //设置系统矩阵信息 assembleSystemMatrx_twoPart_Amat
+    // this->matSystem = new Eigen::SparseMatrix<COMPLEX128_t>(sysRhsSize, sysRhsSize);
+    // this->matSystem[0] = this->matSystem_K + coeff_mFreq*(this->matSystem_M_Model + this->matSystem_M_NotModel);
+    // this->matSystem->makeCompressed();
+
+    //设置右端项信息 assembleSystemMatrx_twoPart_Brhs
+    // this->rhs = new COMPLEX128_t[sysRhsSize]{0.0};
+    // Eigen::Map<Eigen::MatrixXcd> matRHS(this->rhs, this->zipSize, 1);
+    // Eigen::Map<Eigen::MatrixXcd> Ep_total(this->ElecFieldPrimary, this->unZipSize, 1);
+    // matRHS.setZero();
+    // matRHS = coeff_rhsFreq*(this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose()*Ep_total;
+}
+
+void OctreeVFEM::assembleSystemMatrx_twoPart_Amat(double &Frequency)
+{
+    assert(this->totalLeafCellPtr.size()>0);
+    uint64_t sysRhsSize = this->zipSize;
+    if(this->matSystem!=nullptr){
+        delete this->matSystem;
+        this->matSystemUpperView.resize(0,0);
+    }
+    COMPLEX128_t coeff_mFreq = 1.0i*2.0*M_PI*Frequency;//非单元信息（源信息）
     //设置系统矩阵信息
     this->matSystem = new Eigen::SparseMatrix<COMPLEX128_t>(sysRhsSize, sysRhsSize);
     this->matSystem[0] = this->matSystem_K + coeff_mFreq*(this->matSystem_M_Model + this->matSystem_M_NotModel);
     this->matSystem->makeCompressed();
+    this->matSystemUpperView = this->matSystem->triangularView<Eigen::Upper>();//取上半，带对角线
+    this->matSystemUpperView.makeCompressed();
+}
 
+void OctreeVFEM::assembleSystemMatrx_twoPart_Brhs(double &Frequency)
+{
+    assert(this->totalLeafCellPtr.size()>0);
+    uint64_t sysRhsSize = this->zipSize;
+    if(this->matSystem!=nullptr){
+        delete[] this->rhs;
+    }
+    COMPLEX128_t coeff_rhsFreq = -1.0i*2.0*M_PI*Frequency;//非单元信息（源信息）
     this->rhs = new COMPLEX128_t[sysRhsSize]{0.0};
     Eigen::Map<Eigen::MatrixXcd> matRHS(this->rhs, this->zipSize, 1);
     Eigen::Map<Eigen::MatrixXcd> Ep_total(this->ElecFieldPrimary, this->unZipSize, 1);
@@ -2522,11 +2556,13 @@ void OctreeVFEM::runMultiPointSimulation(bool IsSymmetric, bool isEvalAdjoint)
     }
     evalTimeInfoChrono("runTotalSimulation");
     this->checkConstrain();//检查网格约束，生成矩阵。网格不变不需要变
-    
+    bool isEvalTwoPart = true;//如果网格更新，需要重新计算两次矩阵true，模型更新，只第一次算两部分true，第二次false
+    this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
         freqs.push_back(this->multi_freqsForEachSource.coeff(idFreq));
         this->setFrequencys(freqs);
-        this->assembleSystemMatrix_Amat();//组装系统矩阵
+        // this->assembleSystemMatrix_Amat();//组装系统矩阵
+        this->assembleSystemMatrx_twoPart_Amat(freqs.back());
         MUMPSEigenSolver mumpsSolver(IsSymmetric);//创建求解器实例
         evalTimeInfoChrono("mumpsSolver.setMatrixA");
         mumpsSolver.setMatrixA(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(this->matSystemUpperView.rows(),this->matSystemUpperView.cols(), this->matSystemUpperView.nonZeros(), this->matSystemUpperView.outerIndexPtr(), this->matSystemUpperView.innerIndexPtr(), this->matSystemUpperView.valuePtr()));//设置矩阵,分析,分解
@@ -2540,13 +2576,9 @@ void OctreeVFEM::runMultiPointSimulation(bool IsSymmetric, bool isEvalAdjoint)
                             freqs);
             this->receiverDir = this->multiTarget_Dir.col(idPt);
             //一次场是电场
-            evalTimeInfoChrono("evalSystemPrimaryField_MagSource");
             this->evalSystemPrimaryField_MagSource(false);//第四耗时//优化空间少
-            evalTimeInfoChrono("evalSystemPrimaryField_MagSource");
-            evalTimeInfoChrono("assembleSystemMatrix_Brhs");
-            this->assembleSystemMatrix_Brhs();//组装右端项目
-            evalTimeInfoChrono("assembleSystemMatrix_Brhs");
-            evalTimeInfoChrono("eval_IntegralEquationMatrix");
+            // this->assembleSystemMatrix_Brhs();//组装右端项目
+            this->assembleSystemMatrx_twoPart_Brhs(freqs.back());
             this->eval_IntegralEquationMatrix(this->multiTarget_Loc.col(idPt).data(), 3,
                 this->multiTarget_Loc.coeff(0, idPt)+ this->integralRangeForMultiPoint.coeff(0),
                 this->multiTarget_Loc.coeff(0, idPt)+ this->integralRangeForMultiPoint.coeff(1),
@@ -2554,10 +2586,8 @@ void OctreeVFEM::runMultiPointSimulation(bool IsSymmetric, bool isEvalAdjoint)
                 this->multiTarget_Loc.coeff(1, idPt)+ this->integralRangeForMultiPoint.coeff(3),
                 this->integralRangeForMultiPoint.coeff(4),
                 this->integralRangeForMultiPoint.coeff(5));//第二耗时
-            evalTimeInfoChrono("eval_IntegralEquationMatrix");
-            evalTimeInfoChrono("solveWithMUMPS");
             this->solveWithMUMPS(mumpsSolver, isEvalAdjoint);//调用求解器求解
-            evalTimeInfoChrono("solveWithMUMPS");
+
             // this->solveWithMUMPS(IsSymmetric, false, isEvalAdjoint); //最耗时//adjoint时候耗时翻数倍（8）
             this->eval_PPM_withIEmat(outField, outHs, outHp, 3);//不耗时
             this->simulationPPM.col(idPt*this->multiFreqNum+idFreq) << outField[0], outField[1], outField[2];
