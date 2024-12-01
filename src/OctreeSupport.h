@@ -22,6 +22,7 @@
 #include "greenFuncField.h"
 #include "greenTensor.h"
 #include "include/libSolverMUMPS/solverMUMPS.cpp"
+#include "include/libSolverMUMPS/MUMPSEigen3.h"
 #include "inversion.hpp"
 typedef std::complex<double> COMPLEX128_t;
 

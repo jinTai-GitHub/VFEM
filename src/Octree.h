@@ -200,6 +200,7 @@ class OctreeVFEM: public Octree{
     ~OctreeVFEM();
     //计算得到全部叶子棱边上的一次场
     void setSource(const Eigen::Vector3d &sourceDipoleLoc,const Eigen::Vector3d &sourceDipoleDir,const double &magMoment,const bool &isMagDipole, const std::vector<double> &sourceFreqs);
+    void setFrequencys(const std::vector<double> &sourceFreqs);
     void setReceiver(Eigen::Vector3d receiverLoc, Eigen::Vector3d receiverDir);
     void setBackgroundEC(COMPLEX128_t backgroundEC);
     //应用边界条件,进一步缩减待求解边数量
@@ -207,6 +208,7 @@ class OctreeVFEM: public Octree{
     void evalSystemPrimaryField_MagSource(bool evalMagneticField);
     void assembleSystemMatrx(bool IsSymmetric);
     void solveWithMUMPS(bool IsSymmetric, bool showInfo = false, bool isEvalAdjoint=false);
+    void solveWithMUMPS(MUMPSEigenSolver &solver, bool isEvalAdjoint=false);
     void eval_EsCell(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell* &cellPtr); //计算单个单元的电场
     void eval_Es(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
     void eval_Ep(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
@@ -225,6 +227,8 @@ class OctreeVFEM: public Octree{
     //new solusion
     void updateIndex();
     void assembleSystemMatrx_new(bool IsSymmetric=true, bool isEvalAdjoint=false);
+    void assembleSystemMatrix_Amat();//组装正演系统矩阵
+    void assembleSystemMatrix_Brhs();//组装正演右端项
     /// @brief 按照非模型单元和模型单元生成系统矩阵，非模型单元在不同频率下的矩阵是相同的，模型单元在不同频率下矩阵不同，因此多频计算时候只需要计算一次非模型单元矩阵
     /// @param IsSymmetric 是否生成对称矩阵。是的话，矩阵的右上角和左下角是对称的，不会填充另一半
     /// @param isEvalTwoComponents 如果为true，则计算两个矩阵，否则只计算模型单元矩阵

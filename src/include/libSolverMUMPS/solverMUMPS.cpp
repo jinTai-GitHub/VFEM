@@ -162,7 +162,7 @@ void MUMPSEigen3(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> Amat, Eigen::Map<
     /* Initialize a MUMPS instance. Use MPI_COMM_WORLD */
     ZMUMPS_STRUC_C id;
     id.comm_fortran=USE_COMM_WORLD;//5.1.4 Control of parallelism (COMM, PAR)
-    id.par=1; 
+    id.par=1;
     if(IsSymmetric){
         id.sym=2; //sym=0 ,当作非对称矩阵算，暂时先这样 sym=2,对称的只输入一半
     }else{

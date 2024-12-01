@@ -1019,11 +1019,11 @@ int main() {
     bool isEvalAdjoint=false;
     // test_HalfSpace_new(isNewPlan,runLOOP);
     // test_Obj001(isNewPlan, runLOOP);
-    // test_Obj001_multiPt(isNewPlan, true, false);
+    test_Obj001_multiPt(isNewPlan, true, false);
     // test_Obj001_Jacobi(isNewPlan, false, true);
     // test_HalfSpace_multi(isNewPlan, true, isEvalAdjoint);
     // test_Obj001_multiPt_obsData(isNewPlan, true, isEvalAdjoint);
-    test_Obj001_multiPt_inversion(isNewPlan, true, true);
+    // test_Obj001_multiPt_inversion(isNewPlan, true, true);
     // test_gaussNewton();
     // test_LBFGS();
     return 0;

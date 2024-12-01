@@ -1119,6 +1119,10 @@ void OctreeVFEM::setSource(const Eigen::Vector3d &sourceDipoleLoc,const Eigen::V
     this->isMagDipole = isMagDipole;
     this->sourceFreqs = sourceFreqs;
 }
+void OctreeVFEM::setFrequencys(const std::vector<double> &sourceFreqs)
+{
+    this->sourceFreqs = sourceFreqs;
+}
 void OctreeVFEM::setReceiver(Eigen::Vector3d receiverLoc, Eigen::Vector3d receiverDir)
 {
     this->receiverLoc = receiverLoc;
@@ -1343,6 +1347,34 @@ void OctreeVFEM::solveWithMUMPS(bool IsSymmetric, bool showInfo, bool isEvalAdjo
         
         this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matSolvedViT);
         
+    }//end Adjoint
+    delete[] solvedX;
+}
+
+void OctreeVFEM::solveWithMUMPS(MUMPSEigenSolver &solver, bool isEvalAdjoint)
+{
+    //slove linSystem in MUMPS START
+    COMPLEX128_t *solvedX= new COMPLEX128_t[this->zipSize];//也是降维后的结果
+    //############################################  method
+    uint64_t nonZeroNum = this->matSystem->nonZeros();
+    solver.solve(Eigen::Map<Eigen::VectorXcd> (solvedX, this->zipSize),
+                Eigen::Map<Eigen::VectorXcd> (this->rhs, this->zipSize));
+    Eigen::Map<Eigen::MatrixXcd> EsDimensionReduction(solvedX, this->zipSize, 1);
+    Eigen::Map<Eigen::MatrixXcd> EsTotalEdge(this->ElecFieldSecondary, this->unZipSize, 1);
+    EsTotalEdge = this->constrainMatrix*EsDimensionReduction;//把计算结果赋值到全部的棱边上
+    //adjoint forward
+    if(isEvalAdjoint){
+        if (this->rhsAdjoint!=nullptr) delete[] this->rhsAdjoint;
+        this->rhsAdjoint = new COMPLEX128_t[this->zipSize]{0.0};
+        Eigen::Map<Eigen::MatrixXcd> matRhsAdjoint(this->rhsAdjoint, this->zipSize, 1);
+        //this->receiverDir 指定到某一个具体的方向的接收装置
+        matRhsAdjoint = this->constrainMatrix.transpose()*this->matIntgralEquationOfEs.transpose()*this->receiverDir;
+        COMPLEX128_t *solvedViT= new COMPLEX128_t[this->zipSize];//伴随正演的解
+        Eigen::Map<Eigen::MatrixXcd> matSolvedViT(solvedViT, this->zipSize, 1);
+        solver.solve(Eigen::Map<Eigen::VectorXcd> (solvedViT, this->zipSize),
+                Eigen::Map<Eigen::VectorXcd> (this->rhsAdjoint, this->zipSize));
+        //plan B 直接计算 jacobi.row(i) = vi Gi
+        this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matSolvedViT);
     }//end Adjoint
     delete[] solvedX;
 }
@@ -1707,7 +1739,118 @@ void OctreeVFEM::assembleSystemMatrx_new(bool IsSymmetric, bool isEvalAdjoint)
         tripletA_partical_x.clear();
         tripletRhsBd_partical_x.clear();
     }//end if adjoint
-    
+}
+
+void OctreeVFEM::assembleSystemMatrix_Brhs()
+{
+    assert(this->totalLeafCellPtr.size()>0);
+    uint64_t sysRhsSize = this->zipSize;
+    if(this->matSystem!=nullptr){
+        delete[] this->rhs;
+    }
+    this->rhs = new COMPLEX128_t[sysRhsSize]{0.0};
+    //处理每个单元时候需要用到的中间变量
+    Eigen::SparseMatrix<double> cellMatFT;//棱边变换
+    std::vector<BinEdge *> cellEdgePtr;//变换后的棱边
+    Eigen::MatrixXd matM;//单元质量矩阵，刚度矩阵全是一样的，不储存在这里
+    Eigen::Matrix<COMPLEX128_t, Eigen::Dynamic, Eigen::Dynamic> cellMat;//单元矩阵
+    COMPLEX128_t coeff_m, coeff_rhs, coeff_rhsAdjoint;
+    uint64_t matSize;
+    uint64_t sysRow,sysCol;
+    COMPLEX128_t rhsVal, rhsValAdjoint;
+    double mu = M_mu0*1.0;//暂时mu全部单元统一，后续可以更新在material中
+    COMPLEX128_t cellEC;// 单元电导率EC
+    int64_t indexCell=0;
+    int64_t indexMod;//可能是负数
+    evalTimeInfoChrono("travelXXXXCellsXXXXX");
+    for(auto cellPtr: this->totalLeafCellPtr){
+        cellEC  = this->materials[0][indexCell]; //电导率被设置在了material中0号指针
+        indexMod = this->index_cellToMod[indexCell];// 负数表示这个单元不是模型单元（空气等）
+        indexCell++;
+        cellEdgePtr.clear();
+        cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);
+        matSize = cellMatFT.cols();
+        coeff_rhs = -1.0i*2.0*M_PI*this->sourceFreqs.back()*mu*(cellEC - this->backgroundEC);
+        matM.resize(matSize, matSize);
+        matM = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matM_depth[cellPtr->depth]*cellMatFT;
+        //遍历矩阵元素上三角并组装到右端项目
+        for (int idRow=0; idRow<matSize; idRow++){
+            assert(cellEdgePtr[idRow]->indexVersion==this->edgeIndexVersion);
+            //这一行对应删除的棱边，不处理
+            if(this->edgeIndexZip[cellEdgePtr[idRow]->index]<0){continue;}
+            sysRow = this->edgeIndexZip[cellEdgePtr[idRow]->index];//有压缩后的棱边序号
+            rhsVal=0.0;
+            for (int idCol=0; idCol<matSize; idCol++){
+                assert(cellEdgePtr[idCol]->indexVersion==this->edgeIndexVersion);
+                //这一列对应删除的棱边，不处理
+                if(this->edgeIndexZip[cellEdgePtr[idCol]->index]<0){ continue;}
+                rhsVal+= matM.coeff(idRow, idCol)*this->ElecFieldPrimary[cellEdgePtr[idCol]->index];
+            }//endfor
+            this->rhs[sysRow]+=coeff_rhs*rhsVal;
+        }//endfor
+    }//endfor cells
+    evalTimeInfoChrono("travelXXXXCellsXXXXX");
+}
+
+void OctreeVFEM::assembleSystemMatrix_Amat()
+{
+    assert(this->totalLeafCellPtr.size()>0);
+    uint64_t sysRhsSize = this->zipSize;
+    if(this->matSystem!=nullptr){
+        delete this->matSystem;
+        this->matSystemUpperView.resize(0,0);
+    }
+    this->matSystem = new Eigen::SparseMatrix<COMPLEX128_t>(sysRhsSize, sysRhsSize);
+    this->matSystem->resize(sysRhsSize, sysRhsSize);
+    this->matSystem->reserve(Eigen::VectorXi::Constant(sysRhsSize, 33*4*2));//预分配内存
+    std::vector<Eigen::Triplet<COMPLEX128_t>> tripletOrigin;
+    tripletOrigin.reserve(sysRhsSize*33*4*2);
+    //处理每个单元时候需要用到的中间变量
+    Eigen::SparseMatrix<double> cellMatFT;//棱边变换
+    std::vector<BinEdge *> cellEdgePtr;//变换后的棱边
+    Eigen::MatrixXd matM;//单元质量矩阵，刚度矩阵全是一样的，不储存在这里
+    Eigen::Matrix<COMPLEX128_t, Eigen::Dynamic, Eigen::Dynamic> cellMat;//单元矩阵
+    COMPLEX128_t coeff_m;
+    uint64_t matSize;
+    uint64_t sysRow, sysCol;
+    double mu = M_mu0*1.0;//暂时mu全部单元统一，后续可以更新在material中
+    COMPLEX128_t cellEC;// 单元电导率EC
+    int64_t indexCell=0;
+    int64_t indexMod;//可能是负数
+    for(auto cellPtr: this->totalLeafCellPtr){
+        cellEC  = this->materials[0][indexCell]; //电导率被设置在了material中0号指针
+        indexMod = this->index_cellToMod[indexCell];// 负数表示这个单元不是模型单元（空气等）
+        indexCell++;
+        cellEdgePtr.clear();
+        cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);
+        matSize = cellMatFT.cols();
+        coeff_m = 1.0i*2.0*M_PI*this->sourceFreqs.back()*mu*cellEC;
+        matM.resize(matSize, matSize);
+        cellMat.resize(matSize, matSize);
+        matM = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matM_depth[cellPtr->depth]*cellMatFT;
+        cellMat = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matK_depth[cellPtr->depth]*cellMatFT + coeff_m*matM;
+        //系统矩阵
+        for (int idRow=0; idRow<matSize; idRow++){
+            if(this->edgeIndexZip[cellEdgePtr[idRow]->index]<0){continue;}//这一行对应删除的棱边，不处理
+            sysRow = this->edgeIndexZip[cellEdgePtr[idRow]->index];//有压缩后的棱边序号
+            for (int idCol=idRow; idCol<matSize; idCol++){
+                //这一列对应删除的棱边，不处理
+                if(this->edgeIndexZip[cellEdgePtr[idCol]->index]<0){ continue;}
+                sysCol = this->edgeIndexZip[cellEdgePtr[idCol]->index];
+                tripletOrigin.push_back(Eigen::Triplet<COMPLEX128_t>(sysRow, sysCol, cellMat.coeff(idRow,idCol)));
+                if(idRow!=idCol) {
+                    //如果不是对角线上并且不生成对称矩阵，把下三角的值也赋值过去
+                    tripletOrigin.push_back(Eigen::Triplet<COMPLEX128_t>(sysCol,sysRow, cellMat.coeff(idCol, idRow)));
+                }//endFor rhs_LowerView
+            }//endFor inner
+        }//endFor outer
+    }//endfor cell
+    //设置元素
+    this->matSystem->setFromTriplets(tripletOrigin.begin(), tripletOrigin.end());
+    this->matSystem->makeCompressed();
+    tripletOrigin.clear();
+    this->matSystemUpperView = this->matSystem->triangularView<Eigen::Upper>();//取上半，带对角线
+    this->matSystemUpperView.makeCompressed();
 }
 
 void OctreeVFEM::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwoComponents)
@@ -2374,10 +2517,17 @@ void OctreeVFEM::runMultiPointSimulation(bool IsSymmetric, bool isEvalAdjoint)
     }
     evalTimeInfoChrono("runTotalSimulation");
     this->checkConstrain();//检查网格约束，生成矩阵。网格不变不需要变
-    for (uint64_t idPt = 0; idPt < this->multiSourceNum; idPt++){
-        for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
+    
+    for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
+        freqs.push_back(this->multi_freqsForEachSource.coeff(idFreq));
+        this->setFrequencys(freqs);
+        this->assembleSystemMatrix_Amat();//组装系统矩阵
+        MUMPSEigenSolver mumpsSolver(IsSymmetric);//创建求解器实例
+        evalTimeInfoChrono("mumpsSolver.setMatrixA");
+        mumpsSolver.setMatrixA(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(this->matSystemUpperView.rows(),this->matSystemUpperView.cols(), this->matSystemUpperView.nonZeros(), this->matSystemUpperView.outerIndexPtr(), this->matSystemUpperView.innerIndexPtr(), this->matSystemUpperView.valuePtr()));//设置矩阵,分析,分解
+        evalTimeInfoChrono("mumpsSolver.setMatrixA");
+        for (uint64_t idPt = 0; idPt < this->multiSourceNum; idPt++){
             evalTimeInfoChrono("run_eval_Pt", false);
-            freqs.push_back(this->multi_freqsForEachSource.coeff(idFreq));
             this->setSource(this->multiSource_Loc.col(idPt),
                             this->multiSource_Dir.col(idPt),
                             this->multi_momentForEachSource.coeff(idFreq),
@@ -2385,8 +2535,13 @@ void OctreeVFEM::runMultiPointSimulation(bool IsSymmetric, bool isEvalAdjoint)
                             freqs);
             this->receiverDir = this->multiTarget_Dir.col(idPt);
             //一次场是电场
+            evalTimeInfoChrono("evalSystemPrimaryField_MagSource");
             this->evalSystemPrimaryField_MagSource(false);//第四耗时//优化空间少
-            this->assembleSystemMatrx_new(IsSymmetric, isEvalAdjoint);//第三耗时
+            evalTimeInfoChrono("evalSystemPrimaryField_MagSource");
+            evalTimeInfoChrono("assembleSystemMatrix_Brhs");
+            this->assembleSystemMatrix_Brhs();//组装右端项目
+            evalTimeInfoChrono("assembleSystemMatrix_Brhs");
+            evalTimeInfoChrono("eval_IntegralEquationMatrix");
             this->eval_IntegralEquationMatrix(this->multiTarget_Loc.col(idPt).data(), 3,
                 this->multiTarget_Loc.coeff(0, idPt)+ this->integralRangeForMultiPoint.coeff(0),
                 this->multiTarget_Loc.coeff(0, idPt)+ this->integralRangeForMultiPoint.coeff(1),
@@ -2394,7 +2549,11 @@ void OctreeVFEM::runMultiPointSimulation(bool IsSymmetric, bool isEvalAdjoint)
                 this->multiTarget_Loc.coeff(1, idPt)+ this->integralRangeForMultiPoint.coeff(3),
                 this->integralRangeForMultiPoint.coeff(4),
                 this->integralRangeForMultiPoint.coeff(5));//第二耗时
-            this->solveWithMUMPS(IsSymmetric, false, isEvalAdjoint); //最耗时//adjoint时候耗时翻数倍（8）
+            evalTimeInfoChrono("eval_IntegralEquationMatrix");
+            evalTimeInfoChrono("solveWithMUMPS");
+            this->solveWithMUMPS(mumpsSolver, isEvalAdjoint);//调用求解器求解
+            evalTimeInfoChrono("solveWithMUMPS");
+            // this->solveWithMUMPS(IsSymmetric, false, isEvalAdjoint); //最耗时//adjoint时候耗时翻数倍（8）
             this->eval_PPM_withIEmat(outField, outHs, outHp, 3);//不耗时
             this->simulationPPM.col(idPt*this->multiFreqNum+idFreq) << outField[0], outField[1], outField[2];
             this->simulationHs.col(idPt*this->multiFreqNum+idFreq) << outHs[0], outHs[1], outHs[2];
@@ -2413,11 +2572,10 @@ void OctreeVFEM::runMultiPointSimulation(bool IsSymmetric, bool isEvalAdjoint)
             this->multiTarget_Dir.col(idPt).dot(this->simulationHs.col(idPt*this->multiFreqNum+idFreq)).real(),
             this->multiTarget_Dir.col(idPt).dot(this->simulationHp.col(idPt*this->multiFreqNum+idFreq)).imag()
             );
-            freqs.clear();
-        }
+        }//for pt
         freqs.clear();
         this->sourceFreqs.clear();
-    }
+    }//for freqs
     evalTimeInfoChrono("runTotalSimulation", true);
 }
 
@@ -2782,24 +2940,18 @@ double OctreeVFEM::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yPred
     this->updateSimulationModel(x);
     // simulation yPred;
     this->runPrediction(true, true);//
-    PRINT_LINE_NUMBER();
     Eigen::Map<Eigen::MatrixXcd> simulationYpred(yPred.data(), this->multiSourceNum*this->multiFreqNum, 1);
     this->getSimulationHs(simulationYpred, true);
-    PRINT_LINE_NUMBER();
     // simulation yPred;
     yRes = yPred - this->yObs;
-    PRINT_LINE_NUMBER();
     matJacobi = (this->matJacobi_E + this->matJacobi_L).sparseView();
-    PRINT_LINE_NUMBER();
     grad_x = matJacobi.transpose()*this->matWyTWy*yRes;
-    PRINT_LINE_NUMBER();
     double fx = (yRes.squaredNorm() 
             + this->lambda_m*x.squaredNorm()
             + this->lambda_diff1_x*(this->matWmTWm_diff1_x*x).squaredNorm() 
             + this->lambda_diff1_y*(this->matWmTWm_diff1_y*x).squaredNorm() 
             + this->lambda_diff1_z*(this->matWmTWm_diff1_z*x).squaredNorm()
                 );
-    PRINT_LINE_NUMBER();
     return fx;
 }
 
