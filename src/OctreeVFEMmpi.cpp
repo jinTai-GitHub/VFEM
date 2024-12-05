@@ -1505,83 +1505,6 @@ void OctreeVFEMmpi::runMultiPointSimulation(bool IsSymmetric, bool isEvalAdjoint
     evalTimeInfoChrono("runTotalSimulation", true);
 }
 
-void OctreeVFEMmpi::runMultiPointParallel(bool IsSymmetric, bool isEvalAdjoint)
-{
-    std::vector<double> freqs;
-    COMPLEX128_t *outField = new COMPLEX128_t[3];
-    COMPLEX128_t *outHs = new COMPLEX128_t[3];
-    COMPLEX128_t *outHp = new COMPLEX128_t[3];
-    double evalPt_time, total_time; //计算时间
-    this->isEvalAdjoint = isEvalAdjoint;
-    this->simulationPPM.resize(3, this->multiSourceNum*this->multiFreqNum);
-    this->simulationHs.resize(3, this->multiSourceNum*this->multiFreqNum);
-    this->simulationHp.resize(3, this->multiSourceNum*this->multiFreqNum);
-    this->yPred.resize(this->multiSourceNum*this->multiFreqNum,1);
-    if(isEvalAdjoint){
-        this->matJacobi_E.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
-        this->matJacobi_L.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
-        this->jacobi_E_vecT.resize(1, this->modelSize);
-        this->jacobi_L_vecT.resize(1, this->modelSize);
-    }
-    evalTimeInfoChrono("runTotalSimulation");
-    this->checkConstrain();//检查网格约束，生成矩阵。网格不变不需要变
-    bool isEvalTwoPart = true;//如果网格更新，需要重新计算两次矩阵true，模型更新，只第一次算两部分true，第二次false
-    this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
-    //对于不同的频率，创建不同的并行分支
-    for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
-        freqs.push_back(this->multi_freqsForEachSource.coeff(idFreq));
-        this->setFrequencys(freqs);
-        // this->assembleSystemMatrix_Amat();//组装系统矩阵
-        this->assembleSystemMatrx_twoPart_Amat(freqs.back());
-        MUMPSEigenSolver mumpsSolver(IsSymmetric);//创建求解器实例
-        evalTimeInfoChrono("mumpsSolver.setMatrixA");
-        mumpsSolver.setMatrixA(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(this->matSystemUpperView.rows(),this->matSystemUpperView.cols(), this->matSystemUpperView.nonZeros(), this->matSystemUpperView.outerIndexPtr(), this->matSystemUpperView.innerIndexPtr(), this->matSystemUpperView.valuePtr()));//设置矩阵,分析,分解
-        evalTimeInfoChrono("mumpsSolver.setMatrixA");
-        for (uint64_t idPt = 0; idPt < this->multiSourceNum; idPt++){
-            evalTimeInfoChrono("run_eval_Pt", false);
-            AEMSourceInfo sourceInfo((bool) this->multiSource_IsMagDipole.coeff(idPt),
-                                    this->multi_freqsForEachSource.coeff(idFreq),
-                                    this->multi_momentForEachSource.coeff(idFreq),
-                                    this->multiSource_Loc.col(idPt),this->multiSource_Dir.col(idPt),
-                                    this->multiTarget_Loc.col(idPt),this->multiTarget_Dir.col(idPt),
-                                    this->integralRangeForMultiPoint);
-            this->setSource(this->multiSource_Loc.col(idPt),
-                            this->multiSource_Dir.col(idPt),
-                            this->multi_momentForEachSource.coeff(idFreq),
-                            (bool) this->multiSource_IsMagDipole.coeff(idPt),
-                            freqs);
-            this->receiverDir = this->multiTarget_Dir.col(idPt);
-
-            this->evalSystemPrimaryField_MagSource(sourceInfo, false);//第四耗时//优化空间少
-            this->evalSystemPrimaryField_MagSource(false);//第四耗时//优化空间少
-            this->assembleSystemMatrx_twoPart_Brhs(sourceInfo);
-            this->eval_IntegralEquationMatrix(sourceInfo);
-            this->solveWithMUMPS(sourceInfo, mumpsSolver, isEvalAdjoint);//调用求解器求解
-            this->eval_PPM_withIEmat(sourceInfo);//不耗时
-
-            this->simulationPPM.col(idPt*this->multiFreqNum+idFreq) << sourceInfo.obsPPM3d.coeff(0), sourceInfo.obsPPM3d.coeff(1), sourceInfo.obsPPM3d.coeff(2);
-            this->simulationHs.col(idPt*this->multiFreqNum+idFreq) << sourceInfo.obsHs3d.coeff(0), sourceInfo.obsHs3d.coeff(1), sourceInfo.obsHs3d.coeff(2);
-            this->simulationHp.col(idPt*this->multiFreqNum+idFreq) << sourceInfo.obsHp3d.coeff(0), sourceInfo.obsHp3d.coeff(1), sourceInfo.obsHp3d.coeff(2);
-            this->yPred.coeffRef(idPt*this->multiFreqNum+idFreq) = sourceInfo.receiverDir.dot(sourceInfo.obsHs3d);
-            if(isEvalAdjoint){
-                this->matJacobi_E.row(idPt*this->multiFreqNum+idFreq) << sourceInfo.jacobi_E_vecT;
-                this->matJacobi_L.row(idPt*this->multiFreqNum+idFreq) << sourceInfo.jacobi_L_vecT;
-            }
-            evalPt_time= evalTimeInfoChrono("run_eval_Pt", false);
-            printf("idPt: %5d, freq: %6.0f, timeCost: %6.3f, Loc:(%7.1f, %7.1f, %7.1f), obsHs(A/m):(%8.5e, %8.5e)\n",
-            idPt,this->multi_freqsForEachSource.coeff(idFreq), evalPt_time,
-            0.5*this->multiSource_Loc.coeff(0,idPt)+0.5*this->multiTarget_Loc.coeff(0,idPt),
-            0.5*this->multiSource_Loc.coeff(1,idPt)+0.5*this->multiTarget_Loc.coeff(1,idPt),
-            0.5*this->multiSource_Loc.coeff(2,idPt)+0.5*this->multiTarget_Loc.coeff(2,idPt),
-            this->multiTarget_Dir.col(idPt).dot(this->simulationHs.col(idPt*this->multiFreqNum+idFreq)).real(),
-            this->multiTarget_Dir.col(idPt).dot(this->simulationHp.col(idPt*this->multiFreqNum+idFreq)).imag()
-            );
-        }//for pt
-        freqs.clear();
-        this->sourceFreqs.clear();
-    }//for freqs
-    evalTimeInfoChrono("runTotalSimulation", true);
-}
 
 void OctreeVFEMmpi::getSimulationRes(Eigen::Map<Eigen::MatrixXcd> simulationPPM, bool isDirectional)
 {
@@ -2026,13 +1949,13 @@ void OctreeVFEMmpi::evalSystemPrimaryField_MagSource(AEMSourceInfo &sourceInfo, 
         }else{
             relaRece_XYZ<< 0.5*this->totalEdgesPtr[idx]->startPtr->x
                             +0.5*this->totalEdgesPtr[idx]->endPtr->x
-                            -this->sourceDipoleLoc[0],
+                            -sourceInfo.sourceLoc[0],
                             0.5*this->totalEdgesPtr[idx]->startPtr->y
                             +0.5*this->totalEdgesPtr[idx]->endPtr->y
-                            -this->sourceDipoleLoc[1],
+                            -sourceInfo.sourceLoc[1],
                             0.5*this->totalEdgesPtr[idx]->startPtr->z
                             +0.5*this->totalEdgesPtr[idx]->endPtr->z
-                            -this->sourceDipoleLoc[2],
+                            -sourceInfo.sourceLoc[2],
             edgeDir<<this->totalEdgesPtr[idx]->endPtr->x-this->totalEdgesPtr[idx]->startPtr->x,
                         this->totalEdgesPtr[idx]->endPtr->y-this->totalEdgesPtr[idx]->startPtr->y,
                         this->totalEdgesPtr[idx]->endPtr->z-this->totalEdgesPtr[idx]->startPtr->z;
@@ -2172,7 +2095,6 @@ void OctreeVFEMmpi::solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &
 {
     //slove linSystem in MUMPS START
     //############################################  method
-    uint64_t nonZeroNum = this->matSystem->nonZeros();
     solver.solve(Eigen::Map<Eigen::VectorXcd> (sourceInfo.rhs.data(), this->zipSize));
     Eigen::Map<Eigen::MatrixXcd> EsDimensionReduction(sourceInfo.rhs.data(), this->zipSize, 1);
     Eigen::Map<Eigen::MatrixXcd> EsTotalEdge(sourceInfo.ElecFieldSecondary.data(), this->unZipSize, 1);
@@ -2237,3 +2159,184 @@ void OctreeVFEMmpi::eval_Hp(AEMSourceInfo &sourceInfo)
         this->backgroundEC.real(), sourceInfo.frequency,
         sourceInfo.moments, evalMagneticField);
 }
+
+void OctreeVFEMmpi::assembleSystemMatrx_twoPart_Amat(MUMPSEigenSolver &solver, double Frequency)
+{
+    assert(this->totalLeafCellPtr.size()>0);
+    uint64_t sysRhsSize = this->zipSize;
+    solver.sparseMatrix.resize(this->zipSize, this->zipSize);
+
+    COMPLEX128_t coeff_mFreq = 1.0i*2.0*M_PI*Frequency;//非单元信息（源信息）
+    //设置系统矩阵信息
+    solver.sparseMatrix = (this->matSystem_K + coeff_mFreq*(this->matSystem_M_Model + this->matSystem_M_NotModel)).triangularView<Eigen::Upper>();
+    solver.sparseMatrix.makeCompressed();
+}
+
+void OctreeVFEMmpi::createSharedMemory()
+{
+//==========================================
+// 创建共享内存
+        int rank,size;
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &size);
+        TCHAR octree[]=TEXT("MySharedMemoryOTREE");
+        HANDLE hMapFile = CreateFileMapping(
+                 INVALID_HANDLE_VALUE,    // use paging file
+                 NULL,                    // default security
+                 PAGE_READWRITE,          // read/write access
+                 0,                       // maximum object size (high-order DWORD)
+                 sizeof(OctreeVFEMmpi),   // maximum object size (low-order DWORD)
+                 octree);     // 共享内存的名称
+        if (hMapFile == NULL) {
+            std::cerr << "CreateFileMapping failed (" << GetLastError() << ")\n";
+        }
+        // 将共享内存映射到进程的地址空间
+        LPVOID lpBaseAddress = MapViewOfFile(
+            hMapFile,               // 共享内存的句柄
+            FILE_MAP_ALL_ACCESS,    // 访问权限
+            0,                      // 高位偏移量
+            0,                      // 低位偏移量
+            sizeof(OctreeVFEMmpi));       // 映射的大小
+        if (lpBaseAddress == NULL) {
+            std::cerr << "MapViewOfFile failed (" << GetLastError() << ")\n";
+            CloseHandle(hMapFile);
+        }
+        // 在共享内存中写入数据
+        memcpy(lpBaseAddress, this, sizeof(OctreeVFEMmpi));
+}
+
+void OctreeVFEMmpi::computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAdjoint)
+{
+    this->evalSystemPrimaryField_MagSource(sourceInfo, false);//第四耗时//优化空间少
+    this->assembleSystemMatrx_twoPart_Brhs(sourceInfo);//rhs有一定的稀疏性但是不高50%左右
+    this->eval_IntegralEquationMatrix(sourceInfo);
+    // this->solveWithMUMPS(sourceInfo, mumpsSolver, isEvalAdjoint);//调用求解器求解
+    // this->eval_PPM_withIEmat(sourceInfo);//不耗时
+}
+
+void OctreeVFEMmpi::solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver)
+{
+    //slove linSystem in MUMPS START
+    //############################################  method
+    solver.solve(Eigen::Map<Eigen::VectorXcd> (sourceInfo.rhs.data(), this->zipSize), true);
+    Eigen::Map<Eigen::MatrixXcd> EsDimensionReduction(sourceInfo.rhs.data(), this->zipSize, 1);
+    Eigen::Map<Eigen::MatrixXcd> EsTotalEdge(sourceInfo.ElecFieldSecondary.data(), this->unZipSize, 1);
+    EsTotalEdge = this->constrainMatrix*EsDimensionReduction;//把计算结果赋值到全部的棱边上
+}
+
+void OctreeVFEMmpi::solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver)
+{
+    COMPLEX128_t* rhsAdjoint = new COMPLEX128_t[this->zipSize]{0.0};
+    Eigen::Map<Eigen::MatrixXcd> matRhsAdjoint_solvedViT(rhsAdjoint, this->zipSize, 1);
+    //this->receiverDir 指定到某一个具体的方向的接收装置
+    matRhsAdjoint_solvedViT = this->constrainMatrix.transpose()*sourceInfo.matIntgralEquationOfEs.transpose()*sourceInfo.receiverDir;
+    //求解结果 viT直接保存在rhsAdjoint
+    solver.solve(Eigen::Map<Eigen::VectorXcd> (rhsAdjoint, this->zipSize), true);
+    //plan B 直接计算 jacobi.row(i) = vi Gi
+    sourceInfo.jacobi_E_vecT.resize(1, this->modelSize);
+    Eigen::Map<Eigen::MatrixXcd> EsDimensionReduction(sourceInfo.rhs.data(), this->zipSize, 1);
+    this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (sourceInfo.jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matRhsAdjoint_solvedViT);
+    delete[] rhsAdjoint;
+}
+
+void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
+{
+    std::vector<double> freqs;
+    double evalPt_time, total_time; //计算时间
+    this->isEvalAdjoint = isEvalAdjoint;
+    this->simulationPPM.resize(3, this->multiSourceNum*this->multiFreqNum);
+    this->simulationHs.resize(3, this->multiSourceNum*this->multiFreqNum);
+    this->simulationHp.resize(3, this->multiSourceNum*this->multiFreqNum);
+    this->yPred.resize(this->multiSourceNum*this->multiFreqNum,1);
+    if(isEvalAdjoint){
+        this->matJacobi_E.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
+        this->matJacobi_L.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
+    }
+    evalTimeInfoChrono("runTotalSimulation");
+    bool isEvalTwoPart = true;
+    int rank,size,task;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    this->idFreqLocal.reserve(size);
+    this->idSourceLocal.reserve(size);
+    this->checkConstrain();    
+    this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
+//写入共享内存
+    this->createSharedMemory();
+//发送到每个进程，获取共享内存
+    task=-10;
+    for (uint64_t rank = 1; rank < size; rank++){
+        MPI_Send(&task, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
+    }
+    MPI_Barrier(MPI_COMM_WORLD);//等待任务完成
+    for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
+//发送到每个进程，初始化mumps
+        task = -1;
+        for (uint64_t rank = 1; rank < size; rank++){
+            MPI_Send(&task, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
+        }
+        MPI_Barrier(MPI_COMM_WORLD);//等待任务完成
+        MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
+        this->assembleSystemMatrx_twoPart_Amat(mumpsSolver, this->multi_freqsForEachSource.coeff(idFreq));
+//发送到每个进程，执行分解
+        task = -4;
+        for (uint64_t rank = 1; rank < size; rank++){
+            MPI_Send(&task, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
+        }
+        MPI_Barrier(MPI_COMM_WORLD);//等待任务完成
+        mumpsSolver.analysisAndFactorization();
+        PRINT_LINE_NUMBER();
+//把多源任务动态发送到每个进程
+//统计出多少次循环能计算完
+        int LOOP = this->multiSourceNum/size + (int)this->multiSourceNum%size;
+        int idPt = 0;
+        for (int loop = 0; loop < LOOP; loop++){
+            //把任务分发给不同的进程
+            // 自己执行一份
+            AEMSourceInfo sourceInfo((bool) this->multiSource_IsMagDipole.coeff(idPt),
+                                    this->multi_freqsForEachSource.coeff(idFreq),
+                                    this->multi_momentForEachSource.coeff(idFreq),
+                                    this->multiSource_Loc.col(idPt),this->multiSource_Dir.col(idPt),
+                                    this->multiTarget_Loc.col(idPt),this->multiTarget_Dir.col(idPt),
+                                    this->integralRangeForMultiPoint);
+            PRINT_LINE_NUMBER();
+            this->computeSingleSource(sourceInfo, isEvalAdjoint);
+            PRINT_LINE_NUMBER();
+            idPt++;
+            for (uint64_t rank = 1; rank < size; rank++){
+                task = idPt;
+                this->idFreqLocal[rank] = idFreq;
+                this->idSourceLocal[rank] = idPt;
+                MPI_Send(&task, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
+                idPt++;
+            }
+            // 等待所有进程完成任务
+            PRINT_LINE_NUMBER();
+            MPI_Barrier(MPI_COMM_WORLD);
+            //发送到每个进程，执行求解
+            task = -3;
+            for (uint64_t rank = 1; rank < size; rank++){
+                MPI_Send(&task, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
+            }
+            MPI_Barrier(MPI_COMM_WORLD);
+            this->solveWithMUMPS(sourceInfo, mumpsSolver);//调用求解器求解
+            this->eval_PPM_withIEmat(sourceInfo);//不耗时
+            this->simulationPPM.col(idPt*this->multiFreqNum+idFreq) << sourceInfo.obsPPM3d.coeff(0), sourceInfo.obsPPM3d.coeff(1), sourceInfo.obsPPM3d.coeff(2);
+            this->simulationHs.col(idPt*this->multiFreqNum+idFreq) << sourceInfo.obsHs3d.coeff(0), sourceInfo.obsHs3d.coeff(1), sourceInfo.obsHs3d.coeff(2);
+            this->simulationHp.col(idPt*this->multiFreqNum+idFreq) << sourceInfo.obsHp3d.coeff(0), sourceInfo.obsHp3d.coeff(1), sourceInfo.obsHp3d.coeff(2);
+            this->yPred.coeffRef(idPt*this->multiFreqNum+idFreq) = sourceInfo.receiverDir.dot(sourceInfo.obsHs3d);
+            if(isEvalAdjoint){
+                task = -6;
+                for (uint64_t rank = 1; rank < size; rank++){
+                    MPI_Send(&task, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
+                }
+                this->solveWithMUMPSAdjoint(sourceInfo, mumpsSolver);//调用求解器求解
+                this->matJacobi_E.row(idPt*this->multiFreqNum+idFreq) << sourceInfo.jacobi_E_vecT;
+                this->matJacobi_L.row(idPt*this->multiFreqNum+idFreq) << sourceInfo.jacobi_L_vecT;
+            }
+            MPI_Barrier(MPI_COMM_WORLD);
+        }
+    }//end for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++)
+    evalTimeInfoChrono("runTotalSimulation", true);
+}
+

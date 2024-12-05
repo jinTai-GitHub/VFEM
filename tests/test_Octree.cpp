@@ -596,7 +596,7 @@ void test_Obj001_multiPt(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
     octree.setIntegralRangeForMultiPoint(-600, 600, -600, 600, 0, 400);//x_min, x_max, y_min, y_max, z_min, z_max
     bool IsSymmetric=true;
     // octree.runMultiPointSimulation(IsSymmetric, isEvalAdjoint);
-    octree.runMultiPointParallel(IsSymmetric, isEvalAdjoint);
+    octree.runMultiPointParallel(2, IsSymmetric, isEvalAdjoint);
     COMPLEX128_t *outField = new COMPLEX128_t[3*nPt*nFreqs];
     octree.getSimulationRes(Eigen::Map<Eigen::MatrixXcd> (outField, 3, nPt*nFreqs));
     Eigen::Map<Eigen::MatrixXcd> outFieldMat(outField, 3, nPt*nFreqs);

@@ -2,6 +2,7 @@
 #define OctreeVFEMmpi_h
 #include "Octree.h"
 #include "AEMInfo.h"
+#include <windows.h>
 class OctreeVFEMmpi: public Octree{
     public:
     Eigen::Vector3d sourceDipoleLoc, sourceDipoleDir, receiverLoc, receiverDir;
@@ -162,6 +163,13 @@ class OctreeVFEMmpi: public Octree{
 
     void evalSystemPrimaryField_MagSource(bool evalMagneticField);
 
+    int mpiInit_state = false;
+    int mpiRank, ierr, mpiSize;
+    int argc= NULL;
+    char **argv= NULL;
+    std::vector<MPI_Comm> mpiComms;
+    std::vector<int> mpiRanks,mpiSizes;
+    std::vector<int> idFreqLocal, idSourceLocal;
     void runMultiPointParallel(bool IsSymmetric=true, bool isEvalAdjoint=false);
     void evalSystemPrimaryField_MagSource(AEMSourceInfo &sourceInfo, bool evalMagneticField);
     void assembleSystemMatrx_twoPart_Brhs(AEMSourceInfo &sourceInfo);
@@ -170,6 +178,10 @@ class OctreeVFEMmpi: public Octree{
     void eval_Hp(AEMSourceInfo &sourceInfo);
     void eval_Hs_withIEmat(AEMSourceInfo &sourceInfo);
     void eval_PPM_withIEmat(AEMSourceInfo &sourceInfo);
-    
+    void assembleSystemMatrx_twoPart_Amat(MUMPSEigenSolver &solver, double Frequency);
+    void createSharedMemory();
+    void computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAdjoint);
+    void solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver);
+    void solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver);
 };
 #endif

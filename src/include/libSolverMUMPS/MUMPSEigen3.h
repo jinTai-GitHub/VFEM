@@ -45,12 +45,19 @@ class MUMPSEigenSolver{
         ZMUMPS_COMPLEX *a= nullptr; //elemValues
         int isAnalysised = 0;
         int isFactorised = 0;
+        Eigen::SparseMatrix<COMPLEX128_t> sparseMatrix; //矩阵A
+        MUMPSEigenSolver(){};
+        MUMPSEigenSolver(MPI_Comm mpiComm, const bool &isSymmetric);
         MUMPSEigenSolver(const bool &isSymmetric);
         ~MUMPSEigenSolver();
         void initMPI();
+        void mumpsInit(MPI_Comm mpiComm, const bool &isSymmetric);
+        void mumpsEnd();
         void setMatrixA(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> sparseMatrix);
         void solve(Eigen::Map<Eigen::VectorXcd> xdelta, Eigen::Map<Eigen::VectorXcd> ydelta);
         void solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved);
+        void solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved, bool isMPI);
+        void analysisAndFactorization();
     private:
         void getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> sparseMatrix, MUMPS_INT* triplet_rows, MUMPS_INT* triplet_cols, ZMUMPS_COMPLEX* triplet_elems, MUMPS_INT NonZerosLen);
 };
@@ -58,12 +65,17 @@ class MUMPSEigenSolver{
 MUMPSEigenSolver::MUMPSEigenSolver(const bool &isSymmetric){
     this->initMPI();
     this->id.comm_fortran=USE_COMM_WORLD;//5.1.4 Control of parallelism (COMM, PAR)
-    this->id.par=1; //0: sequential, 1: parallel
+    this->id.par=1; //par==1, host参与求解； par==0, host不参与求解
     if(isSymmetric){this->id.sym=2; //sym=0 ,当作非对称矩阵算，暂时先这样 sym=2,对称的只输入一半
     }else{this->id.sym=0; //sym=0 ,当作非对称矩阵算，暂时先这样 sym=2,对称的只输入一半
     }
-    id.job=JOB_INIT;
-    zmumps_c(&id); //初始化前必须设置前面的三个参数
+    this->id.job=JOB_INIT;
+    zmumps_c(&this->id); //初始化前必须设置前面的三个参数
+};
+
+MUMPSEigenSolver::MUMPSEigenSolver(MPI_Comm mpiComm, const bool &isSymmetric){
+    this->mumpsInit(mpiComm, isSymmetric);
+    printf("MUMPS initialized on process %2d/%2d\n", this->myid, this->nprocs);
 };
 
 MUMPSEigenSolver::~MUMPSEigenSolver(){
@@ -78,6 +90,33 @@ MUMPSEigenSolver::~MUMPSEigenSolver(){
     this->id.job=JOB_END;//结束
     zmumps_c(&this->id);
 };
+
+void MUMPSEigenSolver::mumpsInit(MPI_Comm mpiComm, const bool &isSymmetric){
+    MPI_Comm_rank(mpiComm, &this->myid);//获取进程号
+    MPI_Comm_size(mpiComm, &this->nprocs);//获取进程数
+    //5.1.4 Control of parallelism (COMM, PAR)
+    this->id.comm_fortran=MPI_Comm_c2f(mpiComm);
+    this->id.par=1; //par==1, host参与求解； par==0, host不参与求解(大规模推荐)
+    if(isSymmetric){this->id.sym=2; //sym=0 ,当作非对称矩阵算，暂时先这样 sym=2,对称的只输入一半
+    }else{this->id.sym=0; //sym=0 ,当作非对称矩阵算，暂时先这样 sym=2,对称的只输入一半
+    }
+    this->id.job=JOB_INIT;
+    zmumps_c(&this->id); //初始化前必须设置前面的三个参数
+}
+
+inline void MUMPSEigenSolver::mumpsEnd()
+{
+    if (this->irn != nullptr) {
+        delete[] this->irn;
+        delete[] this->jcn;
+        delete[] this->a;
+        this->id.irn = nullptr;
+        this->id.jcn = nullptr;
+        this->id.a = nullptr;
+    }
+    this->id.job=JOB_END;//结束
+    zmumps_c(&this->id);
+}
 
 void MUMPSEigenSolver::initMPI(){
     //是否初始化//MPI不会随着c程序的终止而终止在MPI结束时调用finalized
@@ -208,6 +247,98 @@ void MUMPSEigenSolver::solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved) {
         printf("    An error has occured, please check error code returned by MUMPS.\n");
     }
     //MUMPS auto save to ydelta_xsloved
+}
+inline void MUMPSEigenSolver::solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved, bool isMPI)
+{
+    this->id.ICNTL(20) = 0; 
+    this->id.ICNTL(21) = 0;  
+    int rank,size;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    Eigen::MatrixXcd ydelta_xsloved_all(ydelta_xsloved.size(), size);
+    MPI_Datatype complex_type;
+    MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
+    MPI_Type_commit(&complex_type);
+    if (rank == 0) {
+        //recive data
+        MPI_Gather(&ydelta_xsloved.data()[0], ydelta_xsloved.size(), complex_type, ydelta_xsloved_all.data(), ydelta_xsloved.size()*size, complex_type, 0, MPI_COMM_WORLD);
+        this->id.nrhs = size; //set nrhs
+        this->id.lrhs = ydelta_xsloved.size();
+        this->id.rhs = (ZMUMPS_COMPLEX*)ydelta_xsloved_all.data();
+    }else{
+        //send data to host
+        MPI_Gather(&ydelta_xsloved.data()[0], ydelta_xsloved.size()*size, complex_type, NULL, 0, complex_type, 0, MPI_COMM_WORLD);
+    }
+    this->id.job = 3;//solve and save to rhs
+    zmumps_c(&this->id);
+//发送数据出去
+    if (rank == 0) {
+        MPI_Scatter(&ydelta_xsloved_all.data()[0], ydelta_xsloved.size(), complex_type, &ydelta_xsloved.data()[0], ydelta_xsloved.size(), complex_type, 0, MPI_COMM_WORLD);
+    }else{
+        MPI_Scatter(NULL, 0, complex_type, &ydelta_xsloved.data()[0], ydelta_xsloved.size(), complex_type, 0, MPI_COMM_WORLD);
+    }
+
+    int error = 0;
+    if (this->id.infog[0]<0) {
+        printf(" (job 1, PROC %d) ERROR RETURN: \tINFOG(1)= %d\n\t\t\t\tINFOG(2)= %d\n",
+            this->myid, this->id.infog[0], this->id.infog[1]);
+        error = 1;
+    }
+    if (this->myid == 0 && error) {
+        printf("    An error has occured, please check error code returned by MUMPS.\n");
+    }
+
+}
+void MUMPSEigenSolver::analysisAndFactorization()
+{
+    //Define the problem on the host
+    //主线程定义参数
+    if (this->myid == 0) {
+        this->n = this->sparseMatrix.rows();
+        this->nnz = this->sparseMatrix.nonZeros();
+        if (this->irn != nullptr) {
+            delete[] this->irn;
+            delete[] this->jcn;
+            delete[] this->a;
+            this->id.irn = nullptr;
+            this->id.jcn = nullptr;
+            this->id.a = nullptr;
+        }
+        this->irn = new MUMPS_INT[this->nnz];
+        this->jcn = new MUMPS_INT[this->nnz];
+        this->a = new ZMUMPS_COMPLEX[this->nnz];
+        this->getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(this->sparseMatrix.rows(), this->sparseMatrix.cols(), this->sparseMatrix.nonZeros(), this->sparseMatrix.outerIndexPtr(), this->sparseMatrix.innerIndexPtr(), this->sparseMatrix.valuePtr()), irn, jcn, a, nnz);
+        this->id.n = n; 
+        this->id.nnz = nnz; 
+        this->id.irn = irn; //指向同一块内存，不是值复制
+        this->id.jcn = jcn;
+        this->id.a = a;
+
+        if (n >800000){
+        strcpy(this->id.ooc_tmpdir, MUMPSTempDataFile);//字符串赋值，还挺麻烦233
+        strcpy(this->id.ooc_prefix,"job_pyCall_");
+        //rm -f /mnt/f/temp/mumps_data/job_pyCall_*
+        this->id.ICNTL(22) = 1;//Out-of-core factorization and solve phases.
+        this->id.ICNTL(32) = 1;//performs the forward elimination during the factorization (JOB=2).
+        std::cout<<"    rhsSize>800,000, Out-of-core factorization and solve phases."<<std::endl;
+        std::cout<<"    files in /mnt/f/temp/mumps_data/job_pyCall_*"<<std::endl;
+        }
+    }
+    
+    /* No outputs */
+    this->id.ICNTL(1)=-1; this->id.ICNTL(2)=-1; this->id.ICNTL(3)=-1; this->id.ICNTL(4)=0;//infomation output
+    this->id.ICNTL(5)=0; //(default)assembled format. input Matrix is assembled
+    this->id.ICNTL(18)=0; //the input matrix is centralized on the host
+    /* Call the MUMPS package (analyse, factorization and solve). */
+    this->id.ICNTL(28)=2;//0:auto; 1:sequential computation; 2:parallel computation
+    this->id.ICNTL(29)=2;//0:auto; 1:PT-SCOTCH; 2:ParMetis
+    this->id.ICNTL(16)=0;//设置线程数量，设置为0是自动设置
+    //矩阵分析job==1和矩阵分解==2
+    //job4 =job1+job2
+    this->id.job = 4;
+    zmumps_c(&this->id);
+    this->isAnalysised = true;
+    this->isFactorised = true;
 };
 
 #endif
