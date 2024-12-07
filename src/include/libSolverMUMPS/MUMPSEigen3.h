@@ -45,6 +45,7 @@ class MUMPSEigenSolver{
         ZMUMPS_COMPLEX *a= nullptr; //elemValues
         int isAnalysised = 0;
         int isFactorised = 0;
+        std::vector<bool> isProvideRhs; //是否提供右端向量_host使用
         Eigen::SparseMatrix<COMPLEX128_t> sparseMatrix; //矩阵A
         MUMPSEigenSolver(){};
         MUMPSEigenSolver(MPI_Comm mpiComm, const bool &isSymmetric);
@@ -257,37 +258,29 @@ inline void MUMPSEigenSolver::solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved,
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     Eigen::MatrixXcd ydelta_xsloved_all(ydelta_xsloved.size(), size);
     MPI_Datatype complex_type;
-    MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
+    MPI_Type_contiguous(2, MPI_DOUBLE, &complex_type);
     MPI_Type_commit(&complex_type);
     if (rank == 0) {
         //recive data
-        MPI_Gather(&ydelta_xsloved.data()[0], ydelta_xsloved.size(), complex_type, ydelta_xsloved_all.data(), ydelta_xsloved.size()*size, complex_type, 0, MPI_COMM_WORLD);
+        MPI_Gather(ydelta_xsloved.data(), ydelta_xsloved.size(), complex_type, ydelta_xsloved_all.data(), ydelta_xsloved.size(), complex_type, 0, MPI_COMM_WORLD);
+    }else{
+        //send data to host
+        MPI_Gather(ydelta_xsloved.data(), ydelta_xsloved.size(), complex_type, NULL, ydelta_xsloved.size(), complex_type, 0, MPI_COMM_WORLD);
+    }
+    if (rank == 0) {
         this->id.nrhs = size; //set nrhs
         this->id.lrhs = ydelta_xsloved.size();
         this->id.rhs = (ZMUMPS_COMPLEX*)ydelta_xsloved_all.data();
-    }else{
-        //send data to host
-        MPI_Gather(&ydelta_xsloved.data()[0], ydelta_xsloved.size()*size, complex_type, NULL, 0, complex_type, 0, MPI_COMM_WORLD);
     }
     this->id.job = 3;//solve and save to rhs
     zmumps_c(&this->id);
 //发送数据出去
-    if (rank == 0) {
-        MPI_Scatter(&ydelta_xsloved_all.data()[0], ydelta_xsloved.size(), complex_type, &ydelta_xsloved.data()[0], ydelta_xsloved.size(), complex_type, 0, MPI_COMM_WORLD);
-    }else{
-        MPI_Scatter(NULL, 0, complex_type, &ydelta_xsloved.data()[0], ydelta_xsloved.size(), complex_type, 0, MPI_COMM_WORLD);
-    }
-
-    int error = 0;
-    if (this->id.infog[0]<0) {
+    MPI_Scatter(ydelta_xsloved_all.data(), ydelta_xsloved.size(), complex_type, ydelta_xsloved.data(), ydelta_xsloved.size(), complex_type, 0, MPI_COMM_WORLD);
+    if (this->myid == 0 && this->id.infog[0]<0) {
         printf(" (job 1, PROC %d) ERROR RETURN: \tINFOG(1)= %d\n\t\t\t\tINFOG(2)= %d\n",
             this->myid, this->id.infog[0], this->id.infog[1]);
-        error = 1;
-    }
-    if (this->myid == 0 && error) {
         printf("    An error has occured, please check error code returned by MUMPS.\n");
     }
-
 }
 void MUMPSEigenSolver::analysisAndFactorization()
 {

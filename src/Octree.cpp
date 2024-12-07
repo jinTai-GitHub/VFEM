@@ -782,7 +782,11 @@ Octree::Octree(vec3 center,COMPLEX128_t metrial, vec3 halfSize, uint64_t maxDept
     this->edgeIndexVersion = 0;
     this->minDepth = minDepth;
     this->halfSize = halfSize;
-    printf("halfSize: %.4f, %.4f, %.4f\n", this->halfSize.x, this->halfSize.y, this->halfSize.z);
+    int rank;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    if (rank == 0) {
+        printf("halfSize: %.4f, %.4f, %.4f\n", this->halfSize.x, this->halfSize.y, this->halfSize.z);
+    }
     this->center = center;
     //初始化八个顶点
     for (int idx = 0; idx < 8; ++idx) {
@@ -992,8 +996,6 @@ void Octree::updateTotalLeafEdgeIndex()
         addID++;
     }
     edgePtrList.clear();
-    printf("grid totalCell Num: %lld\n", this->totalLeafCellPtr.size());
-    printf("finished set edge Index, total Edge num: %lld\n", this->totalIndexEdgeNum);
     //设置新的顶点指针数组
     this->totalVertexPtr = new vec3*[vertexPtrList.size()];
     addID=0;
@@ -1002,7 +1004,13 @@ void Octree::updateTotalLeafEdgeIndex()
         addID++;
     }
     vertexPtrList.clear();
-    printf("finished set vertex Index, total vertex num: %lld\n", this->totalVertexNum);
+    int rank;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    if(rank==0){
+        printf("grid totalCell Num: %lld\n", this->totalLeafCellPtr.size());
+        printf("finished set edge Index, total Edge num: %lld\n", this->totalIndexEdgeNum);
+        printf("finished set vertex Index, total vertex num: %lld\n", this->totalVertexNum);
+    }
 }
 
 void Octree::setEdgeConstrainType(uint64_t edgeConstrainType){

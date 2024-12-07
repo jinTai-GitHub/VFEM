@@ -114,7 +114,8 @@
         "nonlinearoptimization": "cpp",
         "resumable": "cpp",
         "future": "cpp",
-        "*.expression": "cpp"
+        "*.expression": "cpp",
+        "*.evaluator": "cpp"
     },
     "cmake.configureOnOpen": true,
     "cmake.ignoreCMakeListsMissing": true,

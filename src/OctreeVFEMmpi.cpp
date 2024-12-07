@@ -3,7 +3,9 @@ OctreeVFEMmpi::OctreeVFEMmpi(vec3 center, COMPLEX128_t metrial, vec3 halfSize, u
     this->ElecFieldPrimary= nullptr;
     this->ElecFieldSecondary= nullptr;
 }
-OctreeVFEMmpi::~OctreeVFEMmpi(){
+
+OctreeVFEMmpi::~OctreeVFEMmpi()
+{
 }
 
 void OctreeVFEMmpi::setSource(const Eigen::Vector3d &sourceDipoleLoc,const Eigen::Vector3d &sourceDipoleDir,const double &magMoment,const bool &isMagDipole, const std::vector<double> &sourceFreqs)
@@ -503,8 +505,6 @@ void OctreeVFEMmpi::updateIndex()
         addID++;
     }
     edgePtrList.clear();
-    printf("grid totalCell Num: %lld\n", this->totalLeafCellPtr.size());
-    printf("finished set edge Index, total Edge num: %lld\n", this->totalIndexEdgeNum);
     //设置新的顶点指针数组
     this->totalVertexPtr = new vec3*[vertexPtrList.size()];
     addID=0;
@@ -513,7 +513,13 @@ void OctreeVFEMmpi::updateIndex()
         addID++;
     }
     vertexPtrList.clear();
-    printf("finished set vertex Index, total vertex num: %lld\n", this->totalVertexNum);
+    int rank;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    if(rank==0){
+        printf("grid totalCell Num: %lld\n", this->totalLeafCellPtr.size());
+        printf("finished set edge Index, total Edge num: %lld\n", this->totalIndexEdgeNum);
+        printf("finished set vertex Index, total vertex num: %lld\n", this->totalVertexNum); 
+    }
 }
 
 void OctreeVFEMmpi::assembleSystemMatrx_new(bool IsSymmetric, bool isEvalAdjoint)
@@ -1955,16 +1961,11 @@ void OctreeVFEMmpi::evalSystemPrimaryField_MagSource(AEMSourceInfo &sourceInfo, 
                             -sourceInfo.sourceLoc[1],
                             0.5*this->totalEdgesPtr[idx]->startPtr->z
                             +0.5*this->totalEdgesPtr[idx]->endPtr->z
-                            -sourceInfo.sourceLoc[2],
+                            -sourceInfo.sourceLoc[2];
             edgeDir<<this->totalEdgesPtr[idx]->endPtr->x-this->totalEdgesPtr[idx]->startPtr->x,
                         this->totalEdgesPtr[idx]->endPtr->y-this->totalEdgesPtr[idx]->startPtr->y,
                         this->totalEdgesPtr[idx]->endPtr->z-this->totalEdgesPtr[idx]->startPtr->z;
             edgeDir.normalize();
-            // greenFuncField(Eigen::Map<Eigen::Vector3d>(&(this->sourceDipoleDir[0])),
-            //     Eigen::Map<Eigen::Vector3d> (&relaRece_XYZ[0]),
-            //     Eigen::Map<Eigen::Vector3cd> (&outField3d[0]),
-            //     this->backgroundEC.real(), this->sourceFreqs.back(),
-            //     this->magMoment, evalMagneticField);
             greenFuncField(Eigen::Map<Eigen::Vector3d>(&sourceInfo.sourceDir[0]),
                 Eigen::Map<Eigen::Vector3d> (&relaRece_XYZ[0]),
                 Eigen::Map<Eigen::Vector3cd> (&outField3d[0]),
@@ -2238,104 +2239,113 @@ void OctreeVFEMmpi::solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenS
     this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (sourceInfo.jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matRhsAdjoint_solvedViT);
     delete[] rhsAdjoint;
 }
-
 void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
 {
-    std::vector<double> freqs;
-    double evalPt_time, total_time; //计算时间
-    this->isEvalAdjoint = isEvalAdjoint;
-    this->simulationPPM.resize(3, this->multiSourceNum*this->multiFreqNum);
-    this->simulationHs.resize(3, this->multiSourceNum*this->multiFreqNum);
-    this->simulationHp.resize(3, this->multiSourceNum*this->multiFreqNum);
-    this->yPred.resize(this->multiSourceNum*this->multiFreqNum,1);
-    if(isEvalAdjoint){
-        this->matJacobi_E.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
-        this->matJacobi_L.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
+    int rank,size,task,MPIerr;
+    if(MPI_Comm_size(MPI_COMM_WORLD, &size)) std::cout<<"MPI_Comm_size failed\n"<<std::endl;
+    if(MPI_Comm_rank(MPI_COMM_WORLD, &rank)) std::cout<<"MPI_Comm_rank failed\n"<<std::endl;
+    if(rank ==0){//root //请求同通信子的其它节点一起来这个函数 //初始化汇总信息
+        task = 1+(int)isEvalAdjoint;
+        int tagForThem =0;
+        for (int dest=1; dest<size; dest++){//点对点通信，发送任务
+            MPI_Send(&task, 1, MPI_INT, dest, tagForThem, MPI_COMM_WORLD);
+        }
+        //root 初始化汇总信息
+        this->isEvalAdjoint = isEvalAdjoint;
+        this->simulationPPM.resize(3, this->multiSourceNum*this->multiFreqNum);
+        this->simulationHs.resize(3, this->multiSourceNum*this->multiFreqNum);
+        this->simulationHp.resize(3, this->multiSourceNum*this->multiFreqNum);
+        this->yPred.resize(this->multiSourceNum*this->multiFreqNum,1);
+        if(isEvalAdjoint){
+            this->matJacobi_E.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
+            this->matJacobi_L.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
+        }
     }
+    MPI_Barrier(MPI_COMM_WORLD);
+    printf("rank: %2d/%2d, runTotalSimulation\n", rank, size);
     evalTimeInfoChrono("runTotalSimulation");
     bool isEvalTwoPart = true;
-    int rank,size,task;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    MPI_Comm_size(MPI_COMM_WORLD, &size);
-    this->idFreqLocal.reserve(size);
-    this->idSourceLocal.reserve(size);
-    this->checkConstrain();    
+    this->checkConstrain();
     this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
-//写入共享内存
-    this->createSharedMemory();
-//发送到每个进程，获取共享内存
-    task=-10;
-    for (uint64_t rank = 1; rank < size; rank++){
-        MPI_Send(&task, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
-    }
-    MPI_Barrier(MPI_COMM_WORLD);//等待任务完成
-    for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
-//发送到每个进程，初始化mumps
-        task = -1;
-        for (uint64_t rank = 1; rank < size; rank++){
-            MPI_Send(&task, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
-        }
-        MPI_Barrier(MPI_COMM_WORLD);//等待任务完成
+    for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){        
         MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
+        if (rank==0) mumpsSolver.isProvideRhs.reserve(size);//host 增加参数来控制每个进程是否提供RHS
         this->assembleSystemMatrx_twoPart_Amat(mumpsSolver, this->multi_freqsForEachSource.coeff(idFreq));
 //发送到每个进程，执行分解
-        task = -4;
-        for (uint64_t rank = 1; rank < size; rank++){
-            MPI_Send(&task, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
-        }
-        MPI_Barrier(MPI_COMM_WORLD);//等待任务完成
         mumpsSolver.analysisAndFactorization();
-        PRINT_LINE_NUMBER();
 //把多源任务动态发送到每个进程
 //统计出多少次循环能计算完
-        int LOOP = this->multiSourceNum/size + (int)this->multiSourceNum%size;
-        int idPt = 0;
+        int LOOP = this->multiSourceNum/size + (this->multiSourceNum%size==0?0:1);
         for (int loop = 0; loop < LOOP; loop++){
-            //把任务分发给不同的进程
-            // 自己执行一份
+            //计算本节点应该执行的任务
+            int idPt = loop*size + rank;
+            if (idPt >= this->multiSourceNum) idPt = 0;//本节点已经计算完，重复计算一个测点0占位吧
+            if (rank == 0) {//统计一下哪些线程是有效的
+                mumpsSolver.isProvideRhs[0] = true;//主线程提供数据，不提供的话不会进入本LOOP
+                for (uint64_t dest = 1; dest < size; dest++){
+                    int taskDest = dest+ idPt+idFreq*this->multiSourceNum;
+                    if (taskDest < this->multiSourceNum*this->multiFreqNum){
+                        mumpsSolver.isProvideRhs[dest] = true;//该线程提供数据
+                    }else{
+                        mumpsSolver.isProvideRhs[dest] = false;//该线程不提供数据
+                    }
+                }
+            }//endRoot isProvideRhs
             AEMSourceInfo sourceInfo((bool) this->multiSource_IsMagDipole.coeff(idPt),
                                     this->multi_freqsForEachSource.coeff(idFreq),
                                     this->multi_momentForEachSource.coeff(idFreq),
                                     this->multiSource_Loc.col(idPt),this->multiSource_Dir.col(idPt),
                                     this->multiTarget_Loc.col(idPt),this->multiTarget_Dir.col(idPt),
                                     this->integralRangeForMultiPoint);
-            PRINT_LINE_NUMBER();
             this->computeSingleSource(sourceInfo, isEvalAdjoint);
-            PRINT_LINE_NUMBER();
-            idPt++;
-            for (uint64_t rank = 1; rank < size; rank++){
-                task = idPt;
-                this->idFreqLocal[rank] = idFreq;
-                this->idSourceLocal[rank] = idPt;
-                MPI_Send(&task, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
-                idPt++;
-            }
-            // 等待所有进程完成任务
-            PRINT_LINE_NUMBER();
-            MPI_Barrier(MPI_COMM_WORLD);
-            //发送到每个进程，执行求解
-            task = -3;
-            for (uint64_t rank = 1; rank < size; rank++){
-                MPI_Send(&task, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
-            }
-            MPI_Barrier(MPI_COMM_WORLD);
             this->solveWithMUMPS(sourceInfo, mumpsSolver);//调用求解器求解
             this->eval_PPM_withIEmat(sourceInfo);//不耗时
-            this->simulationPPM.col(idPt*this->multiFreqNum+idFreq) << sourceInfo.obsPPM3d.coeff(0), sourceInfo.obsPPM3d.coeff(1), sourceInfo.obsPPM3d.coeff(2);
-            this->simulationHs.col(idPt*this->multiFreqNum+idFreq) << sourceInfo.obsHs3d.coeff(0), sourceInfo.obsHs3d.coeff(1), sourceInfo.obsHs3d.coeff(2);
-            this->simulationHp.col(idPt*this->multiFreqNum+idFreq) << sourceInfo.obsHp3d.coeff(0), sourceInfo.obsHp3d.coeff(1), sourceInfo.obsHp3d.coeff(2);
-            this->yPred.coeffRef(idPt*this->multiFreqNum+idFreq) = sourceInfo.receiverDir.dot(sourceInfo.obsHs3d);
-            if(isEvalAdjoint){
-                task = -6;
-                for (uint64_t rank = 1; rank < size; rank++){
-                    MPI_Send(&task, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
+            //汇总数据
+            Eigen::VectorXcd gatherData(10);
+            gatherData<<sourceInfo.obsPPM3d.coeff(0), sourceInfo.obsPPM3d.coeff(1), sourceInfo.obsPPM3d.coeff(2),
+                                sourceInfo.obsHs3d.coeff(0), sourceInfo.obsHs3d.coeff(1), sourceInfo.obsHs3d.coeff(2),
+                                sourceInfo.obsHp3d.coeff(0), sourceInfo.obsHp3d.coeff(1), sourceInfo.obsHp3d.coeff(2),
+                                sourceInfo.receiverDir.dot(sourceInfo.obsHs3d);
+            // std::cout<<idPt<<": "<<gatherData.transpose()<<std::endl;
+            MPI_Datatype complex_type;
+            MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
+            MPI_Type_commit(&complex_type);
+            if (rank == 0) {//主线程汇总数据
+                Eigen::MatrixXcd gatherDataALL(10, size);
+                MPI_Gather(gatherData.data(), gatherData.size(), complex_type, gatherDataALL.data(), gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
+                for (uint64_t dest = 0; dest < size; dest++){
+                    if(!mumpsSolver.isProvideRhs[dest]) break;//如果不提供数据，就不用循环了
+                    int dataCol = idFreq*this->multiSourceNum+idPt+dest;
+                    this->simulationPPM.col(dataCol) << gatherDataALL.coeff(0,dest), gatherDataALL.coeff(1,dest), gatherDataALL.coeff(2,dest);
+                    this->simulationHs.col(dataCol) << gatherDataALL.coeff(3,dest), gatherDataALL.coeff(4,dest), gatherDataALL.coeff(5,dest);
+                    this->simulationHp.col(dataCol) << gatherDataALL.coeff(6,dest), gatherDataALL.coeff(7,dest), gatherDataALL.coeff(8,dest);
+                    this->yPred.coeffRef(dataCol) = gatherDataALL.coeff(9,dest);
+                    std::cout<<idPt+dest<<": "<<gatherDataALL.col(dest).transpose()<<std::endl;
                 }
-                this->solveWithMUMPSAdjoint(sourceInfo, mumpsSolver);//调用求解器求解
-                this->matJacobi_E.row(idPt*this->multiFreqNum+idFreq) << sourceInfo.jacobi_E_vecT;
-                this->matJacobi_L.row(idPt*this->multiFreqNum+idFreq) << sourceInfo.jacobi_L_vecT;
+            }else{//其他线程发送数据
+                MPI_Gather(gatherData.data(), gatherData.size(), complex_type, NULL, gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
             }
-            MPI_Barrier(MPI_COMM_WORLD);
-        }
+            if(isEvalAdjoint){
+                this->solveWithMUMPSAdjoint(sourceInfo, mumpsSolver);//调用求解器求解
+                // 接收数据
+                Eigen::MatrixXcd gatherMatrix(this->modelSize, 2);
+                gatherMatrix.col(0) = sourceInfo.jacobi_E_vecT;
+                gatherMatrix.col(1) = sourceInfo.jacobi_L_vecT;
+                MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, gatherMatrix.data(), this->modelSize*2*size, complex_type, 0, MPI_COMM_WORLD);
+                if (rank == 0) {//主线程汇总数据
+                    Eigen::MatrixXcd gatherMatrixALL(this->modelSize, 2*size);
+                    MPI_Gather(gatherMatrix.data(), gatherMatrix.size()*2, complex_type, gatherMatrixALL.data(), gatherMatrix.size()*2, complex_type, 0, MPI_COMM_WORLD);
+                    for (uint64_t dest = 0; dest < size; dest++){
+                        if(!mumpsSolver.isProvideRhs[dest]) break;//如果不提供数据，就不用循环了
+                        int dataRow = idFreq*this->multiSourceNum+idPt+dest;
+                        this->matJacobi_E.row(dataRow) = gatherMatrix.col(2*dest);
+                        this->matJacobi_L.row(dataRow) = gatherMatrix.col(2*dest+1);
+                    }
+                }else{//其他线程发送数据
+                    MPI_Gather(gatherMatrix.data(), gatherMatrix.size()*2, complex_type, NULL, gatherMatrix.size()*2, complex_type, 0, MPI_COMM_WORLD);
+                }
+            }//end if(isEvalAdjoint)
+        }//end for (int loop = 0; loop < LOOP; loop++)
     }//end for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++)
     evalTimeInfoChrono("runTotalSimulation", true);
 }

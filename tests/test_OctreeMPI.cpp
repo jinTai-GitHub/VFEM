@@ -41,37 +41,26 @@ COMPLEX128_t cellEC_obj001(double x, double y, double z) {
         return 1e-6;
     }
 }
-
-void test_Obj001_multiPtMPI(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
+void makeOctree_obj001(OctreeVFEMmpi &octree){
     double halfXYZ = 1.25*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
-    OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
     double rangeXYZ[6]={-160, 160, -20, 20, -5, 5};
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, groundRange);
     double rangeObj001[6]={-10, 10,-100,100, 50, 125};
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1.0, rangeObj001, 6, obj001);
-    // double rangeSource[6]={-160, 160, -5, 5, -25,-15};
-    // octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1e-6, rangeSource, 6, sourceDiv_obj001);
     octree.subdivideByECcheck(1e-2, maxDepth, 2);
     octree.subdivideBalanced();
-    //==========================================
-    //矢量有限元计算测试
-    //==========================================
     octree.setMetrialWithFunc(cellEC_obj001); 
-    if (isNewPlan){
-        octree.updateIndex();
-    }else{
-        octree.updateTotalLeafEdgeIndex();
-    }
-    char *outGrid = "./outs/testOctree.vtk";
-    octree.toVTKFile(outGrid);
-    std::cout<<"outGrid is:"<<outGrid<<std::endl;
+    octree.updateIndex();
+}
 
+void setTotalSource_obj001(OctreeVFEMmpi &octree){
     uint64_t nPt = 1;
     uint64_t nFreqs = 1;
+    bool runLoop = true;
     if (runLoop){
         nPt=31;
     }
@@ -115,13 +104,41 @@ void test_Obj001_multiPtMPI(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
     octree.setBackgroundEC(1e-6);
     octree.setIntegralRangeForMultiPoint(-600, 600, -600, 600, 0, 400);//x_min, x_max, y_min, y_max, z_min, z_max
+    delete[] multiTarget_Dir;
+    delete[] multiSource_IsMagDipole;
+    delete[] multiSource_Dir;
+    delete[] multiSource_Loc;
+    delete[] multiTarget_Loc;
+    delete[] multi_momentForEachSource;
+    delete[] multi_freqsForEachSource;
+}
+
+void test_Obj001_multiPtMPI_hostProcess(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
+    double halfXYZ = 1.25*std::pow(2,10);
+    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
+    vec3 center(0., 0., 0.);
+    int64_t maxDepth=20;//6
+    int64_t minDepth=4;
+    OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
+    makeOctree_obj001(octree);
+    char *outGrid = "./outs/testOctree.vtk";
+    octree.toVTKFile(outGrid);
+    std::cout<<"outGrid is:"<<outGrid<<std::endl;
+
+/////////////////////////////////////////////////////
+    uint64_t nPt = 1;
+    uint64_t nFreqs = 1;
+    if (runLoop){
+        nPt=31;
+    }
+    setTotalSource_obj001(octree);
     bool IsSymmetric=true;
     PRINT_LINE_NUMBER();
     int rank, size;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
-    printf("MPI rank %d/%d\n", rank, size);
     octree.runMultiPointParallel(IsSymmetric, isEvalAdjoint);
+    // octree.runMultiPointSimulation(IsSymmetric, isEvalAdjoint);
     PRINT_LINE_NUMBER();
     COMPLEX128_t *outField = new COMPLEX128_t[3*nPt*nFreqs];
     octree.getSimulationRes(Eigen::Map<Eigen::MatrixXcd> (outField, 3, nPt*nFreqs));
@@ -145,15 +162,48 @@ void test_Obj001_multiPtMPI(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
     std::cout << "========================================" << std::endl;
     std::cout << "========!!!   Quest Clear   !!!=========" << std::endl;
     std::cout << "========================================" << std::endl;
-    delete[] multiTarget_Dir;
-    delete[] multiSource_IsMagDipole;
-    delete[] multiSource_Dir;
-    delete[] multiSource_Loc;
-    delete[] multiTarget_Loc;
-    delete[] multi_momentForEachSource;
-    delete[] multi_freqsForEachSource;
     delete[] outField;
 }
+
+void test_Obj001_multiPtMPI_localProcess(int &rank, int &size){
+    // 其他进程接收任务
+    bool isSysmmetric=true;
+    MUMPSEigenSolver MUMPSsolver;
+    AEMSourceInfo* sourceInfo=nullptr;
+    TCHAR octreeName[]=TEXT("MySharedMemoryOTREE");
+    HANDLE octreeMapFile;
+    LPVOID lpBaseAddress;
+    OctreeVFEMmpi *octreeHost;
+    double halfXYZ = 1.25*std::pow(2,10);
+    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
+    vec3 center(0., 0., 0.);
+    int64_t maxDepth=20;//6
+    int64_t minDepth=4;
+    OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
+    makeOctree_obj001(octree);//生成和主进程一致的octree
+    setTotalSource_obj001(octree);
+    while (1){
+        int task;
+        MPI_Status status;
+        int root = 0;
+        int tagIcan = 0;
+        //等待任务
+        printf("rank %d wait task...\n", rank);
+        MPI_Recv(&task, 1, MPI_INT, root, tagIcan, MPI_COMM_WORLD, &status);
+        printf("rank %d received task %d\n", rank, task);
+        if (task == 1 || task==2) {//run 并行任务
+            octree.runMultiPointParallel(true, task==2);
+        }else if (task == -1) {//初始化mumps
+            break;
+        }else{
+            continue;
+        }
+    }
+    UnmapViewOfFile(lpBaseAddress);
+    CloseHandle(octreeMapFile);
+    printf("Process %d finished.\n", rank);
+}
+
 
 int main(int argc, char** argv) {
     bool isNewPlan=true;
@@ -164,87 +214,18 @@ int main(int argc, char** argv) {
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     if (rank == 0) {
-        test_Obj001_multiPtMPI(isNewPlan, true, false);
+        test_Obj001_multiPtMPI_hostProcess(isNewPlan, true, false);
     }else{
-        // 其他进程接收任务
-        bool isSysmmetric=true;
-        MUMPSEigenSolver MUMPSsolver;
-        OctreeVFEMmpi* octreeHost;
-        AEMSourceInfo* sourceInfo=nullptr;
-        TCHAR octreeName[]=TEXT("MySharedMemoryOTREE");
-        HANDLE octreeMapFile;
-        LPVOID lpBaseAddress;
-        while(1){
-            int task;
-            //等待任务
-            MPI_Barrier(MPI_COMM_WORLD);
-            MPI_Recv(&task, 1, MPI_INT, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-            if (task == -1) {//初始化mumps
-                MUMPSsolver.mumpsInit(MPI_COMM_WORLD, isSysmmetric);
-                MPI_Send(&task, 1, MPI_INT, 0, 1, MPI_COMM_WORLD);
-                continue;
-            }else if (task == -2) {//结束mumps求解器
-                MUMPSsolver.mumpsEnd();
-                MPI_Send(&task, 1, MPI_INT, 0, 1, MPI_COMM_WORLD);
-                continue;
-            }else if (task == -3) {//正演
-                octreeHost->solveWithMUMPS(sourceInfo[0], MUMPSsolver);
-                MPI_Send(&task, 1, MPI_INT, 0, 1, MPI_COMM_WORLD);
-                continue;
-            }else if (task == -4) {//执行分析分解
-                MUMPSsolver.analysisAndFactorization();
-                MPI_Send(&task, 1, MPI_INT, 0, 1, MPI_COMM_WORLD);
-                continue;
-            }else if (task == -6) {//伴随正演
-                octreeHost->solveWithMUMPSAdjoint(sourceInfo[0], MUMPSsolver);
-                MPI_Send(&task, 1, MPI_INT, 0, 1, MPI_COMM_WORLD);
-                continue;
-            }else if (task == -10) {//获取网格
-                // 访问共享内存中的类实例
-                octreeMapFile = OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, octreeName);
-                if (octreeMapFile == NULL) {
-                    std::cerr << "OpenFileMapping failed (" << GetLastError() << ")\n";
-                }
-                lpBaseAddress = MapViewOfFile(
-                    octreeMapFile,               // 共享内存的句柄
-                    FILE_MAP_ALL_ACCESS,    // 访问权限
-                    0,                      // 高位偏移量
-                    0,                      // 低位偏移量
-                    sizeof(OctreeVFEMmpi));       // 映射的大小
-                if (lpBaseAddress == NULL) {
-                    std::cerr << "MapViewOfFile failed (" << GetLastError() << ")\n";
-                    CloseHandle(octreeMapFile);
-                }
-                octreeHost = static_cast<OctreeVFEMmpi*>(lpBaseAddress);
-                MPI_Send(&task, 1, MPI_INT, 0, 1, MPI_COMM_WORLD);
-                continue;
-            }else if(task >=0){//任务id
-                if (sourceInfo != nullptr) {
-                    delete sourceInfo;
-                }
-                PRINT_LINE_NUMBER();
-                int idPt = octreeHost->idSourceLocal[rank];
-                int idFreq = octreeHost->idFreqLocal[rank];
-                PRINT_LINE_NUMBER();
-                sourceInfo = new AEMSourceInfo((bool) octreeHost->multiSource_IsMagDipole.coeff(idPt),
-                                    octreeHost->multi_freqsForEachSource.coeff(idFreq),
-                                    octreeHost->multi_momentForEachSource.coeff(idFreq),
-                                    octreeHost->multiSource_Loc.col(idPt),
-                                    octreeHost->multiSource_Dir.col(idPt),
-                                    octreeHost->multiTarget_Loc.col(idPt),
-                                    octreeHost->multiTarget_Dir.col(idPt),
-                                    octreeHost->integralRangeForMultiPoint);
-                PRINT_LINE_NUMBER();
-                octreeHost->computeSingleSource(sourceInfo[0], false);
-                PRINT_LINE_NUMBER();
-                MPI_Send(&task, 1, MPI_INT, 0, 1, MPI_COMM_WORLD);
-                continue;
-            }
-        }
-        UnmapViewOfFile(lpBaseAddress);
-        CloseHandle(octreeMapFile);
-        printf("Process %d finished.\n", rank);
+        test_Obj001_multiPtMPI_localProcess(rank, size);
     }
+    if (rank == 0) {//终止其他节点的循环
+        int tagForThem =0;
+        int task = -1;
+        for (int dest=1; dest<size; dest++){//点对点通信，发送任务
+            MPI_Send(&task, 1, MPI_INT, dest, tagForThem, MPI_COMM_WORLD);
+        }
+    }
+    MPI_Finalize();
     return 0;
 }
 
