@@ -168,12 +168,10 @@ void test_Obj001_multiPtMPI_hostProcess(bool isNewPlan, bool runLoop, bool isEva
 void test_Obj001_multiPtMPI_localProcess(int &rank, int &size){
     // 其他进程接收任务
     bool isSysmmetric=true;
-    MUMPSEigenSolver MUMPSsolver;
-    AEMSourceInfo* sourceInfo=nullptr;
-    TCHAR octreeName[]=TEXT("MySharedMemoryOTREE");
-    HANDLE octreeMapFile;
-    LPVOID lpBaseAddress;
-    OctreeVFEMmpi *octreeHost;
+    // TCHAR octreeName[]=TEXT("MySharedMemoryOTREE");
+    // HANDLE octreeMapFile;
+    // LPVOID lpBaseAddress;
+    // OctreeVFEMmpi *octreeHost;
     double halfXYZ = 1.25*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
@@ -199,8 +197,8 @@ void test_Obj001_multiPtMPI_localProcess(int &rank, int &size){
             continue;
         }
     }
-    UnmapViewOfFile(lpBaseAddress);
-    CloseHandle(octreeMapFile);
+    // UnmapViewOfFile(lpBaseAddress);
+    // CloseHandle(octreeMapFile);
     printf("Process %d finished.\n", rank);
 }
 
