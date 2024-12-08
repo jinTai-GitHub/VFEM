@@ -243,7 +243,7 @@ void OctreeVFEMmpi::solveWithMUMPS(bool IsSymmetric, bool showInfo, bool isEvalA
         ///////////////////////////////////////////////////////////////////////////
         //plan B 直接计算
         
-        this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (this->jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matSolvedViT);
+        this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (this->jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matSolvedViT, this->sourceFreqs.back());
         
     }//end Adjoint
     delete[] solvedX;
@@ -267,7 +267,7 @@ void OctreeVFEMmpi::solveWithMUMPS(MUMPSEigenSolver &solver, bool isEvalAdjoint)
         //求解结果 viT直接保存在rhsAdjoint
         solver.solve(Eigen::Map<Eigen::VectorXcd> (this->rhsAdjoint, this->zipSize));
         //plan B 直接计算 jacobi.row(i) = vi Gi
-        this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (this->jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matRhsAdjoint_solvedViT);
+        this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (this->jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matRhsAdjoint_solvedViT, this->sourceFreqs.back());
         delete[] this->rhsAdjoint;
     }//end Adjoint
 }
@@ -928,7 +928,7 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart_Brhs(double &Frequency)
     matRHS = coeff_rhsFreq*(this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose()*Ep_total;
 }
 
-void OctreeVFEMmpi::evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> jacobi_E_vecT, Eigen::Map<Eigen::MatrixXcd> solvedEsd, Eigen::Map<Eigen::MatrixXcd> solvedvT)
+void OctreeVFEMmpi::evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> jacobi_E_vecT, Eigen::Map<Eigen::MatrixXcd> solvedEsd, Eigen::Map<Eigen::MatrixXcd> solvedvT, double &Frequency)
 {
     assert(this->totalLeafCellPtr.size()>0);
     jacobi_E_vecT.setZero();//伴随矩阵的某一个行。初始化为0
@@ -949,14 +949,15 @@ void OctreeVFEMmpi::evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> jacobi_E_vecT, 
     int64_t indexMod=0;
     double mu = M_mu0*1.0;//暂时mu全部单元统一，后续可以更新在material中
     //遍历模型单元
+    PRINT_LINE_NUMBER();
     for(auto cellPtr: this->modCellsPtr){
         cellEC  = this->materials[this->MODEL][indexMod];//模型单元电导率被设置在了material中this->MODEL(or ->TOTAL)中
         cellEdgePtr.clear();
         cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);
         matSize = cellMatFT.cols();
-        coeff_m = 1.0i*2.0*M_PI*this->sourceFreqs.back()*mu*cellEC;
-        coeff_rhs = -1.0i*2.0*M_PI*this->sourceFreqs.back()*mu*(cellEC - this->backgroundEC);//移动到右边后多了个负号
-        coeff_rhsAdjoint = -1.0i*2.0*M_PI*this->sourceFreqs.back()*mu;
+        // coeff_m = 1.0i*2.0*M_PI*Frequency*mu*cellEC;
+        // coeff_rhs = -1.0i*2.0*M_PI*Frequency*mu*(cellEC - this->backgroundEC);//移动到右边后多了个负号
+        coeff_rhsAdjoint = -1.0i*2.0*M_PI*Frequency*mu;
         matM.resize(matSize, matSize);
         matM = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matM_depth[cellPtr->depth]*cellMatFT;
         
@@ -2110,21 +2111,21 @@ void OctreeVFEMmpi::solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &
         solver.solve(Eigen::Map<Eigen::VectorXcd> (rhsAdjoint, this->zipSize));
         //plan B 直接计算 jacobi.row(i) = vi Gi
         sourceInfo.jacobi_E_vecT.resize(1, this->modelSize);
-        this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (sourceInfo.jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matRhsAdjoint_solvedViT);
+        this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (sourceInfo.jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matRhsAdjoint_solvedViT, sourceInfo.frequency);
         delete[] rhsAdjoint;
     }//end Adjoint
 }
 
-void OctreeVFEMmpi::eval_PPM_withIEmat(AEMSourceInfo &sourceInfo)
+void OctreeVFEMmpi::eval_PPM_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdjoint)
 {
-    this->eval_Hs_withIEmat(sourceInfo);
+    this->eval_Hs_withIEmat(sourceInfo, isEvalAdjoint);
     this->eval_Hp(sourceInfo);
     for (int i=0; i<3; i++){
         sourceInfo.obsPPM3d.coeffRef(i) = 1e6*sourceInfo.obsHs3d.coeffRef(i)/sourceInfo.obsHp3d.coeffRef(2).real();
     }
 }
 
-void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo)
+void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdjoint)
 {
     Eigen::Map<Eigen::MatrixXcd> Hs(sourceInfo.obsHs3d.data(), 3, 1);
     Eigen::Map<Eigen::MatrixXcd> EsTotal(sourceInfo.ElecFieldSecondary.data(), this->unZipSize, 1);
@@ -2137,9 +2138,9 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo)
     COMPLEX128_t *bgEC = new COMPLEX128_t[this->modelSize]{this->backgroundEC};
     Eigen::Map<Eigen::MatrixXcd> bgModSigma(bgEC, this->modelSize, 1);
     Eigen::MatrixXcd vecDeltaSigma = vecModSigma - bgModSigma;
-    if(this->isEvalAdjoint){
+    if(isEvalAdjoint){
         Eigen::MatrixXcd matIE_jacobi = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose();
-        sourceInfo.jacobi_L_vecT = this->receiverDir.transpose()*matIE_jacobi;
+        sourceInfo.jacobi_L_vecT = sourceInfo.receiverDir.transpose()*matIE_jacobi;
         Hs = matIE_jacobi*vecDeltaSigma;
     }else{
         Hs = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
@@ -2234,11 +2235,84 @@ void OctreeVFEMmpi::solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenS
     //求解结果 viT直接保存在rhsAdjoint
     solver.solve(Eigen::Map<Eigen::VectorXcd> (rhsAdjoint, this->zipSize), true);
     //plan B 直接计算 jacobi.row(i) = vi Gi
-    sourceInfo.jacobi_E_vecT.resize(1, this->modelSize);
-    Eigen::Map<Eigen::MatrixXcd> EsDimensionReduction(sourceInfo.rhs.data(), this->zipSize, 1);
-    this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (sourceInfo.jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matRhsAdjoint_solvedViT);
+    // Eigen::Map<Eigen::MatrixXcd> EsDimensionReduction(sourceInfo.rhs.data(), this->zipSize, 1);
+    // this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (sourceInfo.jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matRhsAdjoint_solvedViT, sourceInfo.frequency);
+    this->evalAdjoint_Row(sourceInfo, matRhsAdjoint_solvedViT);
     delete[] rhsAdjoint;
 }
+
+void OctreeVFEMmpi::evalAdjoint_Row(AEMSourceInfo &sourceInfo, Eigen::Map<Eigen::MatrixXcd> solvedvT){
+    assert(this->totalLeafCellPtr.size()>0);
+    sourceInfo.jacobi_E_vecT.resize(1, this->modelSize);
+    sourceInfo.jacobi_E_vecT.setZero();//伴随矩阵的某一个行。初始化为0
+    Eigen::Map<Eigen::MatrixXcd> solvedEsd(sourceInfo.rhs.data(), this->zipSize, 1);
+    double Frequency = sourceInfo.frequency;
+    uint64_t sysRhsSize = this->zipSize;
+    //只存储一列，因为整个矩阵是稠密的，只能这样才能算得了,本函数结束时候清空
+    Eigen::MatrixXcd rhsBd_partical_x_col(sysRhsSize, 1);
+    Eigen::MatrixXcd matA_partical_xi_dotEs(sysRhsSize, 1);//矩阵对xi的导数乘以Es
+
+    //处理每个单元时候需要用到的中间变量
+    Eigen::SparseMatrix<double> cellMatFT;//棱边变换
+    std::vector<BinEdge *> cellEdgePtr;//变换后的棱边
+    Eigen::MatrixXd matM;//单元质量矩阵，刚度矩阵全是一样的，不储存在这里
+    COMPLEX128_t coeff_m, coeff_rhs, coeff_rhsAdjoint;
+    uint64_t matSize;
+    uint64_t sysRow,sysCol;
+    COMPLEX128_t rhsVal;
+    COMPLEX128_t cellEC;// 单元电导率EC
+    int64_t indexMod=0;
+    double mu = M_mu0*1.0;//暂时mu全部单元统一，后续可以更新在material中
+    //遍历模型单元
+    for(auto cellPtr: this->modCellsPtr){
+        cellEC  = this->materials[this->MODEL][indexMod];//模型单元电导率被设置在了material中this->MODEL(or ->TOTAL)中
+        cellEdgePtr.clear();
+        cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);
+        matSize = cellMatFT.cols();
+        // coeff_m = 1.0i*2.0*M_PI*Frequency*mu*cellEC;
+        // coeff_rhs = -1.0i*2.0*M_PI*Frequency*mu*(cellEC - this->backgroundEC);//移动到右边后多了个负号
+        coeff_rhsAdjoint = -1.0i*2.0*M_PI*Frequency*mu;
+        matM.resize(matSize, matSize);
+        matM = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matM_depth[cellPtr->depth]*cellMatFT;
+        
+        // 右端项对于单元参数的导数
+        rhsBd_partical_x_col.setZero();
+        for (int idRow=0; idRow<matSize; idRow++){
+            assert(cellEdgePtr[idRow]->indexVersion==this->edgeIndexVersion);
+            if(this->edgeIndexZip[cellEdgePtr[idRow]->index]<0){continue;}//这一行对应删除的棱边，不处理
+            sysRow = this->edgeIndexZip[cellEdgePtr[idRow]->index];//有压缩后的棱边序号
+            rhsVal=0.0;
+            for (int idCol=0; idCol<matSize; idCol++){
+                assert(cellEdgePtr[idCol]->indexVersion==this->edgeIndexVersion);
+                if(this->edgeIndexZip[cellEdgePtr[idCol]->index]<0){ continue;}//这一列对应删除的棱边，不处理
+                rhsVal+= matM.coeff(idRow, idCol)*sourceInfo.ElecFieldPrimary[cellEdgePtr[idCol]->index];
+                //这里的ElecFieldPrimary是未压缩的，所以不能直接用sysCol来计算
+            }//endfor
+            //应该是等于，因为每个单元只会被遍历一遍，只会赋值一次
+            rhsBd_partical_x_col.coeffRef(sysRow, 0) = coeff_rhsAdjoint*rhsVal;
+        }//endfor
+        // 系统矩阵对单元参数的导数
+        matA_partical_xi_dotEs.setZero();//初始化为0
+        for (int idRow=0; idRow<matSize; idRow++){
+            if(this->edgeIndexZip[cellEdgePtr[idRow]->index]<0){continue;}//这一行对应删除的棱边，不处理
+            sysRow = this->edgeIndexZip[cellEdgePtr[idRow]->index];//有压缩后的棱边序号
+            for (int idCol=idRow; idCol<matSize; idCol++){
+                //这一列对应删除的棱边，不处理
+                if(this->edgeIndexZip[cellEdgePtr[idCol]->index]<0){ continue;}
+                sysCol = this->edgeIndexZip[cellEdgePtr[idCol]->index];
+                matA_partical_xi_dotEs.coeffRef(sysRow) += coeff_rhsAdjoint*matM.coeff(idRow,idCol)*solvedEsd.coeff(sysCol);
+                if(idRow!=idCol){
+                    matA_partical_xi_dotEs.coeffRef(sysCol) += coeff_rhsAdjoint*matM.coeff(idCol,idRow)*solvedEsd.coeff(sysRow);
+                }// 对称的
+            }//endFor inner
+        }//endFor outer
+        //移动到右边后多了个负号，没加在这里，负号加在coeff_rhs里了
+        sourceInfo.jacobi_E_vecT.coeffRef(0, indexMod) =(solvedvT.transpose()*(rhsBd_partical_x_col+matA_partical_xi_dotEs)).coeff(0, 0);
+        indexMod++;//模型单元序号
+    }//endfor cell
+}
+
+
 void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
 {
     int rank,size,task,MPIerr;
@@ -2247,11 +2321,12 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
     if(rank ==0){//root //请求同通信子的其它节点一起来这个函数 //初始化汇总信息
         task = 1+(int)isEvalAdjoint;
         int tagForThem =0;
-        for (int dest=1; dest<size; dest++){//点对点通信，发送任务
-            MPI_Send(&task, 1, MPI_INT, dest, tagForThem, MPI_COMM_WORLD);
-        }
+        MPI_Bcast(&task, 1, MPI_INT, 0, MPI_COMM_WORLD);
+        // for (int dest=1; dest<size; dest++){//点对点通信，发送任务
+        //     MPI_Send(&task, 1, MPI_INT, dest, tagForThem, MPI_COMM_WORLD);
+        // }
         //root 初始化汇总信息
-        this->isEvalAdjoint = isEvalAdjoint;
+        // this->isEvalAdjoint = isEvalAdjoint;
         this->simulationPPM.resize(3, this->multiSourceNum*this->multiFreqNum);
         this->simulationHs.resize(3, this->multiSourceNum*this->multiFreqNum);
         this->simulationHp.resize(3, this->multiSourceNum*this->multiFreqNum);
@@ -2261,7 +2336,6 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
             this->matJacobi_L.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
         }
     }
-    MPI_Barrier(MPI_COMM_WORLD);
     printf("rank: %2d/%2d, runTotalSimulation\n", rank, size);
     evalTimeInfoChrono("runTotalSimulation");
     bool isEvalTwoPart = true;
@@ -2299,7 +2373,7 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
                                     this->integralRangeForMultiPoint);
             this->computeSingleSource(sourceInfo, isEvalAdjoint);
             this->solveWithMUMPS(sourceInfo, mumpsSolver);//调用求解器求解
-            this->eval_PPM_withIEmat(sourceInfo);//不耗时
+            this->eval_PPM_withIEmat(sourceInfo, isEvalAdjoint);//不耗时
             //汇总数据
             Eigen::VectorXcd gatherData(10);
             gatherData<<sourceInfo.obsPPM3d.coeff(0), sourceInfo.obsPPM3d.coeff(1), sourceInfo.obsPPM3d.coeff(2),
@@ -2320,29 +2394,30 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
                     this->simulationHs.col(dataCol) << gatherDataALL.coeff(3,dest), gatherDataALL.coeff(4,dest), gatherDataALL.coeff(5,dest);
                     this->simulationHp.col(dataCol) << gatherDataALL.coeff(6,dest), gatherDataALL.coeff(7,dest), gatherDataALL.coeff(8,dest);
                     this->yPred.coeffRef(dataCol) = gatherDataALL.coeff(9,dest);
-                    std::cout<<idPt+dest<<": "<<gatherDataALL.col(dest).transpose()<<std::endl;
+                    printf("%6.0f, %6d, %6.2f, %6.2f, %8.5e, %8.5e, %8.5e, %8.5e\n", this->multi_freqsForEachSource.coeff(idFreq), idPt+dest, gatherDataALL.coeff(2,dest).real(), gatherDataALL.coeff(2,dest).imag(), gatherDataALL.coeff(5,dest).real(), gatherDataALL.coeff(5,dest).imag(), this->yPred.coeffRef(dataCol).real(), this->yPred.coeffRef(dataCol).imag());
                 }
             }else{//其他线程发送数据
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, NULL, gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
             }
+
             if(isEvalAdjoint){
                 this->solveWithMUMPSAdjoint(sourceInfo, mumpsSolver);//调用求解器求解
                 // 接收数据
-                Eigen::MatrixXcd gatherMatrix(this->modelSize, 2);
-                gatherMatrix.col(0) = sourceInfo.jacobi_E_vecT;
-                gatherMatrix.col(1) = sourceInfo.jacobi_L_vecT;
-                MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, gatherMatrix.data(), this->modelSize*2*size, complex_type, 0, MPI_COMM_WORLD);
+                Eigen::MatrixXcd gatherMatrix;
+                gatherMatrix.resize(this->modelSize, 2);
+                gatherMatrix.col(0) = sourceInfo.jacobi_E_vecT.row(0);
+                gatherMatrix.col(1) = sourceInfo.jacobi_L_vecT.row(0);
                 if (rank == 0) {//主线程汇总数据
                     Eigen::MatrixXcd gatherMatrixALL(this->modelSize, 2*size);
-                    MPI_Gather(gatherMatrix.data(), gatherMatrix.size()*2, complex_type, gatherMatrixALL.data(), gatherMatrix.size()*2, complex_type, 0, MPI_COMM_WORLD);
+                    MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, gatherMatrixALL.data(), this->modelSize*2, complex_type, 0, MPI_COMM_WORLD);
                     for (uint64_t dest = 0; dest < size; dest++){
                         if(!mumpsSolver.isProvideRhs[dest]) break;//如果不提供数据，就不用循环了
                         int dataRow = idFreq*this->multiSourceNum+idPt+dest;
-                        this->matJacobi_E.row(dataRow) = gatherMatrix.col(2*dest);
-                        this->matJacobi_L.row(dataRow) = gatherMatrix.col(2*dest+1);
+                        this->matJacobi_E.row(dataRow) = gatherMatrixALL.col(2*dest);
+                        this->matJacobi_L.row(dataRow) = gatherMatrixALL.col(2*dest+1);
                     }
                 }else{//其他线程发送数据
-                    MPI_Gather(gatherMatrix.data(), gatherMatrix.size()*2, complex_type, NULL, gatherMatrix.size()*2, complex_type, 0, MPI_COMM_WORLD);
+                    MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, NULL, this->modelSize*2, complex_type, 0, MPI_COMM_WORLD);
                 }
             }//end if(isEvalAdjoint)
         }//end for (int loop = 0; loop < LOOP; loop++)

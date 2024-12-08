@@ -143,7 +143,6 @@ void test_Obj001_multiPtMPI_hostProcess(bool isNewPlan, bool runLoop, bool isEva
     COMPLEX128_t *outField = new COMPLEX128_t[3*nPt*nFreqs];
     octree.getSimulationRes(Eigen::Map<Eigen::MatrixXcd> (outField, 3, nPt*nFreqs));
     Eigen::Map<Eigen::MatrixXcd> outFieldMat(outField, 3, nPt*nFreqs);
-    std::cout<<"outField is:\n"<<outFieldMat.transpose()<<std::endl;
     //savetoCSV
     if (runLoop){
         FILE* fp = fopen("./outs/obj001_multi.csv", "w");
@@ -187,7 +186,8 @@ void test_Obj001_multiPtMPI_localProcess(int &rank, int &size){
         int tagIcan = 0;
         //等待任务
         printf("rank %d wait task...\n", rank);
-        MPI_Recv(&task, 1, MPI_INT, root, tagIcan, MPI_COMM_WORLD, &status);
+        // MPI_Recv(&task, 1, MPI_INT, root, tagIcan, MPI_COMM_WORLD, &status);
+        MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
         printf("rank %d received task %d\n", rank, task);
         if (task == 1 || task==2) {//run 并行任务
             octree.runMultiPointParallel(true, task==2);
@@ -206,13 +206,13 @@ void test_Obj001_multiPtMPI_localProcess(int &rank, int &size){
 int main(int argc, char** argv) {
     bool isNewPlan=true;
     bool runLOOP = false;
-    bool isEvalAdjoint=false;
+    bool isEvalAdjoint=true;
     int rank, size;
     MPI_Init(NULL, NULL);
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     if (rank == 0) {
-        test_Obj001_multiPtMPI_hostProcess(isNewPlan, true, false);
+        test_Obj001_multiPtMPI_hostProcess(isNewPlan, true, isEvalAdjoint);
     }else{
         test_Obj001_multiPtMPI_localProcess(rank, size);
     }
@@ -220,7 +220,8 @@ int main(int argc, char** argv) {
         int tagForThem =0;
         int task = -1;
         for (int dest=1; dest<size; dest++){//点对点通信，发送任务
-            MPI_Send(&task, 1, MPI_INT, dest, tagForThem, MPI_COMM_WORLD);
+            // MPI_Send(&task, 1, MPI_INT, dest, tagForThem, MPI_COMM_WORLD);
+            MPI_Bcast(&task, 1, MPI_INT, 0, MPI_COMM_WORLD);
         }
     }
     MPI_Finalize();

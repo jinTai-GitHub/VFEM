@@ -79,7 +79,7 @@ class OctreeVFEMmpi: public Octree{
     void assembleSystemMatrx_twoPart(bool IsSymmetric=true, bool isEvalTwoComponents=true);
     void assembleSystemMatrx_twoPart_Amat(double &Frequency);
     void assembleSystemMatrx_twoPart_Brhs(double &Frequency);
-    void evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> jacobi_E_vecT, Eigen::Map<Eigen::MatrixXcd> solvedEsd, Eigen::Map<Eigen::MatrixXcd> solvedvT);
+    void evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> jacobi_E_vecT, Eigen::Map<Eigen::MatrixXcd> solvedEsd, Eigen::Map<Eigen::MatrixXcd> solvedvT, double &Frequency);
     void eval_Es_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
     void eval_EsCell_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell* &cellPtr); //计算单个单元的电场
     void eval_EsCell_IntegralEquationMatrix(Eigen::Map<Eigen::SparseMatrix<double>> IEmat, double *inLocPtr, uint64_t locLen, OcTreeCell* &cellPtr);
@@ -175,12 +175,13 @@ class OctreeVFEMmpi: public Octree{
     void eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo);
     void solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver, bool isEvalAdjoint);
     void eval_Hp(AEMSourceInfo &sourceInfo);
-    void eval_Hs_withIEmat(AEMSourceInfo &sourceInfo);
-    void eval_PPM_withIEmat(AEMSourceInfo &sourceInfo);
+    void eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdjoint);
+    void eval_PPM_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdjoint);
     void assembleSystemMatrx_twoPart_Amat(MUMPSEigenSolver &solver, double Frequency);
     void createSharedMemory();
     void computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAdjoint);
     void solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver);
+    void evalAdjoint_Row(AEMSourceInfo &sourceInfo, Eigen::Map<Eigen::MatrixXcd> solvedvT);
     void solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver);
 };
 #endif
