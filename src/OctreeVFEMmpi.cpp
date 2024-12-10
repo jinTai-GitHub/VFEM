@@ -783,11 +783,12 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_matM_Model;//模型单元
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_matM_notModel_RHS;//非模型单元
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_matM_Model_RHS;//模型单元
-    triplet_matK.reserve(sysRhsSize*33*4*2);
-    triplet_matM_notModel.reserve(sysRhsSize*33*4*2);
-    triplet_matM_Model.reserve(sysRhsSize*33*4*2);
-    triplet_matM_notModel_RHS.reserve(sysRhsSize*33*4*2);
-    triplet_matM_Model_RHS.reserve(sysRhsSize*33*4*2);
+    uint64_t reserveSize = sysRhsSize*33*4*2;
+    triplet_matK.reserve(reserveSize);
+    triplet_matM_notModel.reserve(reserveSize);
+    triplet_matM_Model.reserve(reserveSize);
+    triplet_matM_notModel_RHS.reserve(reserveSize);
+    triplet_matM_Model_RHS.reserve(reserveSize);
     std::vector<Eigen::Triplet<COMPLEX128_t>> *triplet_matM_ptr, *triplet_matM_ptr_RHS;//引用，前面的某一个
     //处理每个单元时候需要用到的中间变量
     Eigen::SparseMatrix<double> cellMatFT;//棱边变换
@@ -811,6 +812,9 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
     }else{
         processLoop = 1;
     }
+    int rank, size;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
     std::vector<OcTreeCell *> *processCellVec_ptr;//处理单元列表的引用
     for(int loop=0;loop<processLoop;loop++){
         //预处理
@@ -2336,13 +2340,14 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
     evalTimeInfoChrono("runTotalSimulation");
     bool isEvalTwoPart = true;
     
-    FILE *fp = fopen("./outs/logs.txt", "w");
-    std::ofstream file("./outs/Logs.txt", std::ios::app);
+    // FILE *fp = fopen("./outs/logs.txt", "w");
+    std::ofstream file("./outs/logs.txt", std::ios::app);
     if(rank==0) file<<"==================____NEW_SIMULATION____=================="<<std::endl;
     this->checkConstrain();
     file<<rank<<", "<<size<<": assembleSystemMatrx_twoPart_start_____"<<std::endl;
     this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
     file<<rank<<", "<<size<<": assembleSystemMatrx_twoPart_end_____"<<std::endl;
+    MPI_Barrier(MPI_COMM_WORLD);
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){        
         MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
         if (rank==0) mumpsSolver.isProvideRhs.reserve(size);//host 增加参数来控制每个进程是否提供RHS
@@ -2398,8 +2403,25 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
                     this->yPred.coeffRef(dataCol) = gatherDataALL.coeff(9,dest);
                     
                     // printf("%6.0f, %6d, %6.2f, %6.2f, %8.5e, %8.5e, %8.5e, %8.5e\n", this->multi_freqsForEachSource.coeff(idFreq), idPt+dest, gatherDataALL.coeff(2,dest).real(), gatherDataALL.coeff(2,dest).imag(), gatherDataALL.coeff(5,dest).real(), gatherDataALL.coeff(5,dest).imag(), this->yPred.coeffRef(dataCol).real(), this->yPred.coeffRef(dataCol).imag());
-                    fprintf(fp, "%6.0f, %6d, %6.2f, %6.2f, %8.5e, %8.5e, %8.5e, %8.5e\n", this->multi_freqsForEachSource.coeff(idFreq), idPt+dest, gatherDataALL.coeff(2,dest).real(), gatherDataALL.coeff(2,dest).imag(), gatherDataALL.coeff(5,dest).real(), gatherDataALL.coeff(5,dest).imag(), this->yPred.coeffRef(dataCol).real(), this->yPred.coeffRef(dataCol).imag());
-                    std::cout<<idPt+dest<<": "<<gatherDataALL.coeff(2,dest).real()<<", "<<gatherDataALL.coeff(2,dest).imag()<<", "<<gatherDataALL.coeff(5,dest).real()<<", "<<gatherDataALL.coeff(5,dest).imag()<<", "<<this->yPred.coeffRef(dataCol).real()<<", "<<this->yPred.coeffRef(dataCol).imag()<<std::endl;
+                    // fprintf(fp, "%6.0f, %6d, %6.2f, %6.2f, %8.5e, %8.5e, %8.5e, %8.5e\n", this->multi_freqsForEachSource.coeff(idFreq), idPt+dest, gatherDataALL.coeff(2,dest).real(), gatherDataALL.coeff(2,dest).imag(), gatherDataALL.coeff(5,dest).real(), gatherDataALL.coeff(5,dest).imag(), this->yPred.coeffRef(dataCol).real(), this->yPred.coeffRef(dataCol).imag());
+                    (std::cout<<std::setw(6)<<idPt+dest<<","
+                    <<std::fixed << std::setprecision(2) << std::setw(6)
+                    <<gatherDataALL.coeff(2,dest).real()<<", "
+                    <<gatherDataALL.coeff(2,dest).imag()<<", "
+                    << std::scientific << std::setprecision(5) << std::setw(8)
+                    <<gatherDataALL.coeff(5,dest).real()<<", "
+                    <<gatherDataALL.coeff(5,dest).imag()<<", "
+                    <<this->yPred.coeffRef(dataCol).real()<<", "
+                    <<this->yPred.coeffRef(dataCol).imag()<<std::endl);
+                    (file<<std::setw(6)<<idPt+dest<<","
+                    <<std::fixed << std::setprecision(2) << std::setw(6)
+                    <<gatherDataALL.coeff(2,dest).real()<<", "
+                    <<gatherDataALL.coeff(2,dest).imag()<<", "
+                    << std::scientific << std::setprecision(5) << std::setw(8)
+                    <<gatherDataALL.coeff(5,dest).real()<<", "
+                    <<gatherDataALL.coeff(5,dest).imag()<<", "
+                    <<this->yPred.coeffRef(dataCol).real()<<", "
+                    <<this->yPred.coeffRef(dataCol).imag()<<std::endl);
                 }
             }else{//其他线程发送数据
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, NULL, gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
@@ -2425,9 +2447,9 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
                 }
             }//end if(isEvalAdjoint)
         }//end for (int loop = 0; loop < LOOP; loop++)
-        fflush(fp);//刷新输出到文件中
+        // fflush(fp);//刷新输出到文件中
     }//end for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++)
-    fclose(fp);
+    // fclose(fp);
     evalTimeInfoChrono("runTotalSimulation", true);
 }
 

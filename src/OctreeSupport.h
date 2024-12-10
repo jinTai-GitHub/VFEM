@@ -4,6 +4,8 @@
 #include <stdlib.h>//库函数itoa
 #include <stdio.h> //fopen函数
 #include <cstdint>//use type uint32_t
+#include <iomanip>
+#include <iostream>
 #include <complex>
 #include <vector>
 #include <cmath>
