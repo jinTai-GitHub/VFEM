@@ -782,11 +782,17 @@ Octree::Octree(vec3 center,COMPLEX128_t metrial, vec3 halfSize, uint64_t maxDept
     this->edgeIndexVersion = 0;
     this->minDepth = minDepth;
     this->halfSize = halfSize;
-    int rank;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    if (rank == 0) {
-        printf("halfSize: %.4f, %.4f, %.4f\n", this->halfSize.x, this->halfSize.y, this->halfSize.z);
+    int rank,flag;
+    MPI_Initialized(&flag);//检查MPI是否已经初始化
+    if (flag) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        if (rank == 0) {
+            printf("octree Genetate, halfSize: %.4f, %.4f, %.4f\n", this->halfSize.x, this->halfSize.y, this->halfSize.z);
+        }
+    }else{
+        printf("octree Genetate, halfSize: %.4f, %.4f, %.4f\n", this->halfSize.x, this->halfSize.y, this->halfSize.z);
     }
+
     this->center = center;
     //初始化八个顶点
     for (int idx = 0; idx < 8; ++idx) {

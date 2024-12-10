@@ -1681,13 +1681,13 @@ void OctreeVFEMmpi::saveObsData(const std::string & filename)
     }
     file << "#total spatial point number,total frequency number,rows number,columns number"<<std::endl;
     file <<this->multiSourceNum<<","<<this->multiFreqNum<<","<<this->multiSourceNum*this->multiFreqNum<<",33"<< std::endl;
-    file << "idPt,idFreq,sFreq,sMomn,sIsMagDipole,sLocX,sLocY,sLocZ,sDirX,sDirY,sDirZ,rLocX,rLocY,rLocZ,rDirX,rDirY,rDirZ,obsHs(A/m)real,obsHs(A/m)imag,Hsx(A/m)real,Hsx(A/m)imag,Hsy(A/m)real,Hsy(A/m)imag,Hsz(A/m)real,Hsz(A/m)imag,Hpz(A/m)real,Hpz(A/m)imag,Hsx(PPM)real,Hsx(PPM)imag,Hsy(PPM)real,Hsy(PPM)imag,Hsz(PPM)real,Hsz(PPM)imag"<<std::endl;
+    file << "idFreq,idPt,sFreq,sMomn,sIsMagDipole,sLocX,sLocY,sLocZ,sDirX,sDirY,sDirZ,rLocX,rLocY,rLocZ,rDirX,rDirY,rDirZ,obsHs(A/m)real,obsHs(A/m)imag,Hsx(A/m)real,Hsx(A/m)imag,Hsy(A/m)real,Hsy(A/m)imag,Hsz(A/m)real,Hsz(A/m)imag,Hpz(A/m)real,Hpz(A/m)imag,Hsx(PPM)real,Hsx(PPM)imag,Hsy(PPM)real,Hsy(PPM)imag,Hsz(PPM)real,Hsz(PPM)imag"<<std::endl;
     uint64_t idData;
-    for (uint64_t idPt = 0; idPt < this->multiSourceNum; idPt++){
-        for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
-            idData = idPt*this->multiFreqNum+idFreq;
+    for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
+        for (uint64_t idPt = 0; idPt < this->multiSourceNum; idPt++){
+            idData = idFreq*this->multiFreqNum+idPt;
             (//用括号把这个长段落括起来作为一个语句
-            file <<idPt<<","<<idFreq<<","
+            file <<idFreq<<","<<idPt<<","
                 <<this->multi_freqsForEachSource.coeff(idFreq)<<","
                 <<this->multi_momentForEachSource.coeff(idFreq)<<","
                 <<(bool) this->multiSource_IsMagDipole.coeff(idPt)<<","
@@ -1893,9 +1893,7 @@ int OctreeVFEMmpi::gaussNewtonInversion()
 {
     
     this->genDataConstraintWy();
-    
     this->genConstraintWm();
-    
     std::vector<Eigen::SparseMatrix<double>> listMatWxTWx; 
     std::vector<Eigen::VectorXcd> listVec_xk_xRef;
     std::vector<double> listLambda;
@@ -1913,9 +1911,7 @@ int OctreeVFEMmpi::gaussNewtonInversion()
     listLambda.push_back(this->lambda_diff1_z);
     double fmin;//最小化的目标函数值
     int k; //迭代次数
-    
     k = GaussNewtonInvInClass(this, fmin, this->xInv, this->yObs, this->yPred, this->yRes, this->matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
-    
     return k;
 }
 
@@ -2237,7 +2233,7 @@ void OctreeVFEMmpi::solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenS
     //plan B 直接计算 jacobi.row(i) = vi Gi
     // Eigen::Map<Eigen::MatrixXcd> EsDimensionReduction(sourceInfo.rhs.data(), this->zipSize, 1);
     // this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (sourceInfo.jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matRhsAdjoint_solvedViT, sourceInfo.frequency);
-    this->evalAdjoint_Row(sourceInfo, matRhsAdjoint_solvedViT);
+    this->evalAdjoint_Row(sourceInfo, matRhsAdjoint_solvedViT);//究极耗时间
     delete[] rhsAdjoint;
 }
 
@@ -2339,8 +2335,14 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
     printf("rank: %2d/%2d, runTotalSimulation\n", rank, size);
     evalTimeInfoChrono("runTotalSimulation");
     bool isEvalTwoPart = true;
+    
+    FILE *fp = fopen("./outs/logs.txt", "w");
+    std::ofstream file("./outs/Logs.txt", std::ios::app);
+    if(rank==0) file<<"==================____NEW_SIMULATION____=================="<<std::endl;
     this->checkConstrain();
+    file<<rank<<", "<<size<<": assembleSystemMatrx_twoPart_start_____"<<std::endl;
     this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
+    file<<rank<<", "<<size<<": assembleSystemMatrx_twoPart_end_____"<<std::endl;
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){        
         MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
         if (rank==0) mumpsSolver.isProvideRhs.reserve(size);//host 增加参数来控制每个进程是否提供RHS
@@ -2394,12 +2396,14 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
                     this->simulationHs.col(dataCol) << gatherDataALL.coeff(3,dest), gatherDataALL.coeff(4,dest), gatherDataALL.coeff(5,dest);
                     this->simulationHp.col(dataCol) << gatherDataALL.coeff(6,dest), gatherDataALL.coeff(7,dest), gatherDataALL.coeff(8,dest);
                     this->yPred.coeffRef(dataCol) = gatherDataALL.coeff(9,dest);
-                    printf("%6.0f, %6d, %6.2f, %6.2f, %8.5e, %8.5e, %8.5e, %8.5e\n", this->multi_freqsForEachSource.coeff(idFreq), idPt+dest, gatherDataALL.coeff(2,dest).real(), gatherDataALL.coeff(2,dest).imag(), gatherDataALL.coeff(5,dest).real(), gatherDataALL.coeff(5,dest).imag(), this->yPred.coeffRef(dataCol).real(), this->yPred.coeffRef(dataCol).imag());
+                    
+                    // printf("%6.0f, %6d, %6.2f, %6.2f, %8.5e, %8.5e, %8.5e, %8.5e\n", this->multi_freqsForEachSource.coeff(idFreq), idPt+dest, gatherDataALL.coeff(2,dest).real(), gatherDataALL.coeff(2,dest).imag(), gatherDataALL.coeff(5,dest).real(), gatherDataALL.coeff(5,dest).imag(), this->yPred.coeffRef(dataCol).real(), this->yPred.coeffRef(dataCol).imag());
+                    fprintf(fp, "%6.0f, %6d, %6.2f, %6.2f, %8.5e, %8.5e, %8.5e, %8.5e\n", this->multi_freqsForEachSource.coeff(idFreq), idPt+dest, gatherDataALL.coeff(2,dest).real(), gatherDataALL.coeff(2,dest).imag(), gatherDataALL.coeff(5,dest).real(), gatherDataALL.coeff(5,dest).imag(), this->yPred.coeffRef(dataCol).real(), this->yPred.coeffRef(dataCol).imag());
+                    std::cout<<idPt+dest<<": "<<gatherDataALL.coeff(2,dest).real()<<", "<<gatherDataALL.coeff(2,dest).imag()<<", "<<gatherDataALL.coeff(5,dest).real()<<", "<<gatherDataALL.coeff(5,dest).imag()<<", "<<this->yPred.coeffRef(dataCol).real()<<", "<<this->yPred.coeffRef(dataCol).imag()<<std::endl;
                 }
             }else{//其他线程发送数据
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, NULL, gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
             }
-
             if(isEvalAdjoint){
                 this->solveWithMUMPSAdjoint(sourceInfo, mumpsSolver);//调用求解器求解
                 // 接收数据
@@ -2421,7 +2425,9 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
                 }
             }//end if(isEvalAdjoint)
         }//end for (int loop = 0; loop < LOOP; loop++)
+        fflush(fp);//刷新输出到文件中
     }//end for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++)
+    fclose(fp);
     evalTimeInfoChrono("runTotalSimulation", true);
 }
 

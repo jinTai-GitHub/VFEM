@@ -9,7 +9,7 @@
 
 double groundRange(double x, double y, double z) {
     double R = std::sqrt(x*x+y*y);
-    if (R<160 && z>0 && z<6){
+    if (R<120 && z>0 && z<6){
         return -1;
     }else{
         return 1;
@@ -47,7 +47,7 @@ void makeOctree_obj001(OctreeVFEMmpi &octree){
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
-    double rangeXYZ[6]={-160, 160, -20, 20, -5, 5};
+    double rangeXYZ[6]={-120, 120, -120, 120, -5, 5};
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, groundRange);
     double rangeObj001[6]={-10, 10,-100,100, 50, 125};
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1.0, rangeObj001, 6, obj001);
@@ -113,6 +113,77 @@ void setTotalSource_obj001(OctreeVFEMmpi &octree){
     delete[] multi_freqsForEachSource;
 }
 
+void setTotalSource_obj001_inversion(OctreeVFEMmpi &octree){
+    uint64_t nPt = 1;
+    uint64_t nFreqs = 1;
+    bool runLoop = true;
+    if (runLoop){
+        nPt=21*21;
+        nFreqs=2;
+    }
+    double *multiSource_Loc = new double[3*nPt]{0.0};
+    double *multiSource_Dir = new double[3*nPt]{0.0};
+    double *multiTarget_Loc = new double[3*nPt]{0.0};
+    double *multiTarget_Dir = new double[3*nPt]{0.0};
+    int *multiSource_IsMagDipole = new int[nPt]{1};
+
+    double x,y;
+    for(uint64_t i=0; i<nPt; i++){
+        y = ((int)(i/21))*10-100;
+        x = ((int)(i%21))*10-100;
+
+        multiSource_Loc[3*i+0] = 0.0;//x
+        multiSource_Loc[3*i+1] = 0.0;//y
+        multiSource_Loc[3*i+2] = -20.0;//z
+        if (runLoop) multiSource_Loc[3*i+0] = x;//x
+        if (runLoop) multiSource_Loc[3*i+1] = y;//y
+
+
+        multiSource_Dir[3*i+0] = 0.0;//x
+        multiSource_Dir[3*i+1] = 0.0;//y
+        multiSource_Dir[3*i+2] = 1.0;//z
+
+        multiTarget_Loc[3*i+0] = 10.0;//x
+        multiTarget_Loc[3*i+1] = 0.0;//y
+        multiTarget_Loc[3*i+2] = -20.0;//z
+        if (runLoop) multiTarget_Loc[3*i+0] = x+10;//x
+        if (runLoop) multiTarget_Loc[3*i+1] = y;//y
+
+        multiTarget_Dir[3*i+0] = 0.0;//x
+        multiTarget_Dir[3*i+1] = 0.0;//y
+        multiTarget_Dir[3*i+2] = 1.0;//z
+        multiSource_IsMagDipole[i] = (int)true;
+    }
+    //==========================================
+    octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiSource_Dir, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiTarget_Loc, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiTarget_Dir, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXi> (multiSource_IsMagDipole, 1, nPt));
+    
+    double *multi_momentForEachSource = new double[nFreqs]{1.0};
+    double *multi_freqsForEachSource = new double[nFreqs]{900.0};
+    if (runLoop){
+        multi_freqsForEachSource[0] = 900.0;
+        multi_freqsForEachSource[1] = 10000.0;
+        multi_momentForEachSource[0] = 1.0;
+        multi_momentForEachSource[1] = 1.0;
+    }
+    octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
+                            Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
+    octree.setBackgroundEC(1e-6);
+    octree.setIntegralRangeForMultiPoint(-600, 600, -600, 600, 0, 400);//x_min, x_max, y_min, y_max, z_min, z_max
+    delete[] multiTarget_Dir;
+    delete[] multiSource_IsMagDipole;
+    delete[] multiSource_Dir;
+    delete[] multiSource_Loc;
+    delete[] multiTarget_Loc;
+    delete[] multi_momentForEachSource;
+    delete[] multi_freqsForEachSource;
+}
+
+
+
 void test_Obj001_multiPtMPI_hostProcess(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
     double halfXYZ = 1.25*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
@@ -143,26 +214,70 @@ void test_Obj001_multiPtMPI_hostProcess(bool isNewPlan, bool runLoop, bool isEva
     COMPLEX128_t *outField = new COMPLEX128_t[3*nPt*nFreqs];
     octree.getSimulationRes(Eigen::Map<Eigen::MatrixXcd> (outField, 3, nPt*nFreqs));
     Eigen::Map<Eigen::MatrixXcd> outFieldMat(outField, 3, nPt*nFreqs);
-    //savetoCSV
-    if (runLoop){
-        FILE* fp = fopen("./outs/obj001_multi.csv", "w");
-        fprintf(fp, "x,real(Hx)(ppm),imag(Hx)(ppm),real(Hy)(ppm),imag(Hy)(ppm),real(Hz)(ppm),imag(Hz)(ppm)\n");
-        for (uint64_t idPt = 0; idPt < nPt; idPt++){
-            for (uint64_t idFreq = 0; idFreq < nFreqs; idFreq++){
-                fprintf(fp, "%5.1f, %8.2f, %8.2f, %8.2f, %8.2f, %8.2f, %8.2f\n",
-                -150+idPt*10.0+5.0, 
-                outField[3*(idPt*nFreqs+idFreq)+ 0].real(), outField[3*(idPt*nFreqs+idFreq)+  0].imag(),
-                outField[3*(idPt*nFreqs+idFreq)+  1].real(), outField[3*(idPt*nFreqs+idFreq)+  1].imag(),
-                outField[3*(idPt*nFreqs+idFreq)+  2].real(), outField[3*(idPt*nFreqs+idFreq)+  2].imag());
-            }
-        }
-        fclose(fp);
-    }
     std::cout << "========================================" << std::endl;
     std::cout << "========!!!   Quest Clear   !!!=========" << std::endl;
     std::cout << "========================================" << std::endl;
     delete[] outField;
 }
+
+void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
+    double halfXYZ = 1.25*std::pow(2,10);
+    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
+    vec3 center(0., 0., 0.);
+    int64_t maxDepth=20;//6
+    int64_t minDepth=4;
+    OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
+    makeOctree_obj001(octree);
+    char *outGrid = "./outs/testOctree.vtk";
+    octree.toVTKFile(outGrid);
+    std::cout<<"outGrid is:"<<outGrid<<std::endl;
+
+/////////////////////////////////////////////////////
+    setTotalSource_obj001_inversion(octree);
+    bool IsSymmetric=true;
+    PRINT_LINE_NUMBER();
+    int rank, size;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    if(!isRUNinversion){//生成数据
+        octree.runMultiPointParallel(IsSymmetric, false);
+        octree.saveObsData("./outs/obj001_multi_obsData.csv");
+        // octree.readObsData("./outs/obj001_multi_obsData.csv");
+    }else{
+        std::cout << "========================================" << std::endl;
+        std::cout << "========!!!   Inversion   !!!=========" << std::endl;
+        std::cout << "========================================" << std::endl;
+        Eigen::MatrixXcd XRef(octree.modelSize, 1);
+        XRef.setOnes();
+        XRef *= 1e-2;//背景电导率
+        PRINT_LINE_NUMBER();
+        octree.readObsData("./outs/obj001_multi_obsData.csv");
+        PRINT_LINE_NUMBER();
+        octree.setRefModel(XRef);//设置参考模型
+        octree.setInvInitModel(XRef);//设置初始模型
+        PRINT_LINE_NUMBER();
+        octree.setlambda(1.0, 1.0, 1.0, 1.0);
+        PRINT_LINE_NUMBER();
+        Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);
+        octree.getModel(XReal);
+        PRINT_LINE_NUMBER();
+        octree.gaussNewtonInversion();
+        PRINT_LINE_NUMBER();
+        octree.getModel(XOut);
+        PRINT_LINE_NUMBER();
+        std::ofstream file2("./outs/obj001_multi_InvRes.csv");
+        Eigen::MatrixXcd modelComp;
+        modelComp.resize(octree.modelSize, 2);
+        modelComp.block(0, 0, octree.modelSize, 1) = XReal;
+        modelComp.block(0, 1, octree.modelSize, 1) = XOut;
+        file2 << modelComp << std::endl;
+        file2.close();
+    }
+    std::cout << "========================================" << std::endl;
+    std::cout << "========!!!   Quest Clear   !!!=========" << std::endl;
+    std::cout << "========================================" << std::endl;
+}
+
 
 void test_Obj001_multiPtMPI_localProcess(int &rank, int &size){
     // 其他进程接收任务
@@ -178,7 +293,8 @@ void test_Obj001_multiPtMPI_localProcess(int &rank, int &size){
     int64_t minDepth=4;
     OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
     makeOctree_obj001(octree);//生成和主进程一致的octree
-    setTotalSource_obj001(octree);
+    setTotalSource_obj001_inversion(octree);
+    // setTotalSource_obj001(octree);
     while (1){
         int task;
         MPI_Status status;
@@ -212,7 +328,9 @@ int main(int argc, char** argv) {
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     if (rank == 0) {
-        test_Obj001_multiPtMPI_hostProcess(isNewPlan, true, isEvalAdjoint);
+        // test_Obj001_multiPtMPI_hostProcess(isNewPlan, true, isEvalAdjoint);
+        bool runINV =false;//是否进行反演
+        test_Obj001_multiPtMPI_hostProcess_inversion(false);
     }else{
         test_Obj001_multiPtMPI_localProcess(rank, size);
     }

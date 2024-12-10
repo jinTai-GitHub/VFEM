@@ -160,8 +160,6 @@ class OctreeVFEMmpi: public Octree{
     /// @return 目标函数在x处的值
     double operator()(const Eigen::VectorXcd& x, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x);
     int gaussNewtonInversion();
-
-
     void evalSystemPrimaryField_MagSource(bool evalMagneticField);
 
     int mpiInit_state = false;

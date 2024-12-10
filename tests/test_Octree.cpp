@@ -4,7 +4,6 @@
 #include <cmath>
 #include "../src/Octree.cpp"
 #include "../src/OctreeVFEM.cpp"
-#include "../src/OctreeVFEMmpi.cpp"
 #include "test_inversion.hpp"
 #define GroundXYrange 140
 
@@ -523,8 +522,7 @@ void test_Obj001_multiPt(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
-    OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
-
+    OctreeVFEM octree(center, 1e-6, halfSize, maxDepth, minDepth);
     double rangeXYZ[6]={-160, 160, -20, 20, -5, 5};
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, groundRange);
 
@@ -582,6 +580,7 @@ void test_Obj001_multiPt(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
         multiSource_IsMagDipole[i] = (int)true;
     }
     //==========================================
+
     octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc, 3, nPt),
                         Eigen::Map<Eigen::MatrixXd> (multiSource_Dir, 3, nPt),
                         Eigen::Map<Eigen::MatrixXd> (multiTarget_Loc, 3, nPt),
@@ -595,8 +594,7 @@ void test_Obj001_multiPt(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
     octree.setBackgroundEC(1e-6);
     octree.setIntegralRangeForMultiPoint(-600, 600, -600, 600, 0, 400);//x_min, x_max, y_min, y_max, z_min, z_max
     bool IsSymmetric=true;
-    // octree.runMultiPointSimulation(IsSymmetric, isEvalAdjoint);
-    octree.runMultiPointParallel(2, IsSymmetric, isEvalAdjoint);
+    octree.runMultiPointSimulation(IsSymmetric, isEvalAdjoint);
     COMPLEX128_t *outField = new COMPLEX128_t[3*nPt*nFreqs];
     octree.getSimulationRes(Eigen::Map<Eigen::MatrixXcd> (outField, 3, nPt*nFreqs));
     Eigen::Map<Eigen::MatrixXcd> outFieldMat(outField, 3, nPt*nFreqs);
@@ -1020,6 +1018,7 @@ int main() {
     bool isNewPlan=true;
     bool runLOOP = false;
     bool isEvalAdjoint=false;
+    std::cout<<"========================================"<<std::endl;
     // test_HalfSpace_new(isNewPlan,runLOOP);
     // test_Obj001(isNewPlan, runLOOP);
     test_Obj001_multiPt(isNewPlan, true, false);
