@@ -755,6 +755,46 @@ void OctreeVFEMmpi::assembleSystemMatrix_Amat()
     this->matSystemUpperView.makeCompressed();
 }
 
+void OctreeVFEMmpi::pushBackTriplet(OcTreeCell *cellPtr, std::vector<Eigen::Triplet<COMPLEX128_t>> &triplet_matK, std::vector<Eigen::Triplet<COMPLEX128_t>> &triplet_matM,std::vector<Eigen::Triplet<COMPLEX128_t>> &triplet_matM_RHS, bool isEvalTwoComponents){
+    //start 将单元信息pushback到矩阵中, isEvalTwoComponents是否计算两个矩阵, 如果只是更新模型矩阵（只输入模型单元cellPtr）的话，就不需要计算两个矩阵
+    Eigen::MatrixXd matM;//单元质量矩阵(不包含频率项 coeff_mEC )
+    Eigen::MatrixXd cellMat_CtKC;//单元刚度矩阵,转化后的；刚度矩阵全是一样的
+    COMPLEX128_t coeff_mEC, coeff_rhsEC;
+    COMPLEX128_t cellEC;// 单元电导率EC
+    double mu = M_mu0*1.0;//暂时mu全部单元统一，后续可以更新在material中
+    std::vector<BinEdge *> cellEdgePtr;//变换后的棱边
+    Eigen::SparseMatrix<double> cellMatFT;//棱边变换
+    uint64_t matSize;
+    uint64_t sysRow,sysCol;
+    cellEC  = this->materials[this->TOTAL][cellPtr->totalIndex];
+    cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);
+    matSize = cellMatFT.cols();
+    coeff_mEC = mu*cellEC;//单元信息
+    coeff_rhsEC = mu*(cellEC - this->backgroundEC);//单元信息
+    matM.resize(matSize, matSize);
+    matM = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matM_depth[cellPtr->depth]*cellMatFT;
+    cellMat_CtKC = cellMatFT.transpose()*this->matK_depth[cellPtr->depth]*cellMatFT;
+    for (int idRow=0; idRow<matSize; idRow++){
+        if(this->edgeIndexZip[cellEdgePtr[idRow]->index]<0){continue;}//这一行对应删除的棱边，不处理
+        sysRow = this->edgeIndexZip[cellEdgePtr[idRow]->index];//有压缩后的棱边序号
+        for (int idCol=idRow; idCol<matSize; idCol++){
+            if(this->edgeIndexZip[cellEdgePtr[idCol]->index]<0){continue;}//这一列对应删除的棱边，不处理
+            sysCol = this->edgeIndexZip[cellEdgePtr[idCol]->index];
+            if(isEvalTwoComponents){triplet_matK.push_back(Eigen::Triplet<COMPLEX128_t>(sysRow, sysCol, cellMat_CtKC.coeff(idRow,idCol)));}
+            triplet_matM.push_back(Eigen::Triplet<COMPLEX128_t>(sysRow, sysCol, coeff_mEC*matM.coeff(idRow,idCol)));
+            triplet_matM_RHS.push_back(Eigen::Triplet<COMPLEX128_t>(sysRow, sysCol, coeff_rhsEC*matM.coeff(idRow,idCol)));
+            if(idRow!=idCol) {
+                //如果不是对角线上并且不生成对称矩阵，把下三角的值也赋值过去
+                if(isEvalTwoComponents){triplet_matK.push_back(Eigen::Triplet<COMPLEX128_t>(sysCol,sysRow, cellMat_CtKC.coeff(idCol,idRow)));}
+                triplet_matM.push_back(Eigen::Triplet<COMPLEX128_t>(sysCol, sysRow, coeff_mEC*matM.coeff(idCol, idRow)));
+                triplet_matM_RHS.push_back(Eigen::Triplet<COMPLEX128_t>(sysCol, sysRow, coeff_rhsEC*matM.coeff(idCol, idRow)));
+            }//endFor rhs_LowerView
+        }//endFor inner
+    }//endFor outer
+    cellEdgePtr.clear();
+    cellEdgePtr.shrink_to_fit(); // 释放内存
+}
+
 void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwoComponents)
 {
     assert(this->totalLeafCellPtr.size()>0);
@@ -789,82 +829,20 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
     triplet_matM_Model.reserve(reserveSize);
     triplet_matM_notModel_RHS.reserve(reserveSize);
     triplet_matM_Model_RHS.reserve(reserveSize);
-    std::vector<Eigen::Triplet<COMPLEX128_t>> *triplet_matM_ptr, *triplet_matM_ptr_RHS;//引用，前面的某一个
-    //处理每个单元时候需要用到的中间变量
-    Eigen::SparseMatrix<double> cellMatFT;//棱边变换
-    std::vector<BinEdge *> cellEdgePtr;//变换后的棱边
-    Eigen::MatrixXd matM;//单元质量矩阵(不包含频率项 coeff_mEC )
-    Eigen::MatrixXd cellMat_CtKC;//单元刚度矩阵,转化后的；刚度矩阵全是一样的
-    Eigen::Matrix<COMPLEX128_t, Eigen::Dynamic, Eigen::Dynamic> cellMat_KandM;//单元矩阵
-    COMPLEX128_t coeff_mEC, coeff_rhsEC;
-    uint64_t matSize;
-    uint64_t sysRow,sysCol;
-    COMPLEX128_t rhsVal, rhsValAdjoint;
-    double mu = M_mu0*1.0;//暂时mu全部单元统一，后续可以更新在material中
-    COMPLEX128_t cellEC;// 单元电导率EC
-    // COMPLEX128_t coeff_mFreq, coeff_rhsFreq;//频率项
-    // coeff_mFreq = 1.0i*2.0*M_PI*this->sourceFreqs.back();//非单元信息（源信息）
-    // coeff_rhsFreq = -1.0i*2.0*M_PI*this->sourceFreqs.back();//非单元信息（源信息）
 
-    int processLoop;//分几次处理单元
-    if(isEvalTwoComponents){//两个都要算，应该是源移动到了新的位置，全部要重新算
-        processLoop = 2;
-    }else{
-        processLoop = 1;
-    }
     int rank, size;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     std::vector<OcTreeCell *> *processCellVec_ptr;//处理单元列表的引用
-    for(int loop=0;loop<processLoop;loop++){
-        //预处理
-        if(processLoop==2 && loop==0){//处理全部单元，这是模型单元部分
-            processCellVec_ptr = &this->modCellsPtr;//称为模型单元
-            triplet_matM_ptr = &triplet_matM_Model;
-            triplet_matM_ptr_RHS = &triplet_matM_Model_RHS;
-        }else if(processLoop==2 && loop==1){//处理全部单元，这是非模型单元部分
-            processCellVec_ptr = &this->nonModCellsPtr;//非模型单元
-            triplet_matM_ptr = &triplet_matM_notModel;
-            triplet_matM_ptr_RHS = &triplet_matM_notModel_RHS;
-        }else{//只处理模型单元部分()，只是更新求解系统
-            processCellVec_ptr = &this->modCellsPtr;//称为模型单元
-            triplet_matM_ptr = &triplet_matM_Model;
-            triplet_matM_ptr_RHS = &triplet_matM_Model_RHS;
+
+    for(auto cellPtr: this->modCellsPtr){//模型单元
+        this->pushBackTriplet(cellPtr, triplet_matK, triplet_matM_Model, triplet_matM_Model_RHS, isEvalTwoComponents);
+    }
+    if(isEvalTwoComponents){//处理全部单元，就在基础上增加非模型单元
+        for(auto cellPtr: this->nonModCellsPtr){
+            this->pushBackTriplet(cellPtr, triplet_matK, triplet_matM_Model, triplet_matM_Model_RHS, isEvalTwoComponents);
         }
-        //开始处理
-        for(auto cellPtr: processCellVec_ptr[0]){
-            cellEC  = this->materials[this->TOTAL][cellPtr->totalIndex];// 单元电导率EC
-            cellEdgePtr.clear();
-            cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);
-            matSize = cellMatFT.cols();
-            coeff_mEC = mu*cellEC;//单元信息
-            coeff_rhsEC = mu*(cellEC - this->backgroundEC);//单元信息
-            matM.resize(matSize, matSize);
-            // cellMat_KandM.resize(matSize, matSize);
-            matM = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matM_depth[cellPtr->depth]*cellMatFT;
-            cellMat_CtKC = cellMatFT.transpose()*this->matK_depth[cellPtr->depth]*cellMatFT;
-            // cellMat_KandM = cellMat_CtKC + coeff_mFreq*coeff_mEC*matM;
-            //matCTKC matCTMC_part
-            for (int idRow=0; idRow<matSize; idRow++){
-                if(this->edgeIndexZip[cellEdgePtr[idRow]->index]<0){continue;}//这一行对应删除的棱边，不处理
-                sysRow = this->edgeIndexZip[cellEdgePtr[idRow]->index];//有压缩后的棱边序号
-                for (int idCol=idRow; idCol<matSize; idCol++){
-                    if(this->edgeIndexZip[cellEdgePtr[idCol]->index]<0){continue;}//这一列对应删除的棱边，不处理
-                    sysCol = this->edgeIndexZip[cellEdgePtr[idCol]->index];
-                    if(isEvalTwoComponents){triplet_matK.push_back(Eigen::Triplet<COMPLEX128_t>(sysRow, sysCol, cellMat_CtKC.coeff(idRow,idCol)));}
-                    triplet_matM_ptr->push_back(Eigen::Triplet<COMPLEX128_t>(sysRow, sysCol, coeff_mEC*matM.coeff(idRow,idCol)));
-                    triplet_matM_ptr_RHS->push_back(Eigen::Triplet<COMPLEX128_t>(sysRow, sysCol, coeff_rhsEC*matM.coeff(idRow,idCol)));
-                    if(idRow!=idCol) {
-                        //如果不是对角线上并且不生成对称矩阵，把下三角的值也赋值过去
-                        if(isEvalTwoComponents){triplet_matK.push_back(Eigen::Triplet<COMPLEX128_t>(sysCol,sysRow, cellMat_CtKC.coeff(idCol,idRow)));}
-                        triplet_matM_ptr->push_back(Eigen::Triplet<COMPLEX128_t>(sysCol, sysRow, coeff_mEC*matM.coeff(idCol, idRow)));
-                        triplet_matM_ptr_RHS->push_back(Eigen::Triplet<COMPLEX128_t>(sysCol, sysRow, coeff_rhsEC*matM.coeff(idCol, idRow)));
-                    }//endFor rhs_LowerView
-                }//endFor inner
-            }//endFor outer
-        }//endfor cell
-        
-    }//loop processCellType
+    }
 
     //矩阵设置元素
     if (isEvalTwoComponents){//非模型项目
@@ -886,18 +864,6 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
     this->matSystem_M_Model_RHS.makeCompressed();
     triplet_matM_Model.clear();
     triplet_matM_Model_RHS.clear();
-
-    //设置系统矩阵信息 assembleSystemMatrx_twoPart_Amat
-    // this->matSystem = new Eigen::SparseMatrix<COMPLEX128_t>(sysRhsSize, sysRhsSize);
-    // this->matSystem[0] = this->matSystem_K + coeff_mFreq*(this->matSystem_M_Model + this->matSystem_M_NotModel);
-    // this->matSystem->makeCompressed();
-
-    //设置右端项信息 assembleSystemMatrx_twoPart_Brhs
-    // this->rhs = new COMPLEX128_t[sysRhsSize]{0.0};
-    // Eigen::Map<Eigen::MatrixXcd> matRHS(this->rhs, this->zipSize, 1);
-    // Eigen::Map<Eigen::MatrixXcd> Ep_total(this->ElecFieldPrimary, this->unZipSize, 1);
-    // matRHS.setZero();
-    // matRHS = coeff_rhsFreq*(this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose()*Ep_total;
 }
 
 void OctreeVFEMmpi::assembleSystemMatrx_twoPart_Amat(double &Frequency)
