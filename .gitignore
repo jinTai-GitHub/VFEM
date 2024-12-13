@@ -19,6 +19,8 @@ example/
 
 # Prerequisites
 *.d
+*.ilk
+*.pdb
 
 # Compiled Object files
 *.slo

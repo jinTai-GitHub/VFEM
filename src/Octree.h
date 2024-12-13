@@ -38,8 +38,8 @@ class BinEdge{
     uint64_t depth;
     vec3* centerPtr;
     BinEdge** childernPtr; //指向子节点
-    uint64_t index; //编号
-    uint64_t indexVersion; //编号版本
+    uint64_t index=0xFFFFFFFFFFFFFFFF; //编号
+    uint64_t indexVersion=0xFFFFFFFFFFFFFFFF; //编号版本
     BinEdge(); //指向父节点
     BinEdge(vec3* startPtr, vec3* endPtr, uint64_t depth);
     BinEdge(vec3* startPtr, vec3* endPtr, vec3* centerPtr, uint64_t depth);
