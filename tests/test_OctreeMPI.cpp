@@ -3,7 +3,6 @@
 #include <cassert>
 #include <cmath>
 #include "../src/Octree.cpp"
-#include "../src/OctreeVFEM.cpp"
 #include "../src/OctreeVFEMmpi.cpp"
 #include "test_inversion.hpp"
 
@@ -247,7 +246,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
     OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
-    makeOctree_obj001_1W7(octree);
+    makeOctree_obj001_2W6(octree);
     char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     std::cout<<"outGrid is:"<<outGrid<<std::endl;
@@ -281,7 +280,9 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
         Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);
         octree.getModel(XReal);
         PRINT_LINE_NUMBER();
-        octree.gaussNewtonInversion();
+        bool saveInvStep = true;
+        char *vtkFile = "./outs/obj001_multi_InvRes.vtk";
+        octree.gaussNewtonInversion(saveInvStep, vtkFile);
         PRINT_LINE_NUMBER();
         octree.getModel(XOut);
         PRINT_LINE_NUMBER();
@@ -349,8 +350,8 @@ int main(int argc, char** argv) {
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     if (rank == 0) {
         // test_Obj001_multiPtMPI_hostProcess(isNewPlan, true, isEvalAdjoint);
-        bool runINV =false;//是否进行反演
-        test_Obj001_multiPtMPI_hostProcess_inversion(false);
+        bool runINV =true;//是否进行反演
+        test_Obj001_multiPtMPI_hostProcess_inversion(runINV);
     }else{
         test_Obj001_multiPtMPI_localProcess(rank, size);
     }

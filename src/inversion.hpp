@@ -182,9 +182,10 @@ int GaussNewtonInv(Foo &objFunc, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorX
 /// @param listMatWxTWx x的权重矩阵
 /// @param listVec_xk_xRef x的参考值
 /// @param listLambda 正则化参数
+/// @param xInvLogs 反演迭代记录
 /// @return 反演迭代次数
 template <typename className, typename Scalar=double>
-int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorXcd& yObs, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes, Eigen::SparseMatrix<double> &matWyTWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xk_xRef, std::vector<double> listLambda){
+int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorXcd& yObs, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes, Eigen::SparseMatrix<double> &matWyTWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xk_xRef, std::vector<double> listLambda, std::vector<Eigen::VectorXcd> &xInvLogs, bool & isSaveSteps){
     Eigen::SparseMatrix<COMPLEX128_t> matJacobi(yObs.size(), x.size()); //雅可比矩阵
     Eigen::VectorXcd updateDx_k(x.size());//更新方向
     Eigen::VectorXcd grad_x(x.size()); //初始点f对x的导数值 grad_x = matJacobi.transpose()*yRes;
@@ -203,6 +204,8 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     Scalar delta = 1e-5;//CONV test 函数值
     //start Loop
     PRINT_LINE_NUMBER();
+    xInvLogs.reserve(max_iterations);
+    xInvLogs.push_back(x);//初始模型参数
     for (int k=1; k<=max_iterations; k++){
         //Func函数根据x计算 f 和 yPred, yRes, matJacobi, grad_x
         PRINT_LINE_NUMBER();
@@ -228,7 +231,12 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
                 break;
             }
         }//end DCSRCH
-        x += stp*updateDx_k;
+        x += stp*updateDx_k;//模型更新
+        xInvLogs.push_back(x);//记录模型参数
+        if (isSaveSteps){//让targetPtr记录反演过程中的结果
+            std::cout << "saveSteps to .vtk file: " << k << std::endl;
+            targetPtr[0].saveSteps(xInvLogs, k);
+        }
         m_gnorm = grad_x.norm();
         // Convergence test -- gradient
         if (m_gnorm <= epsilon || m_gnorm <= epsilon_rel * x.norm())

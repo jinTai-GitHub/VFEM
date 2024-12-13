@@ -160,7 +160,6 @@ class OctreeVFEMmpi: public Octree{
     /// @param grad_x out 目标函数在x处的梯度，shape(modelNum)
     /// @return 目标函数在x处的值
     double operator()(const Eigen::VectorXcd& x, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x);
-    int gaussNewtonInversion();
     void evalSystemPrimaryField_MagSource(bool evalMagneticField);
 
     int mpiInit_state = false;
@@ -182,5 +181,11 @@ class OctreeVFEMmpi: public Octree{
     void solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver);
     void evalAdjoint_Row(AEMSourceInfo &sourceInfo, Eigen::Map<Eigen::MatrixXcd> solvedvT);
     void solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver);
+    void runPredictionParallel(bool IsSymmetric=true, bool isEvalAdjoint=false);
+    void getyPred(Eigen::Map<Eigen::MatrixXcd> yPred);
+    char invVtkFile[200]; //保存反演结果，到vtk(可视化)
+    int gaussNewtonInversion(bool &saveInvStep, const char *vtkFile);
+    void saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps);//保存反演结果，到vtk(可视化)
+    void saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps);//保存反演结果，到vtk(可视化)
 };
 #endif

@@ -1713,20 +1713,20 @@ void OctreeVFEMmpi::readObsData(const std::string &filename)
         items.push_back(item);
     }
     assert(items.size() == 4);//这一行应该有4各个数据
-    this->multiSourceNum = std::stoul(items[0]);
-    this->multiFreqNum = std::stoul(items[1]);
+    this->multiFreqNum = std::stoul(items[0]);
+    this->multiSourceNum = std::stoul(items[1]);
     uint64_t totalDataNum = std::stoul(items[2]);
     assert(std::stoul(items[2]) == this->multiSourceNum*this->multiFreqNum);
     uint64_t itemsNum = std::stoul(items[3]);
 ///////////////////////////////////////////////
 //初始化数据
-    this->multiSource_Loc.resize(3, totalDataNum);
-    this->multiSource_Dir.resize(3, totalDataNum);
-    this->multiTarget_Loc.resize(3, totalDataNum);
-    this->multiTarget_Dir.resize(3, totalDataNum);
-    this->multiSource_IsMagDipole.resize(totalDataNum,1);
-    this->multi_momentForEachSource.resize(totalDataNum,1);
-    this->multi_freqsForEachSource.resize(totalDataNum,1);
+    this->multiSource_Loc.resize(3, this->multiSourceNum);
+    this->multiSource_Dir.resize(3, this->multiSourceNum);
+    this->multiTarget_Loc.resize(3, this->multiSourceNum);
+    this->multiTarget_Dir.resize(3, this->multiSourceNum);
+    this->multiSource_IsMagDipole.resize(this->multiFreqNum,1);
+    this->multi_momentForEachSource.resize(this->multiFreqNum,1);
+    this->multi_freqsForEachSource.resize(this->multiFreqNum,1);
     this->yObs.resize(totalDataNum);
 ///////////////////////////////////////////////
 //读取数据
@@ -1739,13 +1739,18 @@ void OctreeVFEMmpi::readObsData(const std::string &filename)
             items.push_back(item);
         }
         assert(items.size() == itemsNum);//这一行应该有itemsNum个数据
-        this->multi_freqsForEachSource.coeffRef(idData) = std::stod(items[dShift+0]);
-        this->multi_momentForEachSource.coeffRef(idData)= std::stod(items[dShift+1]);
-        this->multiSource_IsMagDipole.coeffRef(idData) = std::stoul(items[dShift+2]);
-        this->multiSource_Loc.col(idData) << std::stod(items[dShift+3]), std::stod(items[dShift+4]), std::stod(items[dShift+5]);
-        this->multiSource_Dir.col(idData) << std::stod(items[dShift+6]), std::stod(items[dShift+7]), std::stod(items[dShift+8]);
-        this->multiTarget_Loc.col(idData) << std::stod(items[dShift+9]), std::stod(items[dShift+10]), std::stod(items[dShift+11]);
-        this->multiTarget_Dir.col(idData) << std::stod(items[dShift+12]), std::stod(items[dShift+13]), std::stod(items[dShift+14]);
+        if(idData%this->multiFreqNum == 0){//每个源各个频率的信息应该是一致的，不是的话先预处理数据
+            this->multi_freqsForEachSource.coeffRef(idData) = std::stod(items[dShift+0]);
+            this->multi_momentForEachSource.coeffRef(idData)= std::stod(items[dShift+1]);
+            this->multiSource_IsMagDipole.coeffRef(idData) = std::stoul(items[dShift+2]);
+        }
+        if(idData<this->multiSourceNum){//前multiSourceNum个数据就已经包含了全部的测点位置
+            this->multiSource_Loc.col(idData) << std::stod(items[dShift+3]), std::stod(items[dShift+4]), std::stod(items[dShift+5]);
+            this->multiSource_Dir.col(idData) << std::stod(items[dShift+6]), std::stod(items[dShift+7]), std::stod(items[dShift+8]);
+            this->multiTarget_Loc.col(idData) << std::stod(items[dShift+9]), std::stod(items[dShift+10]), std::stod(items[dShift+11]);
+            this->multiTarget_Dir.col(idData) << std::stod(items[dShift+12]), std::stod(items[dShift+13]), std::stod(items[dShift+14]);
+        }
+        //测点各个频率的数据是全部都有的
         this->yObs.coeffRef(idData) = {std::stod(items[dShift+15]), std::stod(items[dShift+16])};
         idData++;
     }
@@ -1843,9 +1848,10 @@ double OctreeVFEMmpi::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yP
     // set model;
     this->updateSimulationModel(x);
     // simulation yPred;
-    this->runPrediction(true, true);//
+    this->runPredictionParallel(true, true);//并行正演
     Eigen::Map<Eigen::MatrixXcd> simulationYpred(yPred.data(), this->multiSourceNum*this->multiFreqNum, 1);
-    this->getSimulationHs(simulationYpred, true);
+    // this->getSimulationHs(simulationYpred, true);
+    this->getyPred(simulationYpred);
     // simulation yPred;
     yRes = yPred - this->yObs;
     matJacobi = (this->matJacobi_E + this->matJacobi_L).sparseView();
@@ -1859,31 +1865,6 @@ double OctreeVFEMmpi::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yP
     return fx;
 }
 
-int OctreeVFEMmpi::gaussNewtonInversion()
-{
-    
-    this->genDataConstraintWy();
-    this->genConstraintWm();
-    std::vector<Eigen::SparseMatrix<double>> listMatWxTWx; 
-    std::vector<Eigen::VectorXcd> listVec_xk_xRef;
-    std::vector<double> listLambda;
-    listMatWxTWx.push_back(this->matWmTWm);
-    listMatWxTWx.push_back(this->matWmTWm_diff1_x);
-    listMatWxTWx.push_back(this->matWmTWm_diff1_y);
-    listMatWxTWx.push_back(this->matWmTWm_diff1_z);
-    listVec_xk_xRef.push_back(this->xRef);
-    listVec_xk_xRef.push_back(this->xRef);
-    listVec_xk_xRef.push_back(this->xRef);
-    listVec_xk_xRef.push_back(this->xRef);
-    listLambda.push_back(this->lambda_m);
-    listLambda.push_back(this->lambda_diff1_x);
-    listLambda.push_back(this->lambda_diff1_y);
-    listLambda.push_back(this->lambda_diff1_z);
-    double fmin;//最小化的目标函数值
-    int k; //迭代次数
-    k = GaussNewtonInvInClass(this, fmin, this->xInv, this->yObs, this->yPred, this->yRes, this->matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
-    return k;
-}
 
 void OctreeVFEMmpi::collectCells(std::vector<OcTreeCell *> &cellsVec, std::vector<int64_t> &cellModIndex, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
 {
@@ -2419,3 +2400,240 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
     evalTimeInfoChrono("runTotalSimulation", true);
 }
 
+void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
+{
+    int rank,size,task,MPIerr;
+    if(MPI_Comm_size(MPI_COMM_WORLD, &size)) std::cout<<"MPI_Comm_size failed\n"<<std::endl;
+    if(MPI_Comm_rank(MPI_COMM_WORLD, &rank)) std::cout<<"MPI_Comm_rank failed\n"<<std::endl;
+    if(rank ==0){//root //请求同通信子的其它节点一起来这个函数 //初始化汇总信息
+        task = 1+(int)isEvalAdjoint;
+        int tagForThem =0;
+        MPI_Bcast(&task, 1, MPI_INT, 0, MPI_COMM_WORLD);
+        // for (int dest=1; dest<size; dest++){//点对点通信，发送任务
+        //     MPI_Send(&task, 1, MPI_INT, dest, tagForThem, MPI_COMM_WORLD);
+        // }
+        //root 初始化汇总信息
+        // this->isEvalAdjoint = isEvalAdjoint;
+        this->simulationPPM.resize(3, this->multiSourceNum*this->multiFreqNum);
+        this->simulationHs.resize(3, this->multiSourceNum*this->multiFreqNum);
+        this->simulationHp.resize(3, this->multiSourceNum*this->multiFreqNum);
+        this->yPred.resize(this->multiSourceNum*this->multiFreqNum,1);
+        if(isEvalAdjoint){
+            this->matJacobi_E.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
+            this->matJacobi_L.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
+        }
+    }
+    printf("rank: %2d/%2d, runTotalSimulation\n", rank, size);
+    evalTimeInfoChrono("runTotalSimulation");
+    bool isEvalTwoPart = true;
+    MPI_Datatype complex_type;
+    MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
+    MPI_Type_commit(&complex_type);
+    std::ofstream file("./outs/logs.txt", std::ios::app);
+    if(rank==0) file<<"==================____NEW_SIMULATION____=================="<<std::endl;
+    this->checkConstrain();
+    this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
+    for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){        
+        MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
+        if (rank==0) mumpsSolver.isProvideRhs.reserve(size);//host 增加参数来控制每个进程是否提供RHS
+        this->assembleSystemMatrx_twoPart_Amat(mumpsSolver, this->multi_freqsForEachSource.coeff(idFreq));
+//发送到每个进程，执行分解
+        mumpsSolver.analysisAndFactorization();
+//把多源任务动态发送到每个进程
+//统计出多少次循环能计算完
+        int LOOP = this->multiSourceNum/size + (this->multiSourceNum%size==0?0:1);
+        for (int loop = 0; loop < LOOP; loop++){
+            //计算本节点应该执行的任务
+            int idPt = loop*size + rank;
+            if (idPt >= this->multiSourceNum) idPt = 0;//本节点已经计算完，重复计算一个测点0占位吧
+            if (rank == 0) {//统计一下哪些线程是有效的
+                mumpsSolver.isProvideRhs[0] = true;//主线程提供数据，不提供的话不会进入本LOOP
+                for (uint64_t dest = 1; dest < size; dest++){
+                    int taskDest = dest+ idPt+idFreq*this->multiSourceNum;
+                    if (taskDest < this->multiSourceNum*this->multiFreqNum){
+                        mumpsSolver.isProvideRhs[dest] = true;//该线程提供数据
+                    }else{
+                        mumpsSolver.isProvideRhs[dest] = false;//该线程不提供数据
+                    }
+                }
+            }//endRoot isProvideRhs
+            AEMSourceInfo sourceInfo((bool) this->multiSource_IsMagDipole.coeff(idPt),
+                                    this->multi_freqsForEachSource.coeff(idFreq),
+                                    this->multi_momentForEachSource.coeff(idFreq),
+                                    this->multiSource_Loc.col(idPt),this->multiSource_Dir.col(idPt),
+                                    this->multiTarget_Loc.col(idPt),this->multiTarget_Dir.col(idPt),
+                                    this->integralRangeForMultiPoint);
+            this->computeSingleSource(sourceInfo, isEvalAdjoint);
+            this->solveWithMUMPS(sourceInfo, mumpsSolver);//调用求解器求解
+            this->eval_PPM_withIEmat(sourceInfo, isEvalAdjoint);//不耗时
+            //汇总数据
+            Eigen::VectorXcd gatherData(10);
+            gatherData<<sourceInfo.obsPPM3d.coeff(0), sourceInfo.obsPPM3d.coeff(1), sourceInfo.obsPPM3d.coeff(2),
+                                sourceInfo.obsHs3d.coeff(0), sourceInfo.obsHs3d.coeff(1), sourceInfo.obsHs3d.coeff(2),
+                                sourceInfo.obsHp3d.coeff(0), sourceInfo.obsHp3d.coeff(1), sourceInfo.obsHp3d.coeff(2),
+                                sourceInfo.receiverDir.dot(sourceInfo.obsHs3d);
+            if (rank == 0) {//主线程汇总数据
+                Eigen::MatrixXcd gatherDataALL(10, size);
+                MPI_Gather(gatherData.data(), gatherData.size(), complex_type, gatherDataALL.data(), gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
+                for (uint64_t dest = 0; dest < size; dest++){
+                    if(!mumpsSolver.isProvideRhs[dest]) break;//如果不提供数据，就不用循环了
+                    int dataCol = idFreq*this->multiSourceNum+idPt+dest;
+                    this->simulationPPM.col(dataCol) << gatherDataALL.coeff(0,dest), gatherDataALL.coeff(1,dest), gatherDataALL.coeff(2,dest);
+                    this->simulationHs.col(dataCol) << gatherDataALL.coeff(3,dest), gatherDataALL.coeff(4,dest), gatherDataALL.coeff(5,dest);
+                    this->simulationHp.col(dataCol) << gatherDataALL.coeff(6,dest), gatherDataALL.coeff(7,dest), gatherDataALL.coeff(8,dest);
+                    this->yPred.coeffRef(dataCol) = gatherDataALL.coeff(9,dest);
+                    
+                    (std::cout<<std::setw(6)<<idPt+dest<<","
+                    <<std::fixed << std::setprecision(2) << std::setw(6)
+                    <<gatherDataALL.coeff(2,dest).real()<<", "
+                    <<gatherDataALL.coeff(2,dest).imag()<<", "
+                    << std::scientific << std::setprecision(5) << std::setw(8)
+                    <<gatherDataALL.coeff(5,dest).real()<<", "
+                    <<gatherDataALL.coeff(5,dest).imag()<<", "
+                    <<this->yPred.coeffRef(dataCol).real()<<", "
+                    <<this->yPred.coeffRef(dataCol).imag()<<std::endl);
+                    (file<<std::setw(6)<<idPt+dest<<","
+                    <<std::fixed << std::setprecision(2) << std::setw(6)
+                    <<gatherDataALL.coeff(2,dest).real()<<", "
+                    <<gatherDataALL.coeff(2,dest).imag()<<", "
+                    << std::scientific << std::setprecision(5) << std::setw(8)
+                    <<gatherDataALL.coeff(5,dest).real()<<", "
+                    <<gatherDataALL.coeff(5,dest).imag()<<", "
+                    <<this->yPred.coeffRef(dataCol).real()<<", "
+                    <<this->yPred.coeffRef(dataCol).imag()<<std::endl);
+                }
+            }else{//其他线程发送数据
+                MPI_Gather(gatherData.data(), gatherData.size(), complex_type, NULL, gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
+            }
+            if(isEvalAdjoint){
+                this->solveWithMUMPSAdjoint(sourceInfo, mumpsSolver);//调用求解器求解
+                // 接收数据
+                Eigen::MatrixXcd gatherMatrix;
+                gatherMatrix.resize(this->modelSize, 2);
+                gatherMatrix.col(0) = sourceInfo.jacobi_E_vecT.row(0);
+                gatherMatrix.col(1) = sourceInfo.jacobi_L_vecT.row(0);
+                if (rank == 0) {//主线程汇总数据
+                    Eigen::MatrixXcd gatherMatrixALL(this->modelSize, 2*size);
+                    MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, gatherMatrixALL.data(), this->modelSize*2, complex_type, 0, MPI_COMM_WORLD);
+                    for (uint64_t dest = 0; dest < size; dest++){
+                        if(!mumpsSolver.isProvideRhs[dest]) break;//如果不提供数据，就不用循环了
+                        int dataRow = idFreq*this->multiSourceNum+idPt+dest;
+                        this->matJacobi_E.row(dataRow) = gatherMatrixALL.col(2*dest);
+                        this->matJacobi_L.row(dataRow) = gatherMatrixALL.col(2*dest+1);
+                    }
+                }else{//其他线程发送数据
+                    MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, NULL, this->modelSize*2, complex_type, 0, MPI_COMM_WORLD);
+                }
+            }//end if(isEvalAdjoint)
+        }//end for (int loop = 0; loop < LOOP; loop++)
+    }//end for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++)
+    evalTimeInfoChrono("runTotalSimulation", true);
+}
+
+void OctreeVFEMmpi::getyPred(Eigen::Map<Eigen::MatrixXcd> yPred)
+{
+    yPred = this->yPred;
+}
+
+void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps)
+{
+    // 把网格的信息输出到.vtk文件里
+    FILE *file = fopen(this->invVtkFile, "w");//打开文件
+    //检查是否成功打开
+    if (file == NULL) {
+        printf("Error opening file!\n");
+        return;
+    }
+    fprintf(file, "# vtk DataFile Version 3.0\n");//必须这样写
+    fprintf(file, "octreeGrid data\n");//文件信息，最大256字符
+    fprintf(file, "ASCII\n");//ASCII 或者BINARY
+    fprintf(file, "DATASET UNSTRUCTURED_GRID\n");//数据集类型
+    fprintf(file, "POINTS %lld double\n", this->totalVertexNum);//顶点数量
+    for (uint64_t i = 0; i < this->totalVertexNum; ++i) {//遍历全部顶点
+        fprintf(file, "%lf %lf %lf\n", this->totalVertexPtr[i]->x, this->totalVertexPtr[i]->y, this->totalVertexPtr[i]->z);
+    }
+    //单元数量，单元数量*9
+    fprintf(file, "CELLS %lld %lld\n", this->totalLeafCellPtr.size(), this->totalLeafCellPtr.size() * 9); 
+    for(auto leafCellPtr : this->totalLeafCellPtr){
+        fprintf(file, "%lld %lld %lld %lld %lld %lld %lld %lld %lld\n",
+        8,
+        leafCellPtr->vertexPtr[0]->index, leafCellPtr->vertexPtr[1]->index, 
+        leafCellPtr->vertexPtr[2]->index, leafCellPtr->vertexPtr[3]->index, 
+        leafCellPtr->vertexPtr[4]->index, leafCellPtr->vertexPtr[5]->index, 
+        leafCellPtr->vertexPtr[6]->index, leafCellPtr->vertexPtr[7]->index);
+    }
+    fprintf(file, "CELL_TYPES %lld\n", this->totalLeafCellPtr.size());//单元类型数量
+    for (uint64_t i = 0; i < this->totalLeafCellPtr.size(); ++i) {//遍历全部单元
+        fprintf(file, "%d\n", 11);//单元类型，本代码顶点顺序与11代表单元编码方式一致
+    }
+    fprintf(file, "CELL_DATA %lld\n", this->totalLeafCellPtr.size());
+    fprintf(file, "SCALARS cell_depth int 1\n");//标量数据，名称，类型，每点数据数量
+    fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
+    for(auto leafCellPtr : this->totalLeafCellPtr){
+        fprintf(file, "%lld\n", leafCellPtr->depth);//输出标量数据
+    }
+    fprintf(file, "SCALARS cell_EC double 1\n");//标量数据，名称，类型，每点数据数量
+    fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
+    for(auto leafCellPtr : this->totalLeafCellPtr){
+        fprintf(file, "%.8e\n", leafCellPtr->metrial.real());//输出标量数据
+    }
+    for (int idv=0; idv<invStps; idv++) {
+        fprintf(file, "SCALARS cell_xInv_%d double 1\n", idv);//标量数据，名称，类型，每点数据数量
+        fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
+        for(auto leafCellPtr : this->totalLeafCellPtr){
+            //不是模型单元
+            if(leafCellPtr->modIndex==-1) {
+                fprintf(file, "%.8e\n", this->materials[this->TOTAL][leafCellPtr->totalIndex].real());
+            }else{//是模型单元
+                fprintf(file, "%.8e\n", xInvLogs[idv](leafCellPtr->modIndex).real());
+            }
+        }
+    }
+    // 关闭文件
+    fclose(file);
+}
+void OctreeVFEMmpi::saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps)
+{
+    Eigen::MatrixXcd xInvLogsReal(this->modelSize, invStps);
+    for (int idv=0; idv<invStps; idv++) {
+        xInvLogsReal.col(idv) = xInvLogs[idv].real();
+    }
+    std::string filename(this->invVtkFile);
+    filename = filename.substr(0, filename.find_last_of('.')) + "_models.txt";
+    std::ofstream file(filename);
+    if (file.is_open()) {
+        file << xInvLogsReal;
+        file.close();
+        std::cout << "Saved inversion models to: " << filename << std::endl;
+    } else {
+        std::cerr << "Unable to open file: " << filename << std::endl;
+    }
+
+}   
+
+int OctreeVFEMmpi::gaussNewtonInversion(bool &saveInvStep, const char *vtkFile)
+{
+    strcpy(this->invVtkFile, vtkFile);
+    this->genDataConstraintWy();
+    this->genConstraintWm();
+    std::vector<Eigen::SparseMatrix<double>> listMatWxTWx; 
+    std::vector<Eigen::VectorXcd> listVec_xk_xRef;
+    std::vector<double> listLambda;
+    listMatWxTWx.push_back(this->matWmTWm);
+    listMatWxTWx.push_back(this->matWmTWm_diff1_x);
+    listMatWxTWx.push_back(this->matWmTWm_diff1_y);
+    listMatWxTWx.push_back(this->matWmTWm_diff1_z);
+    listVec_xk_xRef.push_back(this->xRef);
+    listVec_xk_xRef.push_back(this->xRef);
+    listVec_xk_xRef.push_back(this->xRef);
+    listVec_xk_xRef.push_back(this->xRef);
+    listLambda.push_back(this->lambda_m);
+    listLambda.push_back(this->lambda_diff1_x);
+    listLambda.push_back(this->lambda_diff1_y);
+    listLambda.push_back(this->lambda_diff1_z);
+    double fmin;//最小化的目标函数值
+    int k; //迭代次数
+    std::vector<Eigen::VectorXcd> xInvLogs;
+    k = GaussNewtonInvInClass(this, fmin, this->xInv, this->yObs, this->yPred, this->yRes, this->matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda, xInvLogs, saveInvStep);
+    return k;
+}
