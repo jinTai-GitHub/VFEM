@@ -41,7 +41,27 @@ COMPLEX128_t cellEC_obj001(double x, double y, double z) {
         return 1e-6;
     }
 }
-void makeOctree_obj001(OctreeVFEMmpi &octree){
+void makeOctree_obj001_1W7(OctreeVFEMmpi &octree){
+    double halfXYZ = 1.25*std::pow(2,10);
+    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
+    vec3 center(0., 0., 0.);
+    int64_t maxDepth=20;//6
+    int64_t minDepth=4;
+    double rangeXYZ[6]={-160, 160, -20, 20, -5, 5};
+    auto funSource = [](double x,double y,double z)->double{
+        if (std::sqrt(x*x+y*y)<120 && z>0 && z<6) return -1.0;
+        return 1.0;};
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, funSource);
+    double rangeObj001[6]={-10, 10,-100,100, 50, 125};
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1.0, rangeObj001, 6, obj001);
+
+    octree.subdivideByECcheck(1e-2, maxDepth, 2);
+    octree.subdivideBalanced();
+    octree.setMetrialWithFunc(cellEC_obj001); 
+    octree.updateIndex();
+}
+
+void makeOctree_obj001_2W6(OctreeVFEMmpi &octree){
     double halfXYZ = 1.25*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
@@ -191,7 +211,7 @@ void test_Obj001_multiPtMPI_hostProcess(bool isNewPlan, bool runLoop, bool isEva
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
     OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
-    makeOctree_obj001(octree);
+    makeOctree_obj001_1W7(octree);
     char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     std::cout<<"outGrid is:"<<outGrid<<std::endl;
@@ -227,7 +247,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
     OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
-    makeOctree_obj001(octree);
+    makeOctree_obj001_1W7(octree);
     char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     std::cout<<"outGrid is:"<<outGrid<<std::endl;
@@ -292,7 +312,7 @@ void test_Obj001_multiPtMPI_localProcess(int &rank, int &size){
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
     OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
-    makeOctree_obj001(octree);//生成和主进程一致的octree
+    makeOctree_obj001_1W7(octree);//生成和主进程一致的octree
     setTotalSource_obj001_inversion(octree);
     // setTotalSource_obj001(octree);
     while (1){
