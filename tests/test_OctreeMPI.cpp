@@ -341,6 +341,10 @@ void test_Obj001_multiPtMPI_localProcess(int &rank, int &size){
 
 
 int main(int argc, char** argv) {
+    int mpiDebug=0;
+    while(mpiDebug==0) {
+        Sleep(1000);
+    }
     bool isNewPlan=true;
     bool runLOOP = false;
     bool isEvalAdjoint=true;

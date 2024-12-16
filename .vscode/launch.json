@@ -64,5 +64,11 @@
             "cwd": "${workspaceFolder}", // 工作目录
             "preLaunchTask": "使用ifort 构建.exe", // 调试前运行构建任务
         },
+        {
+            "name": "LLDB debugger attach MPI",
+            "type": "lldb",
+            "request": "attach",
+            "pid": "${command:pickProcess}", // 选择要附加的进程
+        },
     ]
 }
