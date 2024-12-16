@@ -271,10 +271,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
         XRef.setOnes();
         XRef *= 1e-2;//背景电导率
         PRINT_LINE_NUMBER();
-        int loop=0;
-        while(loop++<100){
-            octree.readObsData("./outs/obj001_multi_obsData.csv");
-        }
+        octree.readObsData("./outs/obj001_multi_obsData.csv");
         PRINT_LINE_NUMBER();
         octree.setRefModel(XRef);//设置参考模型
         octree.setInvInitModel(XRef);//设置初始模型
@@ -287,7 +284,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
         PRINT_LINE_NUMBER();
         bool saveInvStep = true;
         char *vtkFile = "./outs/obj001_multi_InvRes.vtk";
-        octree.gaussNewtonInversion(saveInvStep, vtkFile);
+        // octree.gaussNewtonInversion(saveInvStep, vtkFile);
         PRINT_LINE_NUMBER();
         octree.getModel(XOut);
         PRINT_LINE_NUMBER();

@@ -1737,10 +1737,10 @@ void OctreeVFEMmpi::readObsData(const std::string &filename)
             items.push_back(item);
         }
         assert(items.size() == itemsNum);//这一行应该有itemsNum个数据
-        if(idData%this->multiFreqNum == 0){//每个源各个频率的信息应该是一致的，不是的话先预处理数据
-            this->multi_freqsForEachSource.coeffRef(idData) = std::stod(items[dShift+0]);
-            this->multi_momentForEachSource.coeffRef(idData)= std::stod(items[dShift+1]);
-            this->multiSource_IsMagDipole.coeffRef(idData) = std::stoul(items[dShift+2]);
+        if(idData%this->multiSourceNum == 0){//每个源各个频率的信息应该是一致的，不是的话先预处理数据
+            this->multi_freqsForEachSource.coeffRef((uint64_t)idData/this->multiSourceNum) = std::stod(items[dShift+0]);
+            this->multi_momentForEachSource.coeffRef((uint64_t)idData/this->multiSourceNum)= std::stod(items[dShift+1]);
+            this->multiSource_IsMagDipole.coeffRef((uint64_t)idData/this->multiSourceNum) = std::stoul(items[dShift+2]);
         }
         if(idData<this->multiSourceNum){//前multiSourceNum个数据就已经包含了全部的测点位置
             this->multiSource_Loc.col(idData) << std::stod(items[dShift+3]), std::stod(items[dShift+4]), std::stod(items[dShift+5]);
