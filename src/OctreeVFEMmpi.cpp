@@ -1752,7 +1752,6 @@ void OctreeVFEMmpi::readObsData(const std::string &filename)
         this->yObs.coeffRef(idData) = {std::stod(items[dShift+15]), std::stod(items[dShift+16])};
         idData++;
     }
-    std::cout << "Read " << idData << " data from " << filename << std::endl;
     file.close();
 }
 

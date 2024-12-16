@@ -284,7 +284,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
         PRINT_LINE_NUMBER();
         bool saveInvStep = true;
         char *vtkFile = "./outs/obj001_multi_InvRes.vtk";
-        // octree.gaussNewtonInversion(saveInvStep, vtkFile);
+        octree.gaussNewtonInversion(saveInvStep, vtkFile);
         PRINT_LINE_NUMBER();
         octree.getModel(XOut);
         PRINT_LINE_NUMBER();
