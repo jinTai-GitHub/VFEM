@@ -158,6 +158,8 @@ class OctreeVFEM: public Octree{
     /// @param grad_x out 目标函数在x处的梯度，shape(modelNum)
     /// @return 目标函数在x处的值
     double operator()(const Eigen::VectorXcd& x, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x);
-    int gaussNewtonInversion();
+    char invVtkFile[200]; //保存反演结果，到vtk(可视化)
+    void saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps);//保存反演结果，到vtk(可视化)
+    int gaussNewtonInversion(bool &saveInvStep, const char *vtkFile);
 };
 #endif

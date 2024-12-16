@@ -246,7 +246,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
     OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
-    makeOctree_obj001_2W6(octree);
+    makeOctree_obj001_1W7(octree);
     char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     std::cout<<"outGrid is:"<<outGrid<<std::endl;
@@ -259,7 +259,8 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     if(!isRUNinversion){//生成数据
-        octree.runMultiPointParallel(IsSymmetric, false);
+        // octree.runMultiPointParallel(IsSymmetric, false);
+        octree.runPredictionParallel(IsSymmetric, true);
         octree.saveObsData("./outs/obj001_multi_obsData.csv");
         // octree.readObsData("./outs/obj001_multi_obsData.csv");
     }else{
@@ -277,6 +278,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
         PRINT_LINE_NUMBER();
         octree.setlambda(1.0, 1.0, 1.0, 1.0);
         PRINT_LINE_NUMBER();
+        std::cout<<"octree.modelSize"<<octree.modelSize<<std::endl;
         Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);
         octree.getModel(XReal);
         PRINT_LINE_NUMBER();
@@ -327,7 +329,8 @@ void test_Obj001_multiPtMPI_localProcess(int &rank, int &size){
         MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
         printf("rank %d received task %d\n", rank, task);
         if (task == 1 || task==2) {//run 并行任务
-            octree.runMultiPointParallel(true, task==2);
+            // octree.runMultiPointParallel(true, task==2);
+            octree.runPredictionParallel(true, task==2);
         }else if (task == -1) {//初始化mumps
             break;
         }else{
@@ -341,7 +344,10 @@ void test_Obj001_multiPtMPI_localProcess(int &rank, int &size){
 
 
 int main(int argc, char** argv) {
-    int mpiDebug=0;
+    int mpiDebug=1;
+    if(argc>=1){
+        mpiDebug==0;//    int int1 = std::stoi(argv[1]);
+    }
     while(mpiDebug==0) {
         Sleep(1000);
     }
@@ -354,7 +360,7 @@ int main(int argc, char** argv) {
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     if (rank == 0) {
         // test_Obj001_multiPtMPI_hostProcess(isNewPlan, true, isEvalAdjoint);
-        bool runINV =true;//是否进行反演
+        bool runINV =false;//是否进行反演
         test_Obj001_multiPtMPI_hostProcess_inversion(runINV);
     }else{
         test_Obj001_multiPtMPI_localProcess(rank, size);

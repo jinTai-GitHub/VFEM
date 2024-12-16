@@ -988,7 +988,9 @@ void test_Obj001_multiPt_inversion(bool isNewPlan, bool runLoop, bool isEvalAdjo
     Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);
     octree.getModel(XReal);
     PRINT_LINE_NUMBER();
-    octree.gaussNewtonInversion();
+    bool saveInvStep = true;
+    char *vtkFile = "./outs/obj001_multi_InvRes.vtk";
+    octree.gaussNewtonInversion(saveInvStep, vtkFile);
     PRINT_LINE_NUMBER();
     octree.getModel(XOut);
     PRINT_LINE_NUMBER();
@@ -1017,11 +1019,11 @@ void test_VFEM(bool isNewPlan);
 int main() {
     bool isNewPlan=true;
     bool runLOOP = false;
-    bool isEvalAdjoint=false;
+    bool isEvalAdjoint=true;
     std::cout<<"========================================"<<std::endl;
     // test_HalfSpace_new(isNewPlan,runLOOP);
     // test_Obj001(isNewPlan, runLOOP);
-    test_Obj001_multiPt(isNewPlan, true, false);
+    test_Obj001_multiPt(isNewPlan, true, isEvalAdjoint);
     // test_Obj001_Jacobi(isNewPlan, false, true);
     // test_HalfSpace_multi(isNewPlan, true, isEvalAdjoint);
     // test_Obj001_multiPt_obsData(isNewPlan, true, isEvalAdjoint);

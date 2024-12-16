@@ -1959,13 +1959,69 @@ double OctreeVFEM::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yPred
     return fx;
 }
 
-int OctreeVFEM::gaussNewtonInversion()
+void OctreeVFEM::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps)
 {
-    
+    // 把网格的信息输出到.vtk文件里
+    FILE *file = fopen(this->invVtkFile, "w");//打开文件
+    //检查是否成功打开
+    if (file == NULL) {
+        printf("Error opening file!\n");
+        return;
+    }
+    fprintf(file, "# vtk DataFile Version 3.0\n");//必须这样写
+    fprintf(file, "octreeGrid data\n");//文件信息，最大256字符
+    fprintf(file, "ASCII\n");//ASCII 或者BINARY
+    fprintf(file, "DATASET UNSTRUCTURED_GRID\n");//数据集类型
+    fprintf(file, "POINTS %lld double\n", this->totalVertexNum);//顶点数量
+    for (uint64_t i = 0; i < this->totalVertexNum; ++i) {//遍历全部顶点
+        fprintf(file, "%lf %lf %lf\n", this->totalVertexPtr[i]->x, this->totalVertexPtr[i]->y, this->totalVertexPtr[i]->z);
+    }
+    //单元数量，单元数量*9
+    fprintf(file, "CELLS %lld %lld\n", this->totalLeafCellPtr.size(), this->totalLeafCellPtr.size() * 9); 
+    for(auto leafCellPtr : this->totalLeafCellPtr){
+        fprintf(file, "%lld %lld %lld %lld %lld %lld %lld %lld %lld\n",
+        8,
+        leafCellPtr->vertexPtr[0]->index, leafCellPtr->vertexPtr[1]->index, 
+        leafCellPtr->vertexPtr[2]->index, leafCellPtr->vertexPtr[3]->index, 
+        leafCellPtr->vertexPtr[4]->index, leafCellPtr->vertexPtr[5]->index, 
+        leafCellPtr->vertexPtr[6]->index, leafCellPtr->vertexPtr[7]->index);
+    }
+    fprintf(file, "CELL_TYPES %lld\n", this->totalLeafCellPtr.size());//单元类型数量
+    for (uint64_t i = 0; i < this->totalLeafCellPtr.size(); ++i) {//遍历全部单元
+        fprintf(file, "%d\n", 11);//单元类型，本代码顶点顺序与11代表单元编码方式一致
+    }
+    fprintf(file, "CELL_DATA %lld\n", this->totalLeafCellPtr.size());
+    fprintf(file, "SCALARS cell_depth int 1\n");//标量数据，名称，类型，每点数据数量
+    fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
+    for(auto leafCellPtr : this->totalLeafCellPtr){
+        fprintf(file, "%lld\n", leafCellPtr->depth);//输出标量数据
+    }
+    fprintf(file, "SCALARS cell_EC double 1\n");//标量数据，名称，类型，每点数据数量
+    fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
+    for(auto leafCellPtr : this->totalLeafCellPtr){
+        fprintf(file, "%.8e\n", leafCellPtr->metrial.real());//输出标量数据
+    }
+    for (int idv=0; idv<invStps; idv++) {
+        fprintf(file, "SCALARS cell_xInv_%d double 1\n", idv);//标量数据，名称，类型，每点数据数量
+        fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
+        for(auto leafCellPtr : this->totalLeafCellPtr){
+            //不是模型单元
+            if(leafCellPtr->modIndex==-1) {
+                fprintf(file, "%.8e\n", this->materials[this->TOTAL][leafCellPtr->totalIndex].real());
+            }else{//是模型单元
+                fprintf(file, "%.8e\n", xInvLogs[idv](leafCellPtr->modIndex).real());
+            }
+        }
+    }
+    // 关闭文件
+    fclose(file);
+}
+
+int OctreeVFEM::gaussNewtonInversion(bool &saveInvStep, const char *vtkFile)
+{
+    strcpy(this->invVtkFile, vtkFile);
     this->genDataConstraintWy();
-    
     this->genConstraintWm();
-    
     std::vector<Eigen::SparseMatrix<double>> listMatWxTWx; 
     std::vector<Eigen::VectorXcd> listVec_xk_xRef;
     std::vector<double> listLambda;
@@ -1983,9 +2039,8 @@ int OctreeVFEM::gaussNewtonInversion()
     listLambda.push_back(this->lambda_diff1_z);
     double fmin;//最小化的目标函数值
     int k; //迭代次数
-    
-    k = GaussNewtonInvInClass(this, fmin, this->xInv, this->yObs, this->yPred, this->yRes, this->matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
-    
+    std::vector<Eigen::VectorXcd> xInvLogs;
+    k = GaussNewtonInvInClass(this, fmin, this->xInv, this->yObs, this->yPred, this->yRes, this->matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda, xInvLogs, saveInvStep);
     return k;
 }
 

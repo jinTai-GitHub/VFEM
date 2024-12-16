@@ -659,7 +659,6 @@ void OctreeVFEMmpi::assembleSystemMatrix_Brhs()
     COMPLEX128_t cellEC;// 单元电导率EC
     int64_t indexCell=0;
     int64_t indexMod;//可能是负数
-    evalTimeInfoChrono("travelXXXXCellsXXXXX");
     Eigen::SparseMatrix<double> systemTransMatrix;//单元变换矩阵
     systemTransMatrix.resize(sysRhsSize, sysRhsSize);
     // systemTransMatrix.reserve(Eigen::VectorXi::Constant(sysRhsSize, 33*4*2));//预分配内存
@@ -691,7 +690,6 @@ void OctreeVFEMmpi::assembleSystemMatrix_Brhs()
             this->rhs[sysRow]+=coeff_rhs*rhsVal;
         }//endfor
     }//endfor cells
-    evalTimeInfoChrono("travelXXXXCellsXXXXX");
 }
 
 void OctreeVFEMmpi::assembleSystemMatrix_Amat()
@@ -1846,13 +1844,18 @@ void OctreeVFEMmpi::setlambda(double lambda_m, double lambda_diff1_x, double lam
 double OctreeVFEMmpi::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yPred, Eigen::VectorXcd &yRes, Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x)
 {
     // set model;
+    PRINT_LINE_NUMBER();
     this->updateSimulationModel(x);
     // simulation yPred;
+    PRINT_LINE_NUMBER();
     this->runPredictionParallel(true, true);//并行正演
+    PRINT_LINE_NUMBER();
     Eigen::Map<Eigen::MatrixXcd> simulationYpred(yPred.data(), this->multiSourceNum*this->multiFreqNum, 1);
+    PRINT_LINE_NUMBER();
     // this->getSimulationHs(simulationYpred, true);
     this->getyPred(simulationYpred);
     // simulation yPred;
+    PRINT_LINE_NUMBER();
     yRes = yPred - this->yObs;
     matJacobi = (this->matJacobi_E + this->matJacobi_L).sparseView();
     grad_x = matJacobi.transpose()*this->matWyTWy*yRes;
@@ -1941,8 +1944,6 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart_Brhs(AEMSourceInfo &sourceInfo)
 void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
     std::vector<OcTreeCell*> cells;
     std::vector<int64_t> cellModIndex;
-
-    // this->collectCells(cells, cellModIndex, xIntRange_min, xIntRange_max, yIntRange_min, yIntRange_max, zIntRange_min, zIntRange_max);
     
     this->collectCells(cells, cellModIndex, 
                         sourceInfo.receiverLoc.coeff(0) +sourceInfo.IE_intRange.coeff(0), 
@@ -1951,48 +1952,49 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
                         sourceInfo.receiverLoc.coeff(1) +sourceInfo.IE_intRange.coeff(3), 
                         sourceInfo.IE_intRange.coeff(4), 
                         sourceInfo.IE_intRange.coeff(5));
-    
-    //3pt-gaussPoint
-    // double xpt[3] = {-sqrt(3.0/5.0), 0.0, sqrt(3.0/5.0)};
-    // double wpt[3] = {5.0/9.0, 8.0/9.0, 5.0/9.0};
-    //2pt-gaussPoint
-    double xpt[2] = {-1.0/sqrt(3.0), 1.0/sqrt(3.0)};
-    double wpt[2] = {1.0, 1.0};
-    size_t len_int = sizeof(xpt)/sizeof(xpt[0]);
-    double Ni_value[27][12][3]; //3点高斯积分有27个积分点。
-    COMPLEX128_t deltaSigma;
-    double globalCoord[3];
-    COMPLEX128_t greenTensor[3][3];
-    double detJ;// dx*dy*dz/8
-    //secondary Component
-    Eigen::SparseMatrix<COMPLEX128_t> IE_EsMatBase(3, 12);
-    //每个单元的积分点，采用的积分矩阵是相同的
+
+    static double xpts[] = {0.0, -1.0/sqrt(3.0),1.0/sqrt(3.0), -sqrt(3.0/5.0), 0.0, sqrt(3.0/5.0)};
+    static double wpts[] = {2.0, 1.0, 1.0, 5.0/9.0, 8.0/9.0, 5.0/9.0};
+    static int sts[] = {0, 1, 3};
+    static int eds[] = {1, 3, 6};
+    static int matShifts[] = {0,1,5};
+    static int maxGaussNum=3;
+    std::vector<Eigen::MatrixXd> matBaseNiVecs;
     double naturalCoord[3];//每个单元的积分点，采用的积分矩阵是相同的
-    std::vector<Eigen::Map<Eigen::MatrixXd>> matBaseNiVec;
-    for (size_t idx =0; idx<len_int; idx++){
-        naturalCoord[0] = xpt[idx];
-        for (size_t idy =0; idy<len_int; idy++){
-            naturalCoord[1] = xpt[idy];
-            for (size_t idz =0; idz<len_int; idz++){
-                naturalCoord[2] = xpt[idz];
-                cells[0]->baseFunc(naturalCoord, (double*)&Ni_value[idx*len_int*len_int+idy*len_int+idz][0][0]);
-                //映射成为3行12列的矩阵
-                matBaseNiVec.push_back(Eigen::Map<Eigen::MatrixXd>(&Ni_value[idx*len_int*len_int+idy*len_int+idz][0][0], 3, 12));
-            }
-        }
-    }
-    //对于每个单元，填充到对应稀疏矩阵中去
+    Eigen::MatrixXd Ni_value(3,12);
+    for(int gaussNum = 0; gaussNum < 3; gaussNum++){//计算三个类型
+        int st = sts[gaussNum];
+        int ed = eds[gaussNum];
+        for (size_t idx =st; idx<ed; idx++){
+            naturalCoord[0] = xpts[idx];
+            for (size_t idy =st; idy<ed; idy++){
+                naturalCoord[1] = xpts[idy];
+                for (size_t idz =st; idz<ed; idz++){
+                    naturalCoord[2] = xpts[idz];
+                    cells[0]->baseFunc(naturalCoord, Ni_value.data());
+                    //映射成为3行12列的矩阵
+                    matBaseNiVecs.push_back(Ni_value);
+                }//end z
+            }//end y
+        }//end x
+    }//end gaussNum
     Eigen::MatrixXcd IE_EsMatCell;
     Eigen::SparseMatrix<double> modifiedMat;
     std::vector<BinEdge*> cellEdgePtr;
     //稀疏矩阵的赋值时间复杂度非常高，因此，采用 triplet_IEmat 来存储，最后再一次性赋值
     //同一位置的也可以分别加入Triplet，最后会自动相加
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_IEmat, triplet_IEmat_partical_x;
-    triplet_IEmat.reserve(cells.size()*len_int*len_int*len_int*3*12);
-    triplet_IEmat_partical_x.reserve(cells.size()*len_int*len_int*len_int*3*12);
+    triplet_IEmat.reserve(cells.size()*maxGaussNum*maxGaussNum*maxGaussNum*3*12);
+    triplet_IEmat_partical_x.reserve(cells.size()*maxGaussNum*maxGaussNum*maxGaussNum*3*12);
     size_t modifiedMatColsNum;
-    int64_t modIndex;
-    int64_t loopIndex = 0;
+    int64_t modIndex, loopIndex=0;
+    COMPLEX128_t deltaSigma,greenTensor[3][3];
+    double detJ,distance,distanceRT;//detJ= dx*dy*dz/8
+    Eigen::Vector3d globalCoord;
+    int rank;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    distanceRT = (sourceInfo.receiverLoc -sourceInfo.sourceLoc).norm();
+    int gaussNum;
     for(auto cellPtr : cells){
         modIndex = cellModIndex[loopIndex];
         loopIndex++;
@@ -2001,19 +2003,30 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
         cellPtr->getTransFromMat_new(modifiedMat, cellEdgePtr);
         modifiedMatColsNum = modifiedMat.cols();
         IE_EsMatCell.resize(3, modifiedMatColsNum);
-        for (size_t idx =0; idx<len_int; idx++){
-            for (size_t idy =0; idy<len_int; idy++){
-                for (size_t idz =0; idz<len_int; idz++){
-                    globalCoord[0] = cellPtr->center.x+xpt[idx]*cellPtr->halfSize.x;
-                    globalCoord[1] = cellPtr->center.y+xpt[idy]*cellPtr->halfSize.y;
-                    globalCoord[2] = cellPtr->center.z+xpt[idz]*cellPtr->halfSize.z;
-                    greenTensorH(globalCoord, 3,
+        //计算量太大了不太好，分情况确定积分点数量，较远的点就用单点积分就行了
+        globalCoord<<cellPtr->center.x, cellPtr->center.y, cellPtr->center.z;
+        distance = (globalCoord-sourceInfo.receiverLoc).norm();
+        if(distance > 10*distanceRT){//30倍以上就比较准了
+            gaussNum=0;
+        }else if (distance > 5*distanceRT){
+            gaussNum=1;
+        }else{
+            gaussNum=2;
+        }
+        int st = sts[gaussNum];
+        int ed = eds[gaussNum];
+        for (size_t idx =st; idx<ed; idx++){
+            for (size_t idy =st; idy<ed; idy++){
+                for (size_t idz =st; idz<ed; idz++){
+                    globalCoord<<cellPtr->center.x+xpts[idx]*cellPtr->halfSize.x, cellPtr->center.y+xpts[idy]*cellPtr->halfSize.y, cellPtr->center.z+xpts[idz]*cellPtr->halfSize.z;
+                    greenTensorH(globalCoord.data(), 3,
                                 sourceInfo.receiverLoc.data(), 3,
                                 (COMPLEX128_t*)greenTensor, 9,
                                 this->backgroundEC, sourceInfo.frequency);
                     Eigen::Map<Eigen::Matrix<COMPLEX128_t, 3, 3>> Green_JH_Trans(&greenTensor[0][0]);//映射成为3行3列的矩阵,注意列优先存储,greenTensor是行优先计算的，使用时候需要转置
-                    IE_EsMatCell = Green_JH_Trans.transpose()*matBaseNiVec[idx*len_int*len_int+idy*len_int+idz]*modifiedMat;
-                    IE_EsMatCell *=wpt[idx]*wpt[idy]*wpt[idz]*deltaSigma*detJ;
+                    // IE_EsMatCell = Green_JH_Trans.transpose()*matBaseNiVec[idx*len_int*len_int+idy*len_int+idz]*modifiedMat;
+                    IE_EsMatCell = Green_JH_Trans.transpose()*matBaseNiVecs[matShifts[gaussNum]+(idx-st)*(ed-st)*(ed-st)+(idy-st)*(ed-st)+(idz-st)]*modifiedMat;
+                    IE_EsMatCell *=wpts[idx]*wpts[idy]*wpts[idz]*deltaSigma*detJ;
                     //赋值到三元组
                     for (int idRow=0; idRow<3; idRow++){
                         for(int idCol=0; idCol<modifiedMatColsNum; idCol++){
@@ -2026,7 +2039,6 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
         }//end idx
         cellEdgePtr.clear();
     }//endfor auto
-    
     //赋值两个矩阵
     sourceInfo.matIntgralEquationOfEs.resize(3, this->unZipSize);
     sourceInfo.matIntgralEquationOfEs.setZero();
@@ -2159,8 +2171,6 @@ void OctreeVFEMmpi::computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAd
     this->evalSystemPrimaryField_MagSource(sourceInfo, false);//第四耗时//优化空间少
     this->assembleSystemMatrx_twoPart_Brhs(sourceInfo);//rhs有一定的稀疏性但是不高50%左右
     this->eval_IntegralEquationMatrix(sourceInfo);
-    // this->solveWithMUMPS(sourceInfo, mumpsSolver, isEvalAdjoint);//调用求解器求解
-    // this->eval_PPM_withIEmat(sourceInfo);//不耗时
 }
 
 void OctreeVFEMmpi::solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver)
@@ -2175,12 +2185,17 @@ void OctreeVFEMmpi::solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &
 
 void OctreeVFEMmpi::solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver)
 {
+    PRINT_LINE_NUMBER();
     COMPLEX128_t* rhsAdjoint = new COMPLEX128_t[this->zipSize]{0.0};
+        PRINT_LINE_NUMBER();
     Eigen::Map<Eigen::MatrixXcd> matRhsAdjoint_solvedViT(rhsAdjoint, this->zipSize, 1);
+        PRINT_LINE_NUMBER();
     //this->receiverDir 指定到某一个具体的方向的接收装置
     matRhsAdjoint_solvedViT = this->constrainMatrix.transpose()*sourceInfo.matIntgralEquationOfEs.transpose()*sourceInfo.receiverDir;
+        PRINT_LINE_NUMBER();
     //求解结果 viT直接保存在rhsAdjoint
     solver.solve(Eigen::Map<Eigen::VectorXcd> (rhsAdjoint, this->zipSize), true);
+        PRINT_LINE_NUMBER();
     //plan B 直接计算 jacobi.row(i) = vi Gi
     // Eigen::Map<Eigen::MatrixXcd> EsDimensionReduction(sourceInfo.rhs.data(), this->zipSize, 1);
     // this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (sourceInfo.jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matRhsAdjoint_solvedViT, sourceInfo.frequency);
@@ -2211,6 +2226,9 @@ void OctreeVFEMmpi::evalAdjoint_Row(AEMSourceInfo &sourceInfo, Eigen::Map<Eigen:
     int64_t indexMod=0;
     double mu = M_mu0*1.0;//暂时mu全部单元统一，后续可以更新在material中
     //遍历模型单元
+    int rank;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    PRINT_LINE_NUMBER();
     for(auto cellPtr: this->modCellsPtr){
         cellEC  = this->materials[this->MODEL][indexMod];//模型单元电导率被设置在了material中this->MODEL(or ->TOTAL)中
         cellEdgePtr.clear();
@@ -2257,6 +2275,7 @@ void OctreeVFEMmpi::evalAdjoint_Row(AEMSourceInfo &sourceInfo, Eigen::Map<Eigen:
         sourceInfo.jacobi_E_vecT.coeffRef(0, indexMod) =(solvedvT.transpose()*(rhsBd_partical_x_col+matA_partical_xi_dotEs)).coeff(0, 0);
         indexMod++;//模型单元序号
     }//endfor cell
+    PRINT_LINE_NUMBER();
 }
 
 
@@ -2269,11 +2288,6 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
         task = 1+(int)isEvalAdjoint;
         int tagForThem =0;
         MPI_Bcast(&task, 1, MPI_INT, 0, MPI_COMM_WORLD);
-        // for (int dest=1; dest<size; dest++){//点对点通信，发送任务
-        //     MPI_Send(&task, 1, MPI_INT, dest, tagForThem, MPI_COMM_WORLD);
-        // }
-        //root 初始化汇总信息
-        // this->isEvalAdjoint = isEvalAdjoint;
         this->simulationPPM.resize(3, this->multiSourceNum*this->multiFreqNum);
         this->simulationHs.resize(3, this->multiSourceNum*this->multiFreqNum);
         this->simulationHp.resize(3, this->multiSourceNum*this->multiFreqNum);
@@ -2286,14 +2300,15 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
     printf("rank: %2d/%2d, runTotalSimulation\n", rank, size);
     evalTimeInfoChrono("runTotalSimulation");
     bool isEvalTwoPart = true;
-    
-    // FILE *fp = fopen("./outs/logs.txt", "w");
+
+    MPI_Datatype complex_type;
+    MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
+    MPI_Type_commit(&complex_type);
+
     std::ofstream file("./outs/logs.txt", std::ios::app);
     if(rank==0) file<<"==================____NEW_SIMULATION____=================="<<std::endl;
     this->checkConstrain();
-    file<<rank<<", "<<size<<": assembleSystemMatrx_twoPart_start_____"<<std::endl;
     this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
-    file<<rank<<", "<<size<<": assembleSystemMatrx_twoPart_end_____"<<std::endl;
     MPI_Barrier(MPI_COMM_WORLD);
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){        
         MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
@@ -2305,6 +2320,7 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
 //统计出多少次循环能计算完
         int LOOP = this->multiSourceNum/size + (this->multiSourceNum%size==0?0:1);
         for (int loop = 0; loop < LOOP; loop++){
+            if (rank == 0) evalTimeInfoChrono("evalOneLoop");
             //计算本节点应该执行的任务
             int idPt = loop*size + rank;
             if (idPt >= this->multiSourceNum) idPt = 0;//本节点已经计算完，重复计算一个测点0占位吧
@@ -2325,7 +2341,7 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
                                     this->multiSource_Loc.col(idPt),this->multiSource_Dir.col(idPt),
                                     this->multiTarget_Loc.col(idPt),this->multiTarget_Dir.col(idPt),
                                     this->integralRangeForMultiPoint);
-            this->computeSingleSource(sourceInfo, isEvalAdjoint);
+            this->computeSingleSource(sourceInfo, isEvalAdjoint);//基本全部的耗时都集中在积分方程矩阵的计算
             this->solveWithMUMPS(sourceInfo, mumpsSolver);//调用求解器求解
             this->eval_PPM_withIEmat(sourceInfo, isEvalAdjoint);//不耗时
             //汇总数据
@@ -2334,10 +2350,6 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
                                 sourceInfo.obsHs3d.coeff(0), sourceInfo.obsHs3d.coeff(1), sourceInfo.obsHs3d.coeff(2),
                                 sourceInfo.obsHp3d.coeff(0), sourceInfo.obsHp3d.coeff(1), sourceInfo.obsHp3d.coeff(2),
                                 sourceInfo.receiverDir.dot(sourceInfo.obsHs3d);
-            // std::cout<<idPt<<": "<<gatherData.transpose()<<std::endl;
-            MPI_Datatype complex_type;
-            MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
-            MPI_Type_commit(&complex_type);
             if (rank == 0) {//主线程汇总数据
                 Eigen::MatrixXcd gatherDataALL(10, size);
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, gatherDataALL.data(), gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
@@ -2348,9 +2360,6 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
                     this->simulationHs.col(dataCol) << gatherDataALL.coeff(3,dest), gatherDataALL.coeff(4,dest), gatherDataALL.coeff(5,dest);
                     this->simulationHp.col(dataCol) << gatherDataALL.coeff(6,dest), gatherDataALL.coeff(7,dest), gatherDataALL.coeff(8,dest);
                     this->yPred.coeffRef(dataCol) = gatherDataALL.coeff(9,dest);
-                    
-                    // printf("%6.0f, %6d, %6.2f, %6.2f, %8.5e, %8.5e, %8.5e, %8.5e\n", this->multi_freqsForEachSource.coeff(idFreq), idPt+dest, gatherDataALL.coeff(2,dest).real(), gatherDataALL.coeff(2,dest).imag(), gatherDataALL.coeff(5,dest).real(), gatherDataALL.coeff(5,dest).imag(), this->yPred.coeffRef(dataCol).real(), this->yPred.coeffRef(dataCol).imag());
-                    // fprintf(fp, "%6.0f, %6d, %6.2f, %6.2f, %8.5e, %8.5e, %8.5e, %8.5e\n", this->multi_freqsForEachSource.coeff(idFreq), idPt+dest, gatherDataALL.coeff(2,dest).real(), gatherDataALL.coeff(2,dest).imag(), gatherDataALL.coeff(5,dest).real(), gatherDataALL.coeff(5,dest).imag(), this->yPred.coeffRef(dataCol).real(), this->yPred.coeffRef(dataCol).imag());
                     (std::cout<<std::setw(6)<<idPt+dest<<","
                     <<std::fixed << std::setprecision(2) << std::setw(6)
                     <<gatherDataALL.coeff(2,dest).real()<<", "
@@ -2393,10 +2402,9 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
                     MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, NULL, this->modelSize*2, complex_type, 0, MPI_COMM_WORLD);
                 }
             }//end if(isEvalAdjoint)
+            if (rank == 0) evalTimeInfoChrono("evalOneLoop");
         }//end for (int loop = 0; loop < LOOP; loop++)
-        // fflush(fp);//刷新输出到文件中
     }//end for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++)
-    // fclose(fp);
     evalTimeInfoChrono("runTotalSimulation", true);
 }
 
@@ -2409,11 +2417,6 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
         task = 1+(int)isEvalAdjoint;
         int tagForThem =0;
         MPI_Bcast(&task, 1, MPI_INT, 0, MPI_COMM_WORLD);
-        // for (int dest=1; dest<size; dest++){//点对点通信，发送任务
-        //     MPI_Send(&task, 1, MPI_INT, dest, tagForThem, MPI_COMM_WORLD);
-        // }
-        //root 初始化汇总信息
-        // this->isEvalAdjoint = isEvalAdjoint;
         this->simulationPPM.resize(3, this->multiSourceNum*this->multiFreqNum);
         this->simulationHs.resize(3, this->multiSourceNum*this->multiFreqNum);
         this->simulationHp.resize(3, this->multiSourceNum*this->multiFreqNum);
@@ -2443,6 +2446,7 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
 //统计出多少次循环能计算完
         int LOOP = this->multiSourceNum/size + (this->multiSourceNum%size==0?0:1);
         for (int loop = 0; loop < LOOP; loop++){
+            if (rank == 0) evalTimeInfoChrono("evalOneLoop");
             //计算本节点应该执行的任务
             int idPt = loop*size + rank;
             if (idPt >= this->multiSourceNum) idPt = 0;//本节点已经计算完，重复计算一个测点0占位吧
@@ -2506,12 +2510,15 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, NULL, gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
             }
             if(isEvalAdjoint){
+                PRINT_LINE_NUMBER();
                 this->solveWithMUMPSAdjoint(sourceInfo, mumpsSolver);//调用求解器求解
+                PRINT_LINE_NUMBER();
                 // 接收数据
                 Eigen::MatrixXcd gatherMatrix;
                 gatherMatrix.resize(this->modelSize, 2);
                 gatherMatrix.col(0) = sourceInfo.jacobi_E_vecT.row(0);
                 gatherMatrix.col(1) = sourceInfo.jacobi_L_vecT.row(0);
+                PRINT_LINE_NUMBER();
                 if (rank == 0) {//主线程汇总数据
                     Eigen::MatrixXcd gatherMatrixALL(this->modelSize, 2*size);
                     MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, gatherMatrixALL.data(), this->modelSize*2, complex_type, 0, MPI_COMM_WORLD);
@@ -2525,6 +2532,7 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                     MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, NULL, this->modelSize*2, complex_type, 0, MPI_COMM_WORLD);
                 }
             }//end if(isEvalAdjoint)
+            if (rank == 0) evalTimeInfoChrono("evalOneLoop");
         }//end for (int loop = 0; loop < LOOP; loop++)
     }//end for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++)
     evalTimeInfoChrono("runTotalSimulation", true);
@@ -2592,6 +2600,7 @@ void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, con
     // 关闭文件
     fclose(file);
 }
+
 void OctreeVFEMmpi::saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps)
 {
     Eigen::MatrixXcd xInvLogsReal(this->modelSize, invStps);
