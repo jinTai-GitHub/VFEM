@@ -1016,11 +1016,17 @@ void test_Obj001_multiPt_inversion(bool isNewPlan, bool runLoop, bool isEvalAdjo
 
 
 void test_VFEM(bool isNewPlan);
-int main() {
+int main(int argc, char **argv) {
     bool isNewPlan=true;
     bool runLOOP = false;
-    bool isEvalAdjoint=true;
+    bool isEvalAdjoint=false;
+    if(argc > 1) {
+        isEvalAdjoint = true;
+    }
     std::cout<<"========================================"<<std::endl;
+    std::cout<<"========!!!   Quest Start   !!!========="<<std::endl;
+    std::cout<<"========================================"<<std::endl;
+    std::cout<<"isEvalAdjoint: "<<isEvalAdjoint<<std::endl;
     // test_HalfSpace_new(isNewPlan,runLOOP);
     // test_Obj001(isNewPlan, runLOOP);
     test_Obj001_multiPt(isNewPlan, true, isEvalAdjoint);
