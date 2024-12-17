@@ -102,7 +102,6 @@ class OctreeVFEMmpi: public Octree{
                     double zIntRange_min, double zIntRange_max);
     void checkConstrain(); //检查边界和悬挂棱边
     void checkHangEdges(int *edgeTypeArr, uint64_t arrLen); //检查悬挂棱边
-    void updateMaterialsMatrix();
     //多测点计算
     Eigen::MatrixXd multiSource_Loc, multiSource_Dir, multiTarget_Loc, multiTarget_Dir;
     Eigen::MatrixXi multiSource_IsMagDipole;
@@ -189,5 +188,7 @@ class OctreeVFEMmpi: public Octree{
     int gaussNewtonInversion(bool &saveInvStep, const char *vtkFile);
     void saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps);//保存反演结果，到vtk(可视化)
     void saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps);//保存反演结果，到vtk(可视化)
+    void updateMaterialsMatrix();
+    bool isModCell(OcTreeCell *cellptr, double &maxDistance2);
 };
 #endif

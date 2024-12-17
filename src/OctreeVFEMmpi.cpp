@@ -452,7 +452,7 @@ void OctreeVFEMmpi::updateIndex()
         this->totalLeafCellPtr.clear();
     }//endif 如果已经有，说明编码过，重新来，清空
     this->root->getLeafNodes(this->totalLeafCellMortonCode, this->totalLeafCellPtr);//获取单元信息
-    this->updateMaterialsMatrix();//更新材料矩阵，与单元信息对应
+    // this->updateMaterialsMatrix();//更新材料矩阵，与单元信息对应
     this->totalIndexEdgeNum=0;
     this->totalVertexNum=0;
     this->edgeIndexVersion++;
@@ -1323,6 +1323,8 @@ void OctreeVFEMmpi::checkHangEdges(int *edgeTypeArr, uint64_t arrLen){
 
 void OctreeVFEMmpi::updateMaterialsMatrix()
 {
+    assert(this->multiSource_Loc.cols()>0);//已经设置过源信息了
+    assert(this->integralRangeForMultiPoint.size()==6);//已经设置过积分方程footPrint了
     uint64_t cellNum = this->totalLeafCellPtr.size();
     //初始化检测
     if (this->materials.size() != 0){
@@ -1341,15 +1343,20 @@ void OctreeVFEMmpi::updateMaterialsMatrix()
     this->modCellsPtr.reserve(cellNum);
     this->nonModCellsPtr.reserve(cellNum);
     // wait for update
-    double airSigma = 1e-5;// 如果单元电导率小于这个值，则认为空气单元，不参与反演， 这里有待更新
     std::vector<Eigen::Triplet<double>> tripletList_Model2Total;
     tripletList_Model2Total.reserve(cellNum);
     uint64_t countTotal=0;
     this->modelSize = 0;
+    //获取积分方程footPrint区域大小
+    Eigen::MatrixXd &footPrint = this->integralRangeForMultiPoint;
+    double xDistance = (footPrint(0)+footPrint(1))>0? footPrint(1): -footPrint(0);
+    double yDistance = (footPrint(2)+footPrint(3))>0? footPrint(3): -footPrint(2);
+    double zDistance = (footPrint(4)+footPrint(5))>0? footPrint(5): -footPrint(4);
+    double maxDistance2 = xDistance*xDistance + yDistance*yDistance + zDistance*zDistance;
     //检测单元分类
     for (auto cellPtr : this->totalLeafCellPtr){
         cellSigmaArr[countTotal] = cellPtr->metrial;
-        if(cellPtr->metrial.real()>airSigma){//模型单元
+        if(this->isModCell(cellPtr, maxDistance2)){//模型单元
             tripletList_Model2Total.push_back(Eigen::Triplet<double>(countTotal, this->modelSize, 1.0));
             this->index_cellToMod[countTotal] = this->modelSize;
             this->index_modToCell[this->modelSize] = countTotal;
@@ -1380,6 +1387,29 @@ void OctreeVFEMmpi::updateMaterialsMatrix()
     Eigen::Map<Eigen::MatrixXcd> cellModEC(cellSigmaModelArr, this->modelSize,1);
     cellModEC = this->updateModelMatrix.transpose()*celltotalEC;//载入模型参数
     // printf("totalCell = %d == %d, modelSize = %d\n", countTotal, this->totalLeafCellPtr.size(), this->modelSize);
+}
+
+bool OctreeVFEMmpi::isModCell(OcTreeCell *cellptr, double &maxDistance2)
+{    
+    static const double airSigma = 2e-5;
+    // 如果单元电导率小于这个值，则认为空气单元，不参与反演， 这里有待更新
+    if(cellptr->metrial.real() < airSigma) return false;
+    //下面的应该基本都是介质单元了，剔除太远的单元
+    Eigen::Vector3d cellCenter;
+    cellCenter<<cellptr->center.x, cellptr->center.y, cellptr->center.z;
+    Eigen::Vector3d sLoc;
+    //从两边往中间,可能要快一些
+    for(uint64_t left=0,right=this->multiSourceNum-1; left<=right; ){
+        //先左
+        sLoc = 0.5*(this->multiSource_Loc.col(left) + this->multiTarget_Loc.col(left));
+        if((cellCenter - sLoc).squaredNorm() < maxDistance2) return true;
+        //再右
+        sLoc = 0.5*(this->multiSource_Loc.col(right) + this->multiTarget_Loc.col(right));
+        if((cellCenter - sLoc).squaredNorm() < maxDistance2) return true;
+        left++;
+        right--;
+    }
+    return false;
 }
 
 void OctreeVFEMmpi::setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> multiSource_Loc, Eigen::Map<Eigen::MatrixXd> multiSource_Dir, Eigen::Map<Eigen::MatrixXd> multiTarget_Loc, Eigen::Map<Eigen::MatrixXd> multiTarget_Dir, Eigen::Map<Eigen::MatrixXi> multiSource_IsMagDipole){
@@ -2559,6 +2589,8 @@ void OctreeVFEMmpi::gatherSimulationInfo()
     MPI_Bcast(this->multi_momentForEachSource.data(), this->multiFreqNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
     MPI_Bcast(this->multi_freqsForEachSource.data(), this->multiFreqNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
     MPI_Bcast(this->integralRangeForMultiPoint.data(), 6, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
+
+    this->updateMaterialsMatrix();//更新材料矩阵、模型编号
 }
 
 void OctreeVFEMmpi::gatherModelInfo()

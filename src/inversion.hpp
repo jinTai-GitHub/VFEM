@@ -89,9 +89,7 @@ void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::Vec
     std::cout<<"vecR.size = "<<vecR.size()<<std::endl;
     std::cout<<"matJacobi.nonZeros() = "<<matJacobi.nonZeros()<<std::endl;
     PRINT_LINE_NUMBER();
-    Eigen::SparseMatrix<COMPLEX128_t> hessienA = matJacobi.transpose()*matWyTWy;
-    PRINT_LINE_NUMBER();
-    Eigen::SparseMatrix<COMPLEX128_t> matHessien = hessienA*matJacobi;
+    Eigen::SparseMatrix<COMPLEX128_t> matHessien = matJacobi.transpose()*matWyTWy*matJacobi;
     PRINT_LINE_NUMBER();
     Eigen::VectorXcd vecNegativeGrad = -1 * matJacobi.transpose()*matWyTWy* vecR;
     PRINT_LINE_NUMBER();
