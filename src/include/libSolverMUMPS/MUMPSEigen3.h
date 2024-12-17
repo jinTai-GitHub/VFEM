@@ -131,39 +131,40 @@ void MUMPSEigenSolver::initMPI(){
 
 void MUMPSEigenSolver::setMatrixA(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> sparseMatrix){
     //设置矩阵A
-    this->n = sparseMatrix.rows();
-    this->nnz = sparseMatrix.nonZeros();
-    
-    if (this->irn != nullptr) {
-        delete[] this->irn;
-        delete[] this->jcn;
-        delete[] this->a;
-        this->id.irn = nullptr;
-        this->id.jcn = nullptr;
-        this->id.a = nullptr;
+    if (this->myid == 0){
+        this->n = sparseMatrix.rows();
+        this->nnz = sparseMatrix.nonZeros();
+        
+        if (this->irn != nullptr) {
+            delete[] this->irn;
+            delete[] this->jcn;
+            delete[] this->a;
+            this->id.irn = nullptr;
+            this->id.jcn = nullptr;
+            this->id.a = nullptr;
+        }
+        this->irn = new MUMPS_INT[this->nnz];
+        this->jcn = new MUMPS_INT[this->nnz];
+        this->a = new ZMUMPS_COMPLEX[this->nnz];
+        
+        this->getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(sparseMatrix.rows(), sparseMatrix.cols(), sparseMatrix.nonZeros(), sparseMatrix.outerIndexPtr(), sparseMatrix.innerIndexPtr(), sparseMatrix.valuePtr()), irn, jcn, a, nnz);
     }
-    this->irn = new MUMPS_INT[this->nnz];
-    this->jcn = new MUMPS_INT[this->nnz];
-    this->a = new ZMUMPS_COMPLEX[this->nnz];
-    
-    this->getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(sparseMatrix.rows(), sparseMatrix.cols(), sparseMatrix.nonZeros(), sparseMatrix.outerIndexPtr(), sparseMatrix.innerIndexPtr(), sparseMatrix.valuePtr()), irn, jcn, a, nnz);
-    
     //Define the problem on the host
     //主线程定义参数
     if (this->myid == 0) {
-        this->id.n = n; 
-        this->id.nnz = nnz; 
-        this->id.irn = irn; //指向同一块内存，不是值复制
-        this->id.jcn = jcn;
-        this->id.a = a;
+        this->id.n = this->n; 
+        this->id.nnz = this->nnz; 
+        this->id.irn = this->irn; //指向同一块内存，不是值复制
+        this->id.jcn = this->jcn;
+        this->id.a = this->a;
     }
     /* No outputs */
     this->id.ICNTL(1)=-1; this->id.ICNTL(2)=-1; this->id.ICNTL(3)=-1; this->id.ICNTL(4)=0;
     /* Call the MUMPS package (analyse, factorization and solve). */
     this->id.ICNTL(28)=2;//0:auto; 1:sequential computation; 2:parallel computation
     this->id.ICNTL(29)=2;//0:auto; 1:PT-SCOTCH; 2:ParMetis
-    this->id.ICNTL(16)=1;//设置线程数量，默认是1，设置为0是自动设置
-    if (n >800000){
+    this->id.ICNTL(16)=0;//设置线程数量，默认是1，设置为0是自动设置
+    if (this->n >800000 && this->myid==0){
         strcpy(this->id.ooc_tmpdir, MUMPSTempDataFile);//字符串赋值，还挺麻烦233
         strcpy(this->id.ooc_prefix,"job_pyCall_");
         //rm -f /mnt/f/temp/mumps_data/job_pyCall_*
@@ -226,9 +227,9 @@ void MUMPSEigenSolver::getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX
     };//endfor_k
 }/*endFunc*/
 
-
-
 void MUMPSEigenSolver::solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved) {
+    this->id.ICNTL(20) = 0; 
+    this->id.ICNTL(21) = 0;
     if (!this->isAnalysised || !this->isFactorised) {
         printf("    MUMPS solver not initialized, please call initMPI() and setMatrixA() first.\n");
         return;

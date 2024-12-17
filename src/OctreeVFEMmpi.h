@@ -182,6 +182,8 @@ class OctreeVFEMmpi: public Octree{
     void evalAdjoint_Row(AEMSourceInfo &sourceInfo, Eigen::Map<Eigen::MatrixXcd> solvedvT);
     void solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver);
     void runPredictionParallel(bool IsSymmetric=true, bool isEvalAdjoint=false);
+    void gatherSimulationInfo();
+    void gatherModelInfo();
     void getyPred(Eigen::Map<Eigen::MatrixXcd> yPred);
     char invVtkFile[200]; //保存反演结果，到vtk(可视化)
     int gaussNewtonInversion(bool &saveInvStep, const char *vtkFile);

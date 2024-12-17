@@ -917,7 +917,7 @@ void OctreeVFEMmpi::evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> jacobi_E_vecT, 
     int64_t indexMod=0;
     double mu = M_mu0*1.0;//暂时mu全部单元统一，后续可以更新在material中
     //遍历模型单元
-    PRINT_LINE_NUMBER();
+    
     for(auto cellPtr: this->modCellsPtr){
         cellEC  = this->materials[this->MODEL][indexMod];//模型单元电导率被设置在了material中this->MODEL(or ->TOTAL)中
         cellEdgePtr.clear();
@@ -1631,11 +1631,8 @@ void OctreeVFEMmpi::updateSimulationModel(const Eigen::VectorXcd &x)
     this->materials[this->MODEL] = new COMPLEX128_t[this->modelSize];//创建新的模型
     Eigen::Map<Eigen::VectorXcd> newTOTAL(this->materials[this->TOTAL], cellNUM);
     Eigen::Map<Eigen::VectorXcd> newMod(this->materials[this->MODEL], this->modelSize);
-    
     newMod = x;
-    
     newTOTAL = oldTOTAL + this->updateModelMatrix*(newMod - oldMod);
-    
 }
 
 void OctreeVFEMmpi::saveObsData(const std::string & filename)
@@ -1711,8 +1708,8 @@ void OctreeVFEMmpi::readObsData(const std::string &filename)
         items.push_back(item);
     }
     assert(items.size() == 4);//这一行应该有4各个数据
-    this->multiFreqNum = std::stoul(items[0]);
-    this->multiSourceNum = std::stoul(items[1]);
+    this->multiSourceNum = std::stoul(items[0]);
+    this->multiFreqNum = std::stoul(items[1]);
     uint64_t totalDataNum = std::stoul(items[2]);
     assert(std::stoul(items[2]) == this->multiSourceNum*this->multiFreqNum);
     uint64_t itemsNum = std::stoul(items[3]);
@@ -1844,20 +1841,19 @@ void OctreeVFEMmpi::setlambda(double lambda_m, double lambda_diff1_x, double lam
 double OctreeVFEMmpi::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yPred, Eigen::VectorXcd &yRes, Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x)
 {
     // set model;
-    PRINT_LINE_NUMBER();
-    this->updateSimulationModel(x);
+    this->updateSimulationModel(x);//更新到materials
+    evalTimeInfoChrono("gatherModelInfo");
+    this->gatherModelInfo();//更新模型参数到全部节点
+    evalTimeInfoChrono("gatherModelInfo");
     // simulation yPred;
-    PRINT_LINE_NUMBER();
     this->runPredictionParallel(true, true);//并行正演
-    PRINT_LINE_NUMBER();
     Eigen::Map<Eigen::MatrixXcd> simulationYpred(yPred.data(), this->multiSourceNum*this->multiFreqNum, 1);
-    PRINT_LINE_NUMBER();
     // this->getSimulationHs(simulationYpred, true);
     this->getyPred(simulationYpred);
     // simulation yPred;
-    PRINT_LINE_NUMBER();
     yRes = yPred - this->yObs;
     matJacobi = (this->matJacobi_E + this->matJacobi_L).sparseView();
+    // matJacobi = (this->matJacobi_L).sparseView();
     grad_x = matJacobi.transpose()*this->matWyTWy*yRes;
     double fx = (yRes.squaredNorm() 
             + this->lambda_m*x.squaredNorm()
@@ -2185,17 +2181,17 @@ void OctreeVFEMmpi::solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &
 
 void OctreeVFEMmpi::solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver)
 {
-    PRINT_LINE_NUMBER();
+    
     COMPLEX128_t* rhsAdjoint = new COMPLEX128_t[this->zipSize]{0.0};
-        PRINT_LINE_NUMBER();
+        
     Eigen::Map<Eigen::MatrixXcd> matRhsAdjoint_solvedViT(rhsAdjoint, this->zipSize, 1);
-        PRINT_LINE_NUMBER();
+        
     //this->receiverDir 指定到某一个具体的方向的接收装置
     matRhsAdjoint_solvedViT = this->constrainMatrix.transpose()*sourceInfo.matIntgralEquationOfEs.transpose()*sourceInfo.receiverDir;
-        PRINT_LINE_NUMBER();
+        
     //求解结果 viT直接保存在rhsAdjoint
     solver.solve(Eigen::Map<Eigen::VectorXcd> (rhsAdjoint, this->zipSize), true);
-        PRINT_LINE_NUMBER();
+        
     //plan B 直接计算 jacobi.row(i) = vi Gi
     // Eigen::Map<Eigen::MatrixXcd> EsDimensionReduction(sourceInfo.rhs.data(), this->zipSize, 1);
     // this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (sourceInfo.jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matRhsAdjoint_solvedViT, sourceInfo.frequency);
@@ -2228,7 +2224,7 @@ void OctreeVFEMmpi::evalAdjoint_Row(AEMSourceInfo &sourceInfo, Eigen::Map<Eigen:
     //遍历模型单元
     int rank;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    PRINT_LINE_NUMBER();
+    
     for(auto cellPtr: this->modCellsPtr){
         cellEC  = this->materials[this->MODEL][indexMod];//模型单元电导率被设置在了material中this->MODEL(or ->TOTAL)中
         cellEdgePtr.clear();
@@ -2275,7 +2271,7 @@ void OctreeVFEMmpi::evalAdjoint_Row(AEMSourceInfo &sourceInfo, Eigen::Map<Eigen:
         sourceInfo.jacobi_E_vecT.coeffRef(0, indexMod) =(solvedvT.transpose()*(rhsBd_partical_x_col+matA_partical_xi_dotEs)).coeff(0, 0);
         indexMod++;//模型单元序号
     }//endfor cell
-    PRINT_LINE_NUMBER();
+    
 }
 
 
@@ -2426,7 +2422,6 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             this->matJacobi_L.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
         }
     }
-    printf("rank: %2d/%2d, runTotalSimulation\n", rank, size);
     evalTimeInfoChrono("runTotalSimulation");
     bool isEvalTwoPart = true;
     MPI_Datatype complex_type;
@@ -2446,7 +2441,6 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
 //统计出多少次循环能计算完
         int LOOP = this->multiSourceNum/size + (this->multiSourceNum%size==0?0:1);
         for (int loop = 0; loop < LOOP; loop++){
-            if (rank == 0) evalTimeInfoChrono("evalOneLoop");
             //计算本节点应该执行的任务
             int idPt = loop*size + rank;
             if (idPt >= this->multiSourceNum) idPt = 0;//本节点已经计算完，重复计算一个测点0占位吧
@@ -2510,15 +2504,12 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, NULL, gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
             }
             if(isEvalAdjoint){
-                PRINT_LINE_NUMBER();
                 this->solveWithMUMPSAdjoint(sourceInfo, mumpsSolver);//调用求解器求解
-                PRINT_LINE_NUMBER();
                 // 接收数据
                 Eigen::MatrixXcd gatherMatrix;
                 gatherMatrix.resize(this->modelSize, 2);
                 gatherMatrix.col(0) = sourceInfo.jacobi_E_vecT.row(0);
                 gatherMatrix.col(1) = sourceInfo.jacobi_L_vecT.row(0);
-                PRINT_LINE_NUMBER();
                 if (rank == 0) {//主线程汇总数据
                     Eigen::MatrixXcd gatherMatrixALL(this->modelSize, 2*size);
                     MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, gatherMatrixALL.data(), this->modelSize*2, complex_type, 0, MPI_COMM_WORLD);
@@ -2532,10 +2523,64 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                     MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, NULL, this->modelSize*2, complex_type, 0, MPI_COMM_WORLD);
                 }
             }//end if(isEvalAdjoint)
-            if (rank == 0) evalTimeInfoChrono("evalOneLoop");
         }//end for (int loop = 0; loop < LOOP; loop++)
     }//end for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++)
     evalTimeInfoChrono("runTotalSimulation", true);
+}
+
+void OctreeVFEMmpi::gatherSimulationInfo()
+{
+    int rank,size;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    int root = 0;
+    if (rank == 0) {//让其他节点过来这个函数
+        int task =3;
+        MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
+    }
+    //将全部节点的信息同步为主节点的信息，7个参数
+    MPI_Bcast(&this->multiSourceNum, 1, MPI_UNSIGNED_LONG_LONG, root, MPI_COMM_WORLD);
+    MPI_Bcast(&this->multiFreqNum, 1, MPI_UNSIGNED_LONG_LONG, root, MPI_COMM_WORLD);
+    if(rank!=0){//初始化
+        this->multiSource_Loc.resize(3, this->multiSourceNum);
+        this->multiSource_Dir.resize(3, this->multiSourceNum);
+        this->multiTarget_Loc.resize(3, this->multiSourceNum);
+        this->multiTarget_Dir.resize(3, this->multiSourceNum);
+        this->multiSource_IsMagDipole.resize(this->multiFreqNum,1);
+        this->multi_momentForEachSource.resize(this->multiFreqNum,1);
+        this->multi_freqsForEachSource.resize(this->multiFreqNum,1);
+        this->integralRangeForMultiPoint.resize(6,1);//将积分方程法的积分区间同步
+    }
+    MPI_Bcast(this->multiSource_Loc.data(), 3*this->multiSourceNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
+    MPI_Bcast(this->multiSource_Dir.data(), 3*this->multiSourceNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
+    MPI_Bcast(this->multiTarget_Loc.data(), 3*this->multiSourceNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
+    MPI_Bcast(this->multiTarget_Dir.data(), 3*this->multiSourceNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
+    MPI_Bcast(this->multiSource_IsMagDipole.data(), this->multiFreqNum, MPI_INT, root, MPI_COMM_WORLD);
+    MPI_Bcast(this->multi_momentForEachSource.data(), this->multiFreqNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
+    MPI_Bcast(this->multi_freqsForEachSource.data(), this->multiFreqNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
+    MPI_Bcast(this->integralRangeForMultiPoint.data(), 6, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
+}
+
+void OctreeVFEMmpi::gatherModelInfo()
+{    
+    int rank,size;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    int root = 0;
+    if (rank == 0) {//让其他节点过来这个函数
+        int task =4;
+        MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
+    }
+    MPI_Datatype complex_type;
+    MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
+    MPI_Type_commit(&complex_type);
+    //同步模型到各个节点的 mertials[TOTAL] 和 mertials[MODEL]
+    //this->mertials在网格生成时候生成，网格更新会更新。先不要考虑太复杂 
+    //wait update...
+    MPI_Bcast(this->materials[this->TOTAL], this->totalLeafCellPtr.size(), complex_type, root, MPI_COMM_WORLD);
+    MPI_Bcast(this->materials[this->MODEL], this->modelSize, complex_type, root, MPI_COMM_WORLD);
+    //背景电导率（背景场等计算）
+    MPI_Bcast(&this->backgroundEC, 1, complex_type, root, MPI_COMM_WORLD);
 }
 
 void OctreeVFEMmpi::getyPred(Eigen::Map<Eigen::MatrixXcd> yPred)

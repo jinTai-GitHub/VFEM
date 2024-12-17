@@ -15,6 +15,7 @@
 #include "include/eigen3/Eigen/Sparse"
 #include "LBFGS.hpp" //LBFGS库 /EHsc启用异常处理
 #include "include/libSolverMUMPS/solverMUMPS.cpp"
+#include "include/libSolverMUMPS/MUMPSEigen3.h"
 #include "include/csrch/dcsrch.h"
 typedef std::complex<double> COMPLEX128_t;
 
@@ -31,6 +32,34 @@ inline void NewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matHessien, Eigen::
                 IsSymmetric,
                 showInfo);
 }
+
+void NewtonInvOnce_MPI_host(Eigen::SparseMatrix<COMPLEX128_t> &matHessien, Eigen::VectorXcd &vecNegativeGrad, Eigen::VectorXcd &vecUpdateDx_k, bool IsSymmetric = true, bool showInfo = false){
+    int rank,size;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    int task = -11, root=0;
+    task +=IsSymmetric;
+    PRINT_LINE_NUMBER();
+    MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);//通知其他节点去 NewtonInvOnce_MPI_local
+    PRINT_LINE_NUMBER();
+    MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
+    PRINT_LINE_NUMBER();
+    mumpsSolver.setMatrixA(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(matHessien.rows(),matHessien.cols(), matHessien.nonZeros(), matHessien.outerIndexPtr(), matHessien.innerIndexPtr(), matHessien.valuePtr()));
+    PRINT_LINE_NUMBER();
+    mumpsSolver.solve(Eigen::Map<Eigen::VectorXcd>(vecNegativeGrad.data(), vecNegativeGrad.size()));
+    PRINT_LINE_NUMBER();
+    vecUpdateDx_k = vecNegativeGrad;//求解完后在rhs中
+    PRINT_LINE_NUMBER();
+}
+void NewtonInvOnce_MPI_local(bool IsSymmetric = true){
+    MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
+    mumpsSolver.id.job=4;
+    zmumps_c(&mumpsSolver.id);
+    mumpsSolver.id.job = 3;
+    zmumps_c(&mumpsSolver.id);
+}
+
+
 
 /// @brief 高斯牛顿反演一次,高斯牛顿反演 其实就是 使用jacobi矩阵近似海瑟矩阵
 /// @param matJacobi 雅可比矩阵
@@ -53,16 +82,30 @@ void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::Vec
 /// @param listLambda 模型约束项每个的lambda
 void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWyTWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xk_xRef, std::vector<double> listLambda)
 {
-    Eigen::SparseMatrix<COMPLEX128_t> matHessien = matJacobi.transpose()*matWyTWy*matJacobi;
+    PRINT_LINE_NUMBER();
+    std::cout<<"matJacobi.transpose().shape = "<<matJacobi.transpose().rows()<<", "<<matJacobi.transpose().cols()<<std::endl;
+    std::cout<<"matWyTWy.shape = "<<matWyTWy.rows()<<", "<<matWyTWy.cols()<<std::endl;
+    std::cout<<"matJacobi.shape = "<<matJacobi.rows()<<", "<<matJacobi.cols()<<std::endl;
+    std::cout<<"vecR.size = "<<vecR.size()<<std::endl;
+    std::cout<<"matJacobi.nonZeros() = "<<matJacobi.nonZeros()<<std::endl;
+    PRINT_LINE_NUMBER();
+    Eigen::SparseMatrix<COMPLEX128_t> hessienA = matJacobi.transpose()*matWyTWy;
+    PRINT_LINE_NUMBER();
+    Eigen::SparseMatrix<COMPLEX128_t> matHessien = hessienA*matJacobi;
+    PRINT_LINE_NUMBER();
     Eigen::VectorXcd vecNegativeGrad = -1 * matJacobi.transpose()*matWyTWy* vecR;
+    PRINT_LINE_NUMBER();
     //有输入约束，加入
     for (int i = 0; i < listLambda.size(); i++){
+        std::cout<<"listMatWxTWx[i].shape() = "<<listMatWxTWx[i].rows()<<", "<<listMatWxTWx[i].cols()<<std::endl;
         matHessien += (listLambda[i] * listMatWxTWx[i]).cast<COMPLEX128_t>();
         vecNegativeGrad -= listLambda[i] *listMatWxTWx[i]*listVec_xk_xRef[i];
     }
+    PRINT_LINE_NUMBER();
     Eigen::SparseMatrix<COMPLEX128_t> matHessienUPVIEW = matHessien.triangularView<Eigen::Upper>();
     matHessienUPVIEW.makeCompressed();
-    NewtonInvOnce(matHessienUPVIEW, vecNegativeGrad, vecUpdateDx_k, true, false);
+    PRINT_LINE_NUMBER();
+    NewtonInvOnce_MPI_host(matHessienUPVIEW, vecNegativeGrad, vecUpdateDx_k, true, false);
 }
 
 class lsParam{
