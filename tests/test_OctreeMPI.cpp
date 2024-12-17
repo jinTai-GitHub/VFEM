@@ -269,7 +269,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
         std::cout << "========================================" << std::endl;
         //读取数据（包括源位置频率）
         octree.readObsData("./outs/obj001_multi_obsData.csv");
-        octree.setIntegralRangeForMultiPoint(-600, 600, -600, 600, 0, 400);//设置积分区间
+        octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 400);//设置积分区间
         //测点信息同步到全部节点
         octree.gatherSimulationInfo();
         Eigen::MatrixXcd XRef(octree.modelSize, 1);
