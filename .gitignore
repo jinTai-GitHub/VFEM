@@ -22,6 +22,8 @@ example/
 *.ilk
 *.pdb
 *.vtk
+*.txt
+*.log
 # Compiled Object files
 *.slo
 *.lo

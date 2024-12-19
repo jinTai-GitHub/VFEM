@@ -190,5 +190,6 @@ class OctreeVFEMmpi: public Octree{
     void saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps);//保存反演结果，到vtk(可视化)
     void updateMaterialsMatrix();
     bool isModCell(OcTreeCell *cellptr, double &maxDistance2);
+    std::shared_ptr<spdlog::logger> _logger;
 };
 #endif

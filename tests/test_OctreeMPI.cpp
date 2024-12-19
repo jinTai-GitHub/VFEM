@@ -67,7 +67,10 @@ void makeOctree_obj001_2W6(OctreeVFEMmpi &octree){
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
     double rangeXYZ[6]={-120, 120, -120, 120, -5, 5};
-    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, groundRange);
+    auto funSource = [](double x,double y,double z)->double{
+        if (std::sqrt(x*x+y*y)<120 && z>0 && z<5) return -1.0;
+        return 1.0;};
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, funSource);
     double rangeObj001[6]={-10, 10,-100,100, 50, 125};
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1.0, rangeObj001, 6, obj001);
     octree.subdivideByECcheck(1e-2, maxDepth, 2);
@@ -201,44 +204,6 @@ void setTotalSource_obj001_inversion(OctreeVFEMmpi &octree){
     delete[] multi_freqsForEachSource;
 }
 
-
-
-void test_Obj001_multiPtMPI_hostProcess(bool isNewPlan, bool runLoop, bool isEvalAdjoint) {
-    double halfXYZ = 1.25*std::pow(2,10);
-    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
-    vec3 center(0., 0., 0.);
-    int64_t maxDepth=20;//6
-    int64_t minDepth=4;
-    OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
-    makeOctree_obj001_1W7(octree);
-    char *outGrid = "./outs/testOctree.vtk";
-    octree.toVTKFile(outGrid);
-    std::cout<<"outGrid is:"<<outGrid<<std::endl;
-
-/////////////////////////////////////////////////////
-    uint64_t nPt = 1;
-    uint64_t nFreqs = 1;
-    if (runLoop){
-        nPt=31;
-    }
-    setTotalSource_obj001(octree);
-    bool IsSymmetric=true;
-    PRINT_LINE_NUMBER();
-    int rank, size;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    MPI_Comm_size(MPI_COMM_WORLD, &size);
-    octree.runMultiPointParallel(IsSymmetric, isEvalAdjoint);
-    // octree.runMultiPointSimulation(IsSymmetric, isEvalAdjoint);
-    PRINT_LINE_NUMBER();
-    COMPLEX128_t *outField = new COMPLEX128_t[3*nPt*nFreqs];
-    octree.getSimulationRes(Eigen::Map<Eigen::MatrixXcd> (outField, 3, nPt*nFreqs));
-    Eigen::Map<Eigen::MatrixXcd> outFieldMat(outField, 3, nPt*nFreqs);
-    std::cout << "========================================" << std::endl;
-    std::cout << "========!!!   Quest Clear   !!!=========" << std::endl;
-    std::cout << "========================================" << std::endl;
-    delete[] outField;
-}
-
 void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
     double halfXYZ = 1.25*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
@@ -246,13 +211,14 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
     OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
+    octree._logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     makeOctree_obj001_2W6(octree);
     char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     std::cout<<"outGrid is:"<<outGrid<<std::endl;
 
 /////////////////////////////////////////////////////
-    setTotalSource_obj001_inversion(octree);
+    // setTotalSource_obj001_inversion(octree);
     bool IsSymmetric=true;
     PRINT_LINE_NUMBER();
     int rank, size;
@@ -269,19 +235,24 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
         std::cout << "========================================" << std::endl;
         //读取数据（包括源位置频率）
         octree.readObsData("./outs/obj001_multi_obsData.csv");
-        octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 400);//设置积分区间
+        double xyFootPrint=30.0;
+        octree.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 40, 150);//设置积分区间
         //测点信息同步到全部节点
         octree.gatherSimulationInfo();
         Eigen::MatrixXcd XRef(octree.modelSize, 1);
         XRef.setOnes();
         XRef *= 1e-2;//背景电导率
+        PRINT_LINE_NUMBER();
         octree.setRefModel(XRef);//设置参考模型
+        PRINT_LINE_NUMBER();
         octree.setInvInitModel(XRef);//设置初始模型
-        octree.setlambda(1.0, 1.0, 1.0, 1.0);
+        PRINT_LINE_NUMBER();
+        octree.setlambda(1000.0, 1000.0, 1000.0, 1000.0);
         Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);
         octree.getModel(XReal);
         bool saveInvStep = true;
         char *vtkFile = "./outs/obj001_multi_InvRes.vtk";
+        PRINT_LINE_NUMBER();
         octree.gaussNewtonInversion(saveInvStep, vtkFile);
             PRINT_LINE_NUMBER();
         octree.getModel(XOut);
@@ -299,41 +270,6 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
     std::cout << "========================================" << std::endl;
 }
 
-
-void test_Obj001_multiPtMPI_localProcess(int &rank, int &size){
-    // 其他进程接收任务
-    bool isSysmmetric=true;
-    double halfXYZ = 1.25*std::pow(2,10);
-    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
-    vec3 center(0., 0., 0.);
-    int64_t maxDepth=20;//6
-    int64_t minDepth=4;
-    OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
-    makeOctree_obj001_2W6(octree);//生成和主进程一致的octree
-    setTotalSource_obj001_inversion(octree);
-    while (1){
-        int task;
-        MPI_Status status;
-        int root = 0;
-        int tagIcan = 0;
-        //等待任务
-        MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
-        if (task == 1 || task==2) {//run 并行任务
-            // octree.runMultiPointParallel(true, task==2);
-            octree.runPredictionParallel(true, task==2);
-        }else if (task == -1) {//初始化mumps
-            break;
-        }else if (task == 3) {//同步仿真源和位置参数
-            octree.gatherSimulationInfo();
-        }else if (task == 4) {//同步模型参数
-            octree.gatherModelInfo();
-        }else{
-            continue;
-        }
-    }
-    printf("Process %d finished.\n", rank);
-}
-
 void test_Obj001_multiPtMPI_localProcess_Inversion(int &rank, int &size){
 //=====================================================================
 //生成和主进程一致的octree
@@ -345,6 +281,7 @@ void test_Obj001_multiPtMPI_localProcess_Inversion(int &rank, int &size){
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
     OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
+    octree._logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     makeOctree_obj001_2W6(octree);
 //=====================================================================
 // 其他进程接收任务
@@ -376,6 +313,9 @@ void test_Obj001_multiPtMPI_localProcess_Inversion(int &rank, int &size){
 
 
 int main(int argc, char** argv) {
+    auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>("logs/mpiOctree-log.txt");
+    auto my_logger = std::make_shared<spdlog::logger>(GLOBAL_LOGGER_JINTAI, sink);
+    spdlog::register_logger(my_logger);
     bool mpiDebug=false;
     bool runINV =false;//是否进行反演
     for (int i = 1; i < argc; ++i) {

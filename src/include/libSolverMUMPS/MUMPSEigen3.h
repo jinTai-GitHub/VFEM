@@ -56,8 +56,10 @@ class MUMPSEigenSolver{
         void mumpsEnd();
         void setMatrixA(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> sparseMatrix);
         void solve(Eigen::Map<Eigen::VectorXcd> xdelta, Eigen::Map<Eigen::VectorXcd> ydelta);
-        void solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved);
         void solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved, bool isMPI);
+        void solve_host(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved);
+        void solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved);
+        void solve_local(); //host端输入rhs求解
         void analysisAndFactorization();
     private:
         void getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> sparseMatrix, MUMPS_INT* triplet_rows, MUMPS_INT* triplet_cols, ZMUMPS_COMPLEX* triplet_elems, MUMPS_INT NonZerosLen);
@@ -76,7 +78,7 @@ MUMPSEigenSolver::MUMPSEigenSolver(const bool &isSymmetric){
 
 MUMPSEigenSolver::MUMPSEigenSolver(MPI_Comm mpiComm, const bool &isSymmetric){
     this->mumpsInit(mpiComm, isSymmetric);
-    printf("MUMPS initialized on process %2d/%2d\n", this->myid, this->nprocs);
+    if(this->myid==0) printf("MUMPS initialized on process %2d/%2d\n", this->myid, this->nprocs);
 };
 
 MUMPSEigenSolver::~MUMPSEigenSolver(){
@@ -160,7 +162,8 @@ void MUMPSEigenSolver::setMatrixA(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> 
     }
     /* No outputs */
     this->id.ICNTL(1)=-1; this->id.ICNTL(2)=-1; this->id.ICNTL(3)=-1; this->id.ICNTL(4)=0;
-    /* Call the MUMPS package (analyse, factorization and solve). */
+    this->id.ICNTL(5)=0; //(default)assembled format. input Matrix is assembled
+    this->id.ICNTL(18)=0; //the input matrix is centralized on the host
     this->id.ICNTL(28)=2;//0:auto; 1:sequential computation; 2:parallel computation
     this->id.ICNTL(29)=2;//0:auto; 1:PT-SCOTCH; 2:ParMetis
     this->id.ICNTL(16)=0;//设置线程数量，默认是1，设置为0是自动设置
@@ -211,7 +214,6 @@ void MUMPSEigenSolver::solve(Eigen::Map<Eigen::VectorXcd> xdelta, Eigen::Map<Eig
     delete[] rhs;   //    this->id.job = 4;
 };
 
-
 void MUMPSEigenSolver::getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> sparseMatrix, MUMPS_INT* triplet_rows, MUMPS_INT* triplet_cols, ZMUMPS_COMPLEX* triplet_elems, MUMPS_INT NonZerosLen){
     size_t idCount = 0;
     for (size_t k = 0; k < (size_t) sparseMatrix.outerSize(); ++k)
@@ -227,7 +229,7 @@ void MUMPSEigenSolver::getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX
     };//endfor_k
 }/*endFunc*/
 
-void MUMPSEigenSolver::solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved) {
+void MUMPSEigenSolver::solve_host(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved) {
     this->id.ICNTL(20) = 0; 
     this->id.ICNTL(21) = 0;
     if (!this->isAnalysised || !this->isFactorised) {
@@ -250,6 +252,23 @@ void MUMPSEigenSolver::solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved) {
     }
     //MUMPS auto save to ydelta_xsloved
 }
+inline void MUMPSEigenSolver::solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved)
+{
+    this->solve_host(ydelta_xsloved);
+}
+
+void MUMPSEigenSolver::solve_local()
+{
+    this->id.ICNTL(20) = 0; 
+    this->id.ICNTL(21) = 0;
+    if (!this->isAnalysised || !this->isFactorised) {
+        printf("    MUMPS solver not initialized, please call initMPI() and setMatrixA() first.\n");
+        return;
+    }
+    this->id.job = 3;//solve and save to rhs
+    zmumps_c(&this->id);
+}
+
 inline void MUMPSEigenSolver::solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved, bool isMPI)
 {
     this->id.ICNTL(20) = 0; 
@@ -283,8 +302,7 @@ inline void MUMPSEigenSolver::solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved,
         printf("    An error has occured, please check error code returned by MUMPS.\n");
     }
 }
-void MUMPSEigenSolver::analysisAndFactorization()
-{
+void MUMPSEigenSolver::analysisAndFactorization(){
     //Define the problem on the host
     //主线程定义参数
     if (this->myid == 0) {

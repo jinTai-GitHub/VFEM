@@ -1129,11 +1129,10 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(double *inTargetLoc, size_t locL
     triplet_IEmat_partical_x.reserve(cells.size()*len_int*len_int*len_int*3*12);
     size_t modifiedMatColsNum;
     int64_t modIndex;
-    int64_t loopIndex = 0;
     for(auto cellPtr : cells){
-        modIndex = cellModIndex[loopIndex];
-        loopIndex++;
-        deltaSigma = cellPtr->metrial-this->backgroundEC;
+        modIndex = cellPtr->modIndex;
+        // deltaSigma = cellPtr->metrial-this->backgroundEC;
+        deltaSigma = this->materials[this->MODEL][modIndex]-this->backgroundEC;
         detJ = cellPtr->halfSize.x*cellPtr->halfSize.y*cellPtr->halfSize.z;
         cellPtr->getTransFromMat_new(modifiedMat, cellEdgePtr);
         modifiedMatColsNum = modifiedMat.cols();
@@ -1871,10 +1870,9 @@ void OctreeVFEMmpi::setlambda(double lambda_m, double lambda_diff1_x, double lam
 double OctreeVFEMmpi::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yPred, Eigen::VectorXcd &yRes, Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x)
 {
     // set model;
+    
     this->updateSimulationModel(x);//更新到materials
-    evalTimeInfoChrono("gatherModelInfo");
     this->gatherModelInfo();//更新模型参数到全部节点
-    evalTimeInfoChrono("gatherModelInfo");
     // simulation yPred;
     this->runPredictionParallel(true, true);//并行正演
     Eigen::Map<Eigen::MatrixXcd> simulationYpred(yPred.data(), this->multiSourceNum*this->multiFreqNum, 1);
@@ -1882,8 +1880,9 @@ double OctreeVFEMmpi::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yP
     this->getyPred(simulationYpred);
     // simulation yPred;
     yRes = yPred - this->yObs;
-    matJacobi = (this->matJacobi_E + this->matJacobi_L).sparseView();
-    // matJacobi = (this->matJacobi_L).sparseView();
+    // matJacobi = (this->matJacobi_E + this->matJacobi_L).sparseView();
+    matJacobi = (this->matJacobi_L).sparseView();
+    matJacobi.makeCompressed();
     grad_x = matJacobi.transpose()*this->matWyTWy*yRes;
     double fx = (yRes.squaredNorm() 
             + this->lambda_m*x.squaredNorm()
@@ -1902,15 +1901,14 @@ void OctreeVFEMmpi::collectCells(std::vector<OcTreeCell *> &cellsVec, std::vecto
     // this->root->getLeafNodes(leafMortonCode, leafVec);
     cellsVec.clear();
     cellModIndex.clear();
-    cellsVec.reserve(this->totalLeafCellPtr.size());
-    cellModIndex.reserve(this->totalLeafCellPtr.size());
-    int64_t cellIndex=0;
-    for(auto leafCellPtr : this->totalLeafCellPtr){
+    //在模型单元中找//而不是在全部单元中找
+    cellsVec.reserve(this->modCellsPtr.size());
+    cellModIndex.reserve(this->modCellsPtr.size());
+    for(auto leafCellPtr : this->modCellsPtr){
         if(leafCellPtr->center.x>=xIntRange_min && leafCellPtr->center.x<=xIntRange_max && leafCellPtr->center.y>=yIntRange_min && leafCellPtr->center.y<=yIntRange_max && leafCellPtr->center.z>=zIntRange_min && leafCellPtr->center.z<=zIntRange_max){
             cellsVec.push_back(leafCellPtr);
-            cellModIndex.push_back(this->index_cellToMod[cellIndex]);
+            cellModIndex.push_back(leafCellPtr->modIndex);
         }//endif
-        cellIndex++;
     }//endfor
     cellsVec.shrink_to_fit();
     cellModIndex.shrink_to_fit();
@@ -2069,9 +2067,11 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
     sourceInfo.matIntgralEquationOfEs.resize(3, this->unZipSize);
     sourceInfo.matIntgralEquationOfEs.setZero();
     sourceInfo.matIntgralEquationOfEs.setFromTriplets(triplet_IEmat.begin(), triplet_IEmat.end());
+    sourceInfo.matIntgralEquationOfEs.makeCompressed();
     sourceInfo.matIE_partical_x.resize(3*this->modelSize, this->unZipSize);
     sourceInfo.matIE_partical_x.setZero();
     sourceInfo.matIE_partical_x.setFromTriplets(triplet_IEmat_partical_x.begin(), triplet_IEmat_partical_x.end());
+    sourceInfo.matIE_partical_x.makeCompressed();
     cells.clear();
     cellModIndex.clear();
     triplet_IEmat.clear();
@@ -2125,10 +2125,10 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
     Eigen::MatrixXcd vecDeltaSigma = vecModSigma - bgModSigma;
     if(isEvalAdjoint){
         Eigen::MatrixXcd matIE_jacobi = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose();
-        sourceInfo.jacobi_L_vecT = sourceInfo.receiverDir.transpose()*matIE_jacobi;
-        Hs = matIE_jacobi*vecDeltaSigma;
+        sourceInfo.jacobi_L_vecT.noalias() = sourceInfo.receiverDir.transpose()*matIE_jacobi;
+        Hs.noalias() = matIE_jacobi*vecDeltaSigma;
     }else{
-        Hs = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
+        Hs.noalias() = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
     }
     delete[] bgEC;
 }
@@ -2213,15 +2213,11 @@ void OctreeVFEMmpi::solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenS
 {
     
     COMPLEX128_t* rhsAdjoint = new COMPLEX128_t[this->zipSize]{0.0};
-        
     Eigen::Map<Eigen::MatrixXcd> matRhsAdjoint_solvedViT(rhsAdjoint, this->zipSize, 1);
-        
     //this->receiverDir 指定到某一个具体的方向的接收装置
     matRhsAdjoint_solvedViT = this->constrainMatrix.transpose()*sourceInfo.matIntgralEquationOfEs.transpose()*sourceInfo.receiverDir;
-        
     //求解结果 viT直接保存在rhsAdjoint
     solver.solve(Eigen::Map<Eigen::VectorXcd> (rhsAdjoint, this->zipSize), true);
-        
     //plan B 直接计算 jacobi.row(i) = vi Gi
     // Eigen::Map<Eigen::MatrixXcd> EsDimensionReduction(sourceInfo.rhs.data(), this->zipSize, 1);
     // this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (sourceInfo.jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matRhsAdjoint_solvedViT, sourceInfo.frequency);
@@ -2335,7 +2331,6 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
     if(rank==0) file<<"==================____NEW_SIMULATION____=================="<<std::endl;
     this->checkConstrain();
     this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
-    MPI_Barrier(MPI_COMM_WORLD);
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){        
         MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
         if (rank==0) mumpsSolver.isProvideRhs.reserve(size);//host 增加参数来控制每个进程是否提供RHS
@@ -2379,6 +2374,10 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
             if (rank == 0) {//主线程汇总数据
                 Eigen::MatrixXcd gatherDataALL(10, size);
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, gatherDataALL.data(), gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
+                //光标向上移动N行 https://tldp.org/HOWTO/Bash-Prompt-HOWTO/x361.html
+                // \r光标回到行首
+                // if (loop!=0) printf("\033[%dA\r NewLoop:\n", size+1);
+                if (loop>=1) std::cout<<"\033[" + std::to_string(size+1) + "A\r"<<std::endl;
                 for (uint64_t dest = 0; dest < size; dest++){
                     if(!mumpsSolver.isProvideRhs[dest]) break;//如果不提供数据，就不用循环了
                     int dataCol = idFreq*this->multiSourceNum+idPt+dest;
@@ -2390,7 +2389,7 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
                     <<std::fixed << std::setprecision(2) << std::setw(6)
                     <<gatherDataALL.coeff(2,dest).real()<<", "
                     <<gatherDataALL.coeff(2,dest).imag()<<", "
-                    << std::scientific << std::setprecision(5) << std::setw(8)
+                    << std::scientific << std::setprecision(5) << std::setw(10)
                     <<gatherDataALL.coeff(5,dest).real()<<", "
                     <<gatherDataALL.coeff(5,dest).imag()<<", "
                     <<this->yPred.coeffRef(dataCol).real()<<", "
@@ -2399,7 +2398,7 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
                     <<std::fixed << std::setprecision(2) << std::setw(6)
                     <<gatherDataALL.coeff(2,dest).real()<<", "
                     <<gatherDataALL.coeff(2,dest).imag()<<", "
-                    << std::scientific << std::setprecision(5) << std::setw(8)
+                    << std::scientific << std::setprecision(5) << std::setw(10)
                     <<gatherDataALL.coeff(5,dest).real()<<", "
                     <<gatherDataALL.coeff(5,dest).imag()<<", "
                     <<this->yPred.coeffRef(dataCol).real()<<", "
@@ -2452,25 +2451,37 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             this->matJacobi_L.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
         }
     }
-    evalTimeInfoChrono("runTotalSimulation");
+    if (rank==0) evalTimeInfoChrono("runTotalSimulation");
     bool isEvalTwoPart = true;
     MPI_Datatype complex_type;
     MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
     MPI_Type_commit(&complex_type);
-    std::ofstream file("./outs/logs.txt", std::ios::app);
+    // std::ofstream file("./outs/logs.txt", std::ios::app);
+    std::ofstream file("./outs/logs.txt", std::ios::out);
+    auto printFileLINE = [&file, &rank](){
+        MPI_Barrier(MPI_COMM_WORLD);
+        if (rank==0) file<<__FILE__<<": "<<__LINE__<<std::endl;
+    };
     if(rank==0) file<<"==================____NEW_SIMULATION____=================="<<std::endl;
     this->checkConstrain();
     this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
-    for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){        
+    for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
+        printFileLINE();
         MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
+        printFileLINE();
         if (rank==0) mumpsSolver.isProvideRhs.reserve(size);//host 增加参数来控制每个进程是否提供RHS
         this->assembleSystemMatrx_twoPart_Amat(mumpsSolver, this->multi_freqsForEachSource.coeff(idFreq));
+        printFileLINE();
 //发送到每个进程，执行分解
         mumpsSolver.analysisAndFactorization();
+        printFileLINE();
 //把多源任务动态发送到每个进程
 //统计出多少次循环能计算完
         int LOOP = this->multiSourceNum/size + (this->multiSourceNum%size==0?0:1);
+        printFileLINE();
         for (int loop = 0; loop < LOOP; loop++){
+            MPI_Barrier(MPI_COMM_WORLD);
+            if (rank==0) file<<"==================____LOOP____"<<loop<<"=================="<<std::endl;
             //计算本节点应该执行的任务
             int idPt = loop*size + rank;
             if (idPt >= this->multiSourceNum) idPt = 0;//本节点已经计算完，重复计算一个测点0占位吧
@@ -2485,24 +2496,32 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                     }
                 }
             }//endRoot isProvideRhs
+            printFileLINE();
             AEMSourceInfo sourceInfo((bool) this->multiSource_IsMagDipole.coeff(idPt),
                                     this->multi_freqsForEachSource.coeff(idFreq),
                                     this->multi_momentForEachSource.coeff(idFreq),
                                     this->multiSource_Loc.col(idPt),this->multiSource_Dir.col(idPt),
                                     this->multiTarget_Loc.col(idPt),this->multiTarget_Dir.col(idPt),
                                     this->integralRangeForMultiPoint);
+            printFileLINE();
             this->computeSingleSource(sourceInfo, isEvalAdjoint);
-            this->solveWithMUMPS(sourceInfo, mumpsSolver);//调用求解器求解
+            printFileLINE();
+            this->solveWithMUMPS(sourceInfo, mumpsSolver);//调用求解器求
+            printFileLINE();
             this->eval_PPM_withIEmat(sourceInfo, isEvalAdjoint);//不耗时
+            printFileLINE();
             //汇总数据
             Eigen::VectorXcd gatherData(10);
             gatherData<<sourceInfo.obsPPM3d.coeff(0), sourceInfo.obsPPM3d.coeff(1), sourceInfo.obsPPM3d.coeff(2),
                                 sourceInfo.obsHs3d.coeff(0), sourceInfo.obsHs3d.coeff(1), sourceInfo.obsHs3d.coeff(2),
                                 sourceInfo.obsHp3d.coeff(0), sourceInfo.obsHp3d.coeff(1), sourceInfo.obsHp3d.coeff(2),
                                 sourceInfo.receiverDir.dot(sourceInfo.obsHs3d);
+            printFileLINE();
             if (rank == 0) {//主线程汇总数据
                 Eigen::MatrixXcd gatherDataALL(10, size);
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, gatherDataALL.data(), gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
+                //光标向上移动N行 https://tldp.org/HOWTO/Bash-Prompt-HOWTO/x361.html
+                // \r光标回到行首
                 for (uint64_t dest = 0; dest < size; dest++){
                     if(!mumpsSolver.isProvideRhs[dest]) break;//如果不提供数据，就不用循环了
                     int dataCol = idFreq*this->multiSourceNum+idPt+dest;
@@ -2510,36 +2529,44 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                     this->simulationHs.col(dataCol) << gatherDataALL.coeff(3,dest), gatherDataALL.coeff(4,dest), gatherDataALL.coeff(5,dest);
                     this->simulationHp.col(dataCol) << gatherDataALL.coeff(6,dest), gatherDataALL.coeff(7,dest), gatherDataALL.coeff(8,dest);
                     this->yPred.coeffRef(dataCol) = gatherDataALL.coeff(9,dest);
-                    
-                    (std::cout<<std::setw(6)<<idPt+dest<<","
-                    <<std::fixed << std::setprecision(2) << std::setw(6)
-                    <<gatherDataALL.coeff(2,dest).real()<<", "
-                    <<gatherDataALL.coeff(2,dest).imag()<<", "
-                    << std::scientific << std::setprecision(5) << std::setw(8)
-                    <<gatherDataALL.coeff(5,dest).real()<<", "
-                    <<gatherDataALL.coeff(5,dest).imag()<<", "
-                    <<this->yPred.coeffRef(dataCol).real()<<", "
-                    <<this->yPred.coeffRef(dataCol).imag()<<std::endl);
-                    (file<<std::setw(6)<<idPt+dest<<","
-                    <<std::fixed << std::setprecision(2) << std::setw(6)
-                    <<gatherDataALL.coeff(2,dest).real()<<", "
-                    <<gatherDataALL.coeff(2,dest).imag()<<", "
-                    << std::scientific << std::setprecision(5) << std::setw(8)
-                    <<gatherDataALL.coeff(5,dest).real()<<", "
-                    <<gatherDataALL.coeff(5,dest).imag()<<", "
-                    <<this->yPred.coeffRef(dataCol).real()<<", "
-                    <<this->yPred.coeffRef(dataCol).imag()<<std::endl);
+                    if (dest==0 && loop >=1) std::cout<<"\033[" + std::to_string(size+2) + "A\r New LOOP:\n"<<std::endl;
+                    (   
+                        std::cout<<((dest>0)? "\033[1A\r":"")<<"||||"
+                        <<std::setw(6)<<idPt+dest<<","
+                        <<std::fixed << std::setprecision(2) << std::setw(6)
+                        <<gatherDataALL.coeff(2,dest).real()<<", "
+                        <<gatherDataALL.coeff(2,dest).imag()<<", "
+                        << std::scientific << std::setprecision(5) << std::setw(10)
+                        <<gatherDataALL.coeff(5,dest).real()<<", "
+                        <<gatherDataALL.coeff(5,dest).imag()<<", "
+                        <<this->yPred.coeffRef(dataCol).real()<<", "
+                        <<this->yPred.coeffRef(dataCol).imag()<<"||||"
+                        <<std::endl
+                    );
+                    // (file<<std::setw(6)<<idPt+dest<<","
+                    // <<std::fixed << std::setprecision(2) << std::setw(6)
+                    // <<gatherDataALL.coeff(2,dest).real()<<", "
+                    // <<gatherDataALL.coeff(2,dest).imag()<<", "
+                    // << std::scientific << std::setprecision(5) << std::setw(10)
+                    // <<gatherDataALL.coeff(5,dest).real()<<", "
+                    // <<gatherDataALL.coeff(5,dest).imag()<<", "
+                    // <<this->yPred.coeffRef(dataCol).real()<<", "
+                    // <<this->yPred.coeffRef(dataCol).imag()<<std::endl);
                 }
             }else{//其他线程发送数据
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, NULL, gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
             }
+            printFileLINE();
             if(isEvalAdjoint){
+                printFileLINE();
                 this->solveWithMUMPSAdjoint(sourceInfo, mumpsSolver);//调用求解器求解
+                printFileLINE();
                 // 接收数据
                 Eigen::MatrixXcd gatherMatrix;
                 gatherMatrix.resize(this->modelSize, 2);
                 gatherMatrix.col(0) = sourceInfo.jacobi_E_vecT.row(0);
                 gatherMatrix.col(1) = sourceInfo.jacobi_L_vecT.row(0);
+                printFileLINE();
                 if (rank == 0) {//主线程汇总数据
                     Eigen::MatrixXcd gatherMatrixALL(this->modelSize, 2*size);
                     MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, gatherMatrixALL.data(), this->modelSize*2, complex_type, 0, MPI_COMM_WORLD);
@@ -2552,10 +2579,11 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                 }else{//其他线程发送数据
                     MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, NULL, this->modelSize*2, complex_type, 0, MPI_COMM_WORLD);
                 }
+                printFileLINE();
             }//end if(isEvalAdjoint)
         }//end for (int loop = 0; loop < LOOP; loop++)
     }//end for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++)
-    evalTimeInfoChrono("runTotalSimulation", true);
+    if (rank==0) evalTimeInfoChrono("runTotalSimulation", true);
 }
 
 void OctreeVFEMmpi::gatherSimulationInfo()
@@ -2589,8 +2617,8 @@ void OctreeVFEMmpi::gatherSimulationInfo()
     MPI_Bcast(this->multi_momentForEachSource.data(), this->multiFreqNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
     MPI_Bcast(this->multi_freqsForEachSource.data(), this->multiFreqNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
     MPI_Bcast(this->integralRangeForMultiPoint.data(), 6, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
-
     this->updateMaterialsMatrix();//更新材料矩阵、模型编号
+    if(rank==0) std::cout << "updateMaterialsMatrix done! modelsize:"<<this->modelSize << std::endl;
 }
 
 void OctreeVFEMmpi::gatherModelInfo()

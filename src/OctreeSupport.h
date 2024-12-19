@@ -1,6 +1,8 @@
 ﻿#ifndef OctreeSupport_h
 #define OctreeSupport_h
 #include "base.h"
+#include "spdlog/spdlog.h"//日志库
+#include "spdlog/sinks/basic_file_sink.h"//文件日志
 #include <stdlib.h>//库函数itoa
 #include <stdio.h> //fopen函数
 #include <cstdint>//use type uint32_t
@@ -27,6 +29,7 @@
 #include "include/libSolverMUMPS/MUMPSEigen3.h"
 #include "inversion.hpp"
 typedef std::complex<double> COMPLEX128_t;
+#define GLOBAL_LOGGER_JINTAI "global_logger"//定义全局日志的名字
 
 #ifndef FaceIndex
 #define FaceIndex
@@ -38,6 +41,7 @@ static const int neighBorFaceID[6] = {RIGHT, LEFT, BACK, FRONT, TOP, BOTTOM};
 #define withOrder true
 #define withoutOrder false
 #define ISBOUND -1
+
 
 //edgeStartIndex[i]表示第i条边的起点索引, 8个顶点按照zorder索引顺序，0代表000，7代表111
 #define buildTest true
@@ -220,4 +224,5 @@ double evalTimeInfoChrono(std::string jobName="job001", bool isPrintf=true){
         }
     }//endIF
 }
+
 #endif

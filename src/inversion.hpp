@@ -45,18 +45,19 @@ void NewtonInvOnce_MPI_host(Eigen::SparseMatrix<COMPLEX128_t> &matHessien, Eigen
     MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
     PRINT_LINE_NUMBER();
     mumpsSolver.setMatrixA(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(matHessien.rows(),matHessien.cols(), matHessien.nonZeros(), matHessien.outerIndexPtr(), matHessien.innerIndexPtr(), matHessien.valuePtr()));
+    // mumpsSolver.sparseMatrix.resize(matHessien.rows(),matHessien.cols());
+    // mumpsSolver.sparseMatrix.setIdentity();
+    // mumpsSolver.analysisAndFactorization();
     PRINT_LINE_NUMBER();
-    mumpsSolver.solve(Eigen::Map<Eigen::VectorXcd>(vecNegativeGrad.data(), vecNegativeGrad.size()));
+    mumpsSolver.solve_host(Eigen::Map<Eigen::VectorXcd>(vecNegativeGrad.data(), vecNegativeGrad.size()));
     PRINT_LINE_NUMBER();
     vecUpdateDx_k = vecNegativeGrad;//求解完后在rhs中
     PRINT_LINE_NUMBER();
 }
 void NewtonInvOnce_MPI_local(bool IsSymmetric = true){
     MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
-    mumpsSolver.id.job=4;
-    zmumps_c(&mumpsSolver.id);
-    mumpsSolver.id.job = 3;
-    zmumps_c(&mumpsSolver.id);
+    mumpsSolver.analysisAndFactorization();
+    mumpsSolver.solve_local();
 }
 
 
@@ -89,7 +90,7 @@ void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::Vec
     std::cout<<"vecR.size = "<<vecR.size()<<std::endl;
     std::cout<<"matJacobi.nonZeros() = "<<matJacobi.nonZeros()<<std::endl;
     PRINT_LINE_NUMBER();
-    Eigen::SparseMatrix<COMPLEX128_t> matHessien = matJacobi.transpose()*matWyTWy*matJacobi;
+    Eigen::SparseMatrix<COMPLEX128_t> matHessien= matJacobi.transpose()*matWyTWy*matJacobi;
     PRINT_LINE_NUMBER();
     Eigen::VectorXcd vecNegativeGrad = -1 * matJacobi.transpose()*matWyTWy* vecR;
     PRINT_LINE_NUMBER();
@@ -104,7 +105,7 @@ void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::Vec
     matHessienUPVIEW.makeCompressed();
     PRINT_LINE_NUMBER();
     NewtonInvOnce_MPI_host(matHessienUPVIEW, vecNegativeGrad, vecUpdateDx_k, true, false);
-}
+} 
 
 class lsParam{
     public:
@@ -248,6 +249,9 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     xInvLogs.reserve(max_iterations);
     xInvLogs.push_back(x);//初始模型参数
     for (int k=1; k<=max_iterations; k++){
+        std::cout << "========================================" << std::endl;
+        std::cout << "========Inversion Iteration: " << k << "========" << std::endl;
+        std::cout << "========================================" << std::endl;
         //Func函数根据x计算 f 和 yPred, yRes, matJacobi, grad_x
         PRINT_LINE_NUMBER();
         fx = targetPtr[0](x, yPred, yRes, matJacobi, grad_x);
@@ -282,13 +286,19 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         // Convergence test -- gradient
         if (m_gnorm <= epsilon || m_gnorm <= epsilon_rel * x.norm())
         {
+            std::cout << "Convergence test -- gradient" << std::endl;
+            std::cout<<"grad_x.norm() = " << m_gnorm << std::endl;
+            printf("m_gnorm <= epsilon (%.3e)= ", epsilon, m_gnorm <= epsilon);
+            printf("m_gnorm <= epsilon_rel * x.norm() (%.3e)=", epsilon_rel * x.norm(), m_gnorm <= epsilon_rel * x.norm());
             return k;
         }
         // Convergence test -- objective function value
         if (fpast > 0){
             const Scalar fxd = m_fx[k % fpast];
-            if (k >= fpast && std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1)))
+            if (k >= fpast && std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1))){
+                std::cout << "Convergence test -- objective function value" << std::endl;
                 return k;
+            }
             m_fx[k % fpast] = fx;
         }
     }//endInv
