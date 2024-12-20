@@ -25,4 +25,24 @@
 #define PRINT_LINE_NUMBER() std::cout<<"    "<< __FILE__ << ", Line: " << __LINE__ << std::endl
 #endif
 
+//spdlogs
+#include "spdlog/spdlog.h"//日志库
+#include "spdlog/sinks/basic_file_sink.h"//文件日志
+#include "spdlog/sinks/stdout_color_sinks.h"//color need 应该是指多进程多线程之类的
+#define GLOBAL_LOGGER_JINTAI "global_logger"//定义全局日志的名字
+#define SPDLOG_ACTIVE_LEVEL SPDLOG_LOGGER_TRACE //打印文件名、函数名和行号
+// #define SPDLOG_ACTIVE_LEVEL SPDLOG_LEVEL_INFO  // All DEBUG/TRACE statements will be removed by the pre-processor
+
+//eigen3
+#include "include/eigen3/Eigen/Dense"//Eigen库
+#include "include/eigen3/Eigen/Core"
+#include "include/eigen3/Eigen/Geometry"
+#include "include/eigen3/Eigen/Sparse"
+#define EIGEN_USE_MKL_ALL //Eigen 使用intel mkl 计算
+#define EIGEN_VECTORIZE_SSE4_2 //Eigen 矢量化
+
+typedef std::complex<double> COMPLEX128_t;
+
+#define AUTO_GAUSS_INTEGRAL_PTNUM false
+
 #endif // base_h

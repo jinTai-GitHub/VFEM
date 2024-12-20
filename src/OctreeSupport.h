@@ -1,8 +1,13 @@
 ﻿#ifndef OctreeSupport_h
 #define OctreeSupport_h
-#include "base.h"
-#include "spdlog/spdlog.h"//日志库
-#include "spdlog/sinks/basic_file_sink.h"//文件日志
+#include "base.h" //本文件中用到的基本的库
+#include "include/libmorton/morton.h"
+#include "greenFuncField.h"
+#include "greenTensor.h"
+#include "include/libSolverMUMPS/solverMUMPS.cpp"
+#include "include/libSolverMUMPS/MUMPSEigen3.h"
+#include "inversion.hpp"
+
 #include <stdlib.h>//库函数itoa
 #include <stdio.h> //fopen函数
 #include <cstdint>//use type uint32_t
@@ -16,20 +21,8 @@
 #include <list>
 #include <array>
 #include <functional> // std::function
-#include "include/eigen3/Eigen/Dense"//Eigen库
-#include "include/eigen3/Eigen/Core"
-#include "include/eigen3/Eigen/Geometry"
-#include "include/eigen3/Eigen/Sparse"
-#define EIGEN_USE_MKL_ALL //Eigen 使用intel mkl 计算
-#define EIGEN_VECTORIZE_SSE4_2 //Eigen 矢量化
-#include "include/libmorton/morton.h"
-#include "greenFuncField.h"
-#include "greenTensor.h"
-#include "include/libSolverMUMPS/solverMUMPS.cpp"
-#include "include/libSolverMUMPS/MUMPSEigen3.h"
-#include "inversion.hpp"
+
 typedef std::complex<double> COMPLEX128_t;
-#define GLOBAL_LOGGER_JINTAI "global_logger"//定义全局日志的名字
 
 #ifndef FaceIndex
 #define FaceIndex

@@ -218,45 +218,50 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
     std::cout<<"outGrid is:"<<outGrid<<std::endl;
 
 /////////////////////////////////////////////////////
-    // setTotalSource_obj001_inversion(octree);
+    // 
     bool IsSymmetric=true;
     PRINT_LINE_NUMBER();
     int rank, size;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     if(!isRUNinversion){//生成数据
-        // octree.runMultiPointParallel(IsSymmetric, false);
+        octree._logger->info("setTotalSource_obj001_inversion");//手动设置信息
+        setTotalSource_obj001_inversion(octree);
+        octree._logger->info("gatherSimulationInfo");//测点信息同步到全部节点
+        octree.gatherSimulationInfo();
+        octree._logger->info("runPredictionParallel");
         octree.runPredictionParallel(IsSymmetric, true);
         octree.saveObsData("./outs/obj001_multi_obsData.csv");
-        // octree.readObsData("./outs/obj001_multi_obsData.csv");
     }else{
         std::cout << "========================================" << std::endl;
         std::cout << "========!!!   Inversion   !!!=========" << std::endl;
         std::cout << "========================================" << std::endl;
         //读取数据（包括源位置频率）
+        octree._logger->info("readObsData...");
         octree.readObsData("./outs/obj001_multi_obsData.csv");
-        double xyFootPrint=30.0;
-        octree.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 40, 150);//设置积分区间
+        double xyFootPrint=300.0;
+        octree.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 40, 300);//设置积分区间
         //测点信息同步到全部节点
         octree.gatherSimulationInfo();
         Eigen::MatrixXcd XRef(octree.modelSize, 1);
         XRef.setOnes();
         XRef *= 1e-2;//背景电导率
-        PRINT_LINE_NUMBER();
+        octree._logger->info("setRefModel...");
         octree.setRefModel(XRef);//设置参考模型
-        PRINT_LINE_NUMBER();
+        octree._logger->info("setInvInitModel...");
         octree.setInvInitModel(XRef);//设置初始模型
-        PRINT_LINE_NUMBER();
+        octree._logger->info("setlambda...");
         octree.setlambda(1000.0, 1000.0, 1000.0, 1000.0);
         Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);
         octree.getModel(XReal);
         bool saveInvStep = true;
         char *vtkFile = "./outs/obj001_multi_InvRes.vtk";
-        PRINT_LINE_NUMBER();
+        octree._logger->info("gaussNewtonInversion...");
         octree.gaussNewtonInversion(saveInvStep, vtkFile);
-            PRINT_LINE_NUMBER();
+        octree._logger->info("getModel...");
         octree.getModel(XOut);
-            PRINT_LINE_NUMBER();
+        
+        octree._logger->info("outputmodel in {}...", "./outs/obj001_multi_InvRes.csv");
         std::ofstream file2("./outs/obj001_multi_InvRes.csv");
         Eigen::MatrixXcd modelComp;
         modelComp.resize(octree.modelSize, 2);
@@ -270,7 +275,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
     std::cout << "========================================" << std::endl;
 }
 
-void test_Obj001_multiPtMPI_localProcess_Inversion(int &rank, int &size){
+void test_Obj001_multiPtMPI_localProcess_Inversion(int &rank, int &size, bool &isRUNinversion){
 //=====================================================================
 //生成和主进程一致的octree
 //=====================================================================
@@ -294,7 +299,6 @@ void test_Obj001_multiPtMPI_localProcess_Inversion(int &rank, int &size){
         //等待任务
         MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
         if (task == 1 || task==2) {//run 并行任务
-            // octree.runMultiPointParallel(true, task==2);
             octree.runPredictionParallel(true, task==2);
         }else if (task == -1) {//初始化mumps
             break;
@@ -311,11 +315,26 @@ void test_Obj001_multiPtMPI_localProcess_Inversion(int &rank, int &size){
     printf("Process %d finished.\n", rank);
 }
 
-
 int main(int argc, char** argv) {
-    auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>("logs/mpiOctree-log.txt");
-    auto my_logger = std::make_shared<spdlog::logger>(GLOBAL_LOGGER_JINTAI, sink);
+    //===============================================================
+    // spd logger 创建一个文件输出目标 #include "spdlog/sinks/basic_file_sink.h"
+    auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>("logs/mpiOctree-log.log", true);
+    // 创建一个控制台输出目标 #include "spdlog/sinks/stdout_color_sinks.h"
+    auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
+    // 创建一个日志记录器，将文件输出目标和控制台输出目标都传递给它
+    auto my_logger = std::make_shared<spdlog::logger>(GLOBAL_LOGGER_JINTAI, spdlog::sinks_init_list{file_sink, console_sink});
+    my_logger->set_pattern("[%n] [%Y-%m-%d %H:%M:%S.%e] [%l] [%t] [%s:%#]  %v");
+    my_logger->set_level(spdlog::level::trace);
+    spdlog::flush_every(std::chrono::seconds(1)); // 定期刷新日志缓冲区
     spdlog::register_logger(my_logger);
+    //===============================================================
+    //info
+    if (AUTO_GAUSS_INTEGRAL_PTNUM){
+        my_logger->info("AUTO_GAUSS_INTEGRAL_PTNUM");
+    }else{
+        my_logger->info("MANUAL_GAUSS_INTEGRAL_PTNUM");
+    }
+    //===============================================================
     bool mpiDebug=false;
     bool runINV =false;//是否进行反演
     for (int i = 1; i < argc; ++i) {
@@ -343,7 +362,7 @@ int main(int argc, char** argv) {
         std::cout<<"runINV: "<<runINV<<std::endl;
         test_Obj001_multiPtMPI_hostProcess_inversion(runINV);
     }else{
-        test_Obj001_multiPtMPI_localProcess_Inversion(rank, size);
+        test_Obj001_multiPtMPI_localProcess_Inversion(rank, size, runINV);
     }
     if (rank == 0) {//终止其他节点的循环
         int tagForThem =0;

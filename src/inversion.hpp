@@ -1,6 +1,9 @@
 #ifndef inversion_hpp
 #define inversion_hpp
 #include "base.h"
+#include "spdlog/spdlog.h"//日志库
+#include "spdlog/sinks/basic_file_sink.h"//文件日志
+#include "spdlog/sinks/stdout_color_sinks.h"//color need 应该是指多进程多线程之类的
 #include <stdlib.h>//库函数itoa
 #include <stdio.h> //fopen函数
 #include <iostream>//标准输入输出流
@@ -34,25 +37,25 @@ inline void NewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matHessien, Eigen::
 }
 
 void NewtonInvOnce_MPI_host(Eigen::SparseMatrix<COMPLEX128_t> &matHessien, Eigen::VectorXcd &vecNegativeGrad, Eigen::VectorXcd &vecUpdateDx_k, bool IsSymmetric = true, bool showInfo = false){
+    static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     int rank,size;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     int task = -11, root=0;
     task +=IsSymmetric;
-    PRINT_LINE_NUMBER();
+    _logger->info("rank {} call NewtonInvOnce_MPI_local task {}...", rank, task);
     MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);//通知其他节点去 NewtonInvOnce_MPI_local
-    PRINT_LINE_NUMBER();
+    _logger->info("MUMPSEigenSolver mumpsSolver INIT...");
     MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
-    PRINT_LINE_NUMBER();
-    mumpsSolver.setMatrixA(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(matHessien.rows(),matHessien.cols(), matHessien.nonZeros(), matHessien.outerIndexPtr(), matHessien.innerIndexPtr(), matHessien.valuePtr()));
-    // mumpsSolver.sparseMatrix.resize(matHessien.rows(),matHessien.cols());
-    // mumpsSolver.sparseMatrix.setIdentity();
-    // mumpsSolver.analysisAndFactorization();
-    PRINT_LINE_NUMBER();
+    mumpsSolver._logger = _logger;
+    _logger->info("let mumpsSolver.sparseMatrix = matHessien...");
+    mumpsSolver.sparseMatrix = matHessien;
+    _logger->info("analysisAndFactorization...");
+    mumpsSolver.analysisAndFactorization();
+    _logger->info("solve_host...");
     mumpsSolver.solve_host(Eigen::Map<Eigen::VectorXcd>(vecNegativeGrad.data(), vecNegativeGrad.size()));
-    PRINT_LINE_NUMBER();
+    _logger->info("获取更新方向 getSolution vecUpdateDx_k...");
     vecUpdateDx_k = vecNegativeGrad;//求解完后在rhs中
-    PRINT_LINE_NUMBER();
 }
 void NewtonInvOnce_MPI_local(bool IsSymmetric = true){
     MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
@@ -83,27 +86,26 @@ void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::Vec
 /// @param listLambda 模型约束项每个的lambda
 void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWyTWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xk_xRef, std::vector<double> listLambda)
 {
-    PRINT_LINE_NUMBER();
-    std::cout<<"matJacobi.transpose().shape = "<<matJacobi.transpose().rows()<<", "<<matJacobi.transpose().cols()<<std::endl;
-    std::cout<<"matWyTWy.shape = "<<matWyTWy.rows()<<", "<<matWyTWy.cols()<<std::endl;
-    std::cout<<"matJacobi.shape = "<<matJacobi.rows()<<", "<<matJacobi.cols()<<std::endl;
-    std::cout<<"vecR.size = "<<vecR.size()<<std::endl;
-    std::cout<<"matJacobi.nonZeros() = "<<matJacobi.nonZeros()<<std::endl;
-    PRINT_LINE_NUMBER();
-    Eigen::SparseMatrix<COMPLEX128_t> matHessien= matJacobi.transpose()*matWyTWy*matJacobi;
-    PRINT_LINE_NUMBER();
+    static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+    _logger->info("matJacobi.shape = {}, {}", matJacobi.rows(), matJacobi.cols());
+    _logger->info("matWyTWy.shape = {}, {}", matWyTWy.rows(), matWyTWy.cols());
+    _logger->info("matHessien is evaluating...");
+    Eigen::SparseMatrix<COMPLEX128_t> matHessien;
+    matHessien.resize(matJacobi.cols(), matJacobi.cols());
+    matHessien.setZero();
+    // Eigen::SparseMatrix<COMPLEX128_t> matHessien= matJacobi.transpose()*matWyTWy*matJacobi;
+    _logger->info("vecNegativeGrad is evaluating...");
     Eigen::VectorXcd vecNegativeGrad = -1 * matJacobi.transpose()*matWyTWy* vecR;
-    PRINT_LINE_NUMBER();
     //有输入约束，加入
     for (int i = 0; i < listLambda.size(); i++){
-        std::cout<<"listMatWxTWx[i].shape() = "<<listMatWxTWx[i].rows()<<", "<<listMatWxTWx[i].cols()<<std::endl;
+        _logger->info("listMatWxTWx[{:d}].shape() =  {}, {}", i, listMatWxTWx[i].rows(), listMatWxTWx[i].cols());
         matHessien += (listLambda[i] * listMatWxTWx[i]).cast<COMPLEX128_t>();
         vecNegativeGrad -= listLambda[i] *listMatWxTWx[i]*listVec_xk_xRef[i];
     }
-    PRINT_LINE_NUMBER();
+    
     Eigen::SparseMatrix<COMPLEX128_t> matHessienUPVIEW = matHessien.triangularView<Eigen::Upper>();
     matHessienUPVIEW.makeCompressed();
-    PRINT_LINE_NUMBER();
+    _logger->info("call NewtonInvOnce_MPI_host...");
     NewtonInvOnce_MPI_host(matHessienUPVIEW, vecNegativeGrad, vecUpdateDx_k, true, false);
 } 
 
@@ -228,6 +230,7 @@ int GaussNewtonInv(Foo &objFunc, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorX
 /// @return 反演迭代次数
 template <typename className, typename Scalar=double>
 int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorXcd& yObs, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes, Eigen::SparseMatrix<double> &matWyTWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xk_xRef, std::vector<double> listLambda, std::vector<Eigen::VectorXcd> &xInvLogs, bool & isSaveSteps){
+    static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     Eigen::SparseMatrix<COMPLEX128_t> matJacobi(yObs.size(), x.size()); //雅可比矩阵
     Eigen::VectorXcd updateDx_k(x.size());//更新方向
     Eigen::VectorXcd grad_x(x.size()); //初始点f对x的导数值 grad_x = matJacobi.transpose()*yRes;
@@ -245,26 +248,27 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     Scalar epsilon_rel = 1e-5;//CONV test 梯度
     Scalar delta = 1e-5;//CONV test 函数值
     //start Loop
-    PRINT_LINE_NUMBER();
+    _logger->info("Start Inversion...");
     xInvLogs.reserve(max_iterations);
     xInvLogs.push_back(x);//初始模型参数
     for (int k=1; k<=max_iterations; k++){
-        std::cout << "========================================" << std::endl;
-        std::cout << "========Inversion Iteration: " << k << "========" << std::endl;
-        std::cout << "========================================" << std::endl;
+        _logger->info("    Inversion Iteration: {0:4d}...",k);
         //Func函数根据x计算 f 和 yPred, yRes, matJacobi, grad_x
-        PRINT_LINE_NUMBER();
+        _logger->info("    正演伴随正演 forward simulation...");
         fx = targetPtr[0](x, yPred, yRes, matJacobi, grad_x);
-        PRINT_LINE_NUMBER();
+
+        _logger->info("    找更新方向 GaussNewtonInvOnce ...");
         GaussNewtonInvOnce(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
-        PRINT_LINE_NUMBER();
+
         //初始点的导数值, 注意每一步必须为负的，要求必须是下降方向
         //正常情况下g^T*p < 0是必定满足的，这里需要注意是因为用解析表达式计算了
+        _logger->info("    初始点的导数值 g_step ...");
         g_step = grad_x.adjoint().dot(updateDx_k).real(); //g_step must < 0
-        PRINT_LINE_NUMBER();
+
         //寻找步长stp
         lsParam.reset_ls();
         stp= 1.0;
+        _logger->info("    寻找步长 search stp...");
         for (int idx=0; idx<lsParam.max_linesearch;idx++){
             //检测并更新步长
             DCSRCH(&stp, &fx, &g_step, &lsParam.ftol, &lsParam.gtol, &lsParam.xtol, lsParam.task, &lsParam.stpmin, &lsParam.stpmax, lsParam.isave, lsParam.dsave);
@@ -279,24 +283,27 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         x += stp*updateDx_k;//模型更新
         xInvLogs.push_back(x);//记录模型参数
         if (isSaveSteps){//让targetPtr记录反演过程中的结果
-            std::cout << "saveSteps to .vtk file: " << k << std::endl;
+            _logger->info("    保存本次迭代 saveSteps...");
             targetPtr[0].saveSteps(xInvLogs, k);
         }
         m_gnorm = grad_x.norm();
         // Convergence test -- gradient
+        _logger->info("    收敛性测试 梯度 Convergence test -- gradient ...");
         if (m_gnorm <= epsilon || m_gnorm <= epsilon_rel * x.norm())
         {
-            std::cout << "Convergence test -- gradient" << std::endl;
-            std::cout<<"grad_x.norm() = " << m_gnorm << std::endl;
-            printf("m_gnorm <= epsilon (%.3e)= ", epsilon, m_gnorm <= epsilon);
-            printf("m_gnorm <= epsilon_rel * x.norm() (%.3e)=", epsilon_rel * x.norm(), m_gnorm <= epsilon_rel * x.norm());
+            _logger->info("    收敛性测试 梯度 grad_x.norm() = {}", m_gnorm);
+            _logger->info("    收敛性测试 通过 梯度 epsilon = {}, m_gnorm <= epsilon:{}", epsilon, m_gnorm <= epsilon);
+            _logger->info("    收敛性测试 通过 梯度 epsilon_rel * x.norm() = {}, m_gnorm <= epsilon_rel * x.norm():{}", epsilon_rel * x.norm(), m_gnorm <= epsilon_rel * x.norm());
             return k;
         }
         // Convergence test -- objective function value
+        _logger->info("    收敛性测试 目标函数值 Convergence test -- objective function value ...");
         if (fpast > 0){
             const Scalar fxd = m_fx[k % fpast];
             if (k >= fpast && std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1))){
-                std::cout << "Convergence test -- objective function value" << std::endl;
+                _logger->info("    收敛性测试 目标函数值 (记录过去函数值数量) fpast = {}/k={}", fpast, k);
+                _logger->info("    收敛性测试 目标函数值  (过去的值) fxd = {}, 当前的值 fx = {}", fxd, fx);
+                _logger->info("    收敛性测试 目标函数值 (记录过去函数值数量) std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1)): {}", std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1)));
                 return k;
             }
             m_fx[k % fpast] = fx;

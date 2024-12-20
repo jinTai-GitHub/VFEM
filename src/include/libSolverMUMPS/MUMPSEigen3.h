@@ -9,6 +9,9 @@
 #include "Eigen/Core"
 #include "Eigen/Sparse"
 #include <complex>
+#include "spdlog/spdlog.h"//日志库
+#include "spdlog/sinks/basic_file_sink.h"//文件日志
+#include "spdlog/sinks/stdout_color_sinks.h"//color need 应该是指多进程多线程之类的
 
 #define JOB_INIT -1
 #define JOB_END -2
@@ -33,6 +36,7 @@ typedef std::complex<double> COMPLEX128_t;
 
 class MUMPSEigenSolver{
     public:
+        std::shared_ptr<spdlog::logger> _logger=nullptr;
         int mpiInit_state = false;
         int myid, ierr, nprocs; //MPI进程号和总进程数
         int argc= NULL;
@@ -78,7 +82,6 @@ MUMPSEigenSolver::MUMPSEigenSolver(const bool &isSymmetric){
 
 MUMPSEigenSolver::MUMPSEigenSolver(MPI_Comm mpiComm, const bool &isSymmetric){
     this->mumpsInit(mpiComm, isSymmetric);
-    if(this->myid==0) printf("MUMPS initialized on process %2d/%2d\n", this->myid, this->nprocs);
 };
 
 MUMPSEigenSolver::~MUMPSEigenSolver(){
@@ -347,10 +350,19 @@ void MUMPSEigenSolver::analysisAndFactorization(){
     this->id.ICNTL(16)=0;//设置线程数量，设置为0是自动设置
     //矩阵分析job==1和矩阵分解==2
     //job4 =job1+job2
-    this->id.job = 4;
+    if (this->_logger != nullptr && this->myid == 0) this->_logger->info("zmumps_c job=1 analysising...");
+    this->id.job = 1;
     zmumps_c(&this->id);
     this->isAnalysised = true;
+    if (this->_logger != nullptr && this->myid == 0) this->_logger->info("zmumps_c job=2 factorising...");
+    this->id.job = 2;
+    zmumps_c(&this->id);
     this->isFactorised = true;
+
+    // this->id.job = 4;
+    // zmumps_c(&this->id);
+    // this->isAnalysised = true;
+    // this->isFactorised = true;
 };
 
 #endif
