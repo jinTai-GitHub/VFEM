@@ -1,6 +1,7 @@
 #ifndef inversion_hpp
 #define inversion_hpp
 #include "base.h"
+#include "TimeCount.hpp"//时间统计
 #include "spdlog/spdlog.h"//日志库
 #include "spdlog/sinks/basic_file_sink.h"//文件日志
 #include "spdlog/sinks/stdout_color_sinks.h"//color need 应该是指多进程多线程之类的
@@ -88,12 +89,16 @@ void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::Vec
 {
     static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     _logger->info("matJacobi.shape = {}, {}", matJacobi.rows(), matJacobi.cols());
+    _logger->info("matJacobi.NonZeros = {}", matJacobi.nonZeros());
     _logger->info("matWyTWy.shape = {}, {}", matWyTWy.rows(), matWyTWy.cols());
     _logger->info("matHessien is evaluating...");
-    Eigen::SparseMatrix<COMPLEX128_t> matHessien;
-    matHessien.resize(matJacobi.cols(), matJacobi.cols());
-    matHessien.setZero();
-    // Eigen::SparseMatrix<COMPLEX128_t> matHessien= matJacobi.transpose()*matWyTWy*matJacobi;
+    // Eigen::SparseMatrix<COMPLEX128_t> matHessien;
+    // matHessien.resize(matJacobi.cols(), matJacobi.cols());
+    // matHessien.setZero();
+    evalTimeInfoChrono("matJacobi.t*matJacobi");
+    Eigen::SparseMatrix<COMPLEX128_t> matHessien= matJacobi.transpose()*matWyTWy*matJacobi;
+    _logger->info("matHessien eval time cost = {:6.3f}", evalTimeInfoChrono("matJacobi.t*matJacobi")/1e6);
+    _logger->info("JtJ.NonZeros = {}", matHessien.nonZeros());
     _logger->info("vecNegativeGrad is evaluating...");
     Eigen::VectorXcd vecNegativeGrad = -1 * matJacobi.transpose()*matWyTWy* vecR;
     //有输入约束，加入

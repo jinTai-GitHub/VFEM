@@ -1467,9 +1467,9 @@ void OctreeVFEMmpi::runMultiPointSimulation(bool IsSymmetric, bool isEvalAdjoint
         MUMPSEigenSolver mumpsSolver(IsSymmetric);//创建求解器实例
         evalTimeInfoChrono("mumpsSolver.setMatrixA");
         mumpsSolver.setMatrixA(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(this->matSystemUpperView.rows(),this->matSystemUpperView.cols(), this->matSystemUpperView.nonZeros(), this->matSystemUpperView.outerIndexPtr(), this->matSystemUpperView.innerIndexPtr(), this->matSystemUpperView.valuePtr()));//设置矩阵,分析,分解
-        evalTimeInfoChrono("mumpsSolver.setMatrixA");
+        printf("%40s time cost: %6.3f s\n", "mumpsSolver.setMatrixA", evalTimeInfoChrono("mumpsSolver.setMatrixA")/1e6);
         for (uint64_t idPt = 0; idPt < this->multiSourceNum; idPt++){
-            evalTimeInfoChrono("run_eval_Pt", false);
+            evalTimeInfoChrono("run_eval_Pt");
             this->setSource(this->multiSource_Loc.col(idPt),
                             this->multiSource_Dir.col(idPt),
                             this->multi_momentForEachSource.coeff(idFreq),
@@ -1499,7 +1499,7 @@ void OctreeVFEMmpi::runMultiPointSimulation(bool IsSymmetric, bool isEvalAdjoint
                 this->matJacobi_E.row(idPt*this->multiFreqNum+idFreq) << this->jacobi_E_vecT;
                 this->matJacobi_L.row(idPt*this->multiFreqNum+idFreq) << this->jacobi_L_vecT;
             }
-            evalPt_time= evalTimeInfoChrono("run_eval_Pt", false);
+            evalPt_time= evalTimeInfoChrono("run_eval_Pt")/1e6;
             printf("idPt: %5d, freq: %6.0f, timeCost: %6.3f, Loc:(%7.1f, %7.1f, %7.1f), obsHs(A/m):(%8.5e, %8.5e)\n",
             idPt,this->multi_freqsForEachSource.coeff(idFreq), evalPt_time,
             0.5*this->multiSource_Loc.coeff(0,idPt)+0.5*this->multiTarget_Loc.coeff(0,idPt),
@@ -1512,7 +1512,7 @@ void OctreeVFEMmpi::runMultiPointSimulation(bool IsSymmetric, bool isEvalAdjoint
         freqs.clear();
         this->sourceFreqs.clear();
     }//for freqs
-    evalTimeInfoChrono("runTotalSimulation", true);
+    printf("%40s time cost: %6.3f s\n", "runTotalSimulation", evalTimeInfoChrono("runTotalSimulation")/1e6);
 }
 
 
@@ -1552,7 +1552,7 @@ void OctreeVFEMmpi::runPrediction(bool IsSymmetric, bool isEvalAdjoint){
     evalTimeInfoChrono("runTotalSimulation");
     this->checkConstrain();
     for (uint64_t idData = 0; idData < totalData; idData++){
-        evalTimeInfoChrono("run_eval_Pt", false);
+        evalTimeInfoChrono("run_eval_Pt");
         freqs.push_back(this->multi_freqsForEachSource.coeff(idData));
         this->setSource(this->multiSource_Loc.col(idData),
                         this->multiSource_Dir.col(idData),
@@ -1580,7 +1580,7 @@ void OctreeVFEMmpi::runPrediction(bool IsSymmetric, bool isEvalAdjoint){
             this->matJacobi_E.row(idData) << this->jacobi_E_vecT;
             this->matJacobi_L.row(idData) << this->jacobi_L_vecT;
         }
-        evalPt_time= evalTimeInfoChrono("run_eval_Pt", false);
+        evalPt_time= evalTimeInfoChrono("run_eval_Pt")/1e6;
         printf("idPt: %5d, freq: %6.0f, timeCost: %6.3f, Loc:(%7.1f, %7.1f, %7.1f), obsHs(A/m):(%8.5e, %8.5e)\n",
         idData,this->multi_freqsForEachSource.coeff(idData), evalPt_time,
         0.5*this->multiSource_Loc.coeff(0,idData)+0.5*this->multiTarget_Loc.coeff(0,idData),
@@ -1592,7 +1592,7 @@ void OctreeVFEMmpi::runPrediction(bool IsSymmetric, bool isEvalAdjoint){
         freqs.clear();
         this->sourceFreqs.clear();
     }
-    evalTimeInfoChrono("runTotalSimulation", true);
+    printf("%40s time cost: %6.3f s\n", "runTotalSimulation", evalTimeInfoChrono("runTotalSimulation")/1e6);
 }
 
 void OctreeVFEMmpi::getSimulationHs(Eigen::Map<Eigen::MatrixXcd> simulationHs, bool isDirectional)
@@ -2143,7 +2143,6 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
             this->logger->trace("matIE_jacobi.shape(): {},{}",matIE_jacobi.rows(), matIE_jacobi.cols());
             this->logger->trace("sourceInfo.receiverDir.shape(): {},{}", sourceInfo.receiverDir.rows(), sourceInfo.receiverDir.cols());
             this->logger->trace("sourceInfo.receiverDir: {},{},{}", sourceInfo.receiverDir.coeff(0), sourceInfo.receiverDir.coeff(1), sourceInfo.receiverDir.coeff(2));
-            this->logger->trace("matIE_partical_x: {},{}", sourceInfo.matIE_partical_x.valuePtr()[10000].real(), sourceInfo.matIE_partical_x.valuePtr()[10000].imag());
         }
         sourceInfo.jacobi_L_vecT.noalias() = sourceInfo.receiverDir.transpose()*matIE_jacobi;
         Hs.noalias() = matIE_jacobi*vecDeltaSigma;
@@ -2347,10 +2346,8 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
             this->matJacobi_L.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
         }
     }
-    printf("rank: %2d/%2d, runTotalSimulation\n", rank, size);
     evalTimeInfoChrono("runTotalSimulation");
     bool isEvalTwoPart = true;
-
     MPI_Datatype complex_type;
     MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
     MPI_Type_commit(&complex_type);
@@ -2455,10 +2452,11 @@ void OctreeVFEMmpi::runMultiPointParallel( bool IsSymmetric, bool isEvalAdjoint)
                     MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, NULL, this->modelSize*2, complex_type, 0, MPI_COMM_WORLD);
                 }
             }//end if(isEvalAdjoint)
-            if (rank == 0) evalTimeInfoChrono("evalOneLoop");
+            if (rank == 0) printf("%40s time cost: %6.3f s\n", "runTotalSimulation", evalTimeInfoChrono("evalOneLoop")/1e6);
+;
         }//end for (int loop = 0; loop < LOOP; loop++)
     }//end for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++)
-    evalTimeInfoChrono("runTotalSimulation", true);
+    printf("%40s time cost: %6.3f s\n", "runTotalSimulation", evalTimeInfoChrono("runTotalSimulation")/1e6);
 }
 
 void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
@@ -2540,11 +2538,6 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             this->solveWithMUMPS(sourceInfo, mumpsSolver);//调用求解器求
             MPI_Barrier(MPI_COMM_WORLD);
             if(rank==0) this->logger->trace("    eval_PPM_withIEmat...");
-            // (-2.08521e-11,8.26884e-11)
-            // (-8.03802e-13,-1.08068e-10)
-            // if(rank==0) this->logger->trace("Ep:{},{}",sourceInfo.ElecFieldPrimary[10000].real(),sourceInfo.ElecFieldPrimary[10000].imag());
-            // if(rank==0) this->logger->trace("Es:{},{}",sourceInfo.ElecFieldSecondary[10000].real(),sourceInfo.ElecFieldSecondary[10000].imag());
-            //  obsHs(A/m):(-5.68908e-09, -2.82536e-11)
             this->eval_PPM_withIEmat(sourceInfo, isEvalAdjoint);//不耗时
             
             //汇总数据
@@ -2609,7 +2602,7 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             }//end if(isEvalAdjoint)
         }//end for (int loop = 0; loop < LOOP; loop++)
     }//end for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++)
-    if (rank==0) evalTimeInfoChrono("runTotalSimulation", true);
+    if (rank==0) this->logger->info("runTotalSimulation time cost: {:6.3f} s", evalTimeInfoChrono("runTotalSimulation")/1e6);
 }
 
 void OctreeVFEMmpi::gatherSimulationInfo()

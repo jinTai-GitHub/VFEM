@@ -251,7 +251,9 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
     int64_t minDepth=4;
     OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
     octree.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
-    makeOctree_obj001_Newman1995(octree);
+
+    //设置网格
+    makeOctree_obj001_2W6(octree);
     char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     octree.logger->info("outGrid is:{}", outGrid);
@@ -261,8 +263,8 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
         octree.logger->info("==========!!!   Forward   !!!===========");
         octree.logger->info("========================================");
         octree.logger->info("setTotalSource_obj001_inversion");//手动设置信息
-        // setTotalSource_obj001_inversion(octree);
-        setTotalSource_obj001Newman(octree);
+        // setTotalSource_obj001Newman(octree);
+        setTotalSource_obj001_inversion(octree);
         octree.logger->info("gatherSimulationInfo");//测点信息同步到全部节点
         octree.gatherSimulationInfo();
         octree.logger->info("runPredictionParallel");
@@ -273,10 +275,10 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
         octree.logger->info("==========!!!  Inversion  !!!===========");
         octree.logger->info("========================================");
         //读取数据（包括源位置频率）
-        octree.logger->info("readObsData...");
+        octree.logger->info("readObsData and sourceInfo...");
         octree.readObsData("./outs/obj001_multi_obsData.csv");
-        double xyFootPrint=600.0;
-        octree.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 0, 400);//设置积分区间
+        double xyFootPrint=300.0;
+        octree.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 0, 300);//设置积分区间
         //测点信息同步到全部节点
         octree.gatherSimulationInfo();
         Eigen::MatrixXcd XRef(octree.modelSize, 1);
@@ -320,7 +322,8 @@ void test_Obj001_multiPtMPI_localProcess_Inversion(int &rank, int &size, bool &i
     int64_t minDepth=4;
     OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
     octree.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
-    makeOctree_obj001_Newman1995(octree);// 需要保持和主进程一致
+    // makeOctree_obj001_Newman1995(octree);// 需要保持和主进程一致
+    makeOctree_obj001_2W6(octree);// 需要保持和主进程一致
     while (1){// 其他进程接收任务
         int task;
         MPI_Status status;
@@ -370,7 +373,7 @@ int main(int argc, char** argv) {
         my_logger->info("================================================================");
         my_logger->info("==========               NEW MPI RUN               =============");
         my_logger->info("================================================================");
-        my_logger->info("手动设置IE高斯积分点数? MANUAL_GAUSS_INTEGRAL_PTNUM: {}", MANUAL_GAUSS_INTEGRAL_PTNUM>0?MANUAL_GAUSS_INTEGRAL_PTNUM:false);
+        my_logger->info("手动设置IE高斯积分点数? MANUAL_GAUSS_INTEGRAL_PTNUM: {}", MANUAL_GAUSS_INTEGRAL_PTNUM?MANUAL_GAUSS_INTEGRAL_PTNUM:false);
         my_logger->info("模型单元只设置非空气？ MODEL_IS_ONLY_NOT_AIR: {}", MODEL_IS_ONLY_NOT_AIR);
     }//end if (rank==0)
     //===============================================================
