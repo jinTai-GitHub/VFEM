@@ -99,8 +99,8 @@ void makeOctree_obj001_Newman1995(OctreeVFEMmpi &octree){
     octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.01, rangeGroundNewman1995, 6, funGroundAirNewman1995);
     double rangeObj001Newman1995[6]={-10, 10,-100,100, 50, 125};
     octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 1.0, rangeObj001Newman1995, 6, obj001Newman1995);
-    double rangeSourceNewman1995[6]={-160, 160, -5, 5, -25,-15};
-    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 1e-6, rangeSourceNewman1995, 6, funSourceNewman1995);
+    // double rangeSourceNewman1995[6]={-160, 160, -5, 5, -25,-15};
+    // octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 1e-6, rangeSourceNewman1995, 6, funSourceNewman1995);
     octree.subdivideByECcheck(1e-2, maxDepth, 2);
     octree.subdivideBalanced();
     auto cellEC_obj001Newman1995 = [](double x,double y,double z)->double{

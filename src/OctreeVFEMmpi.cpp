@@ -1399,7 +1399,6 @@ bool OctreeVFEMmpi::isModCell(OcTreeCell *cellptr, double &maxDistance2)
         return true;
 #endif
     }
-
     //下面的应该基本都是介质单元了，剔除太远的单元
     Eigen::Vector3d cellCenter;
     cellCenter<<cellptr->center.x, cellptr->center.y, cellptr->center.z;
@@ -1989,7 +1988,7 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
     static double wpts[] = {2.0, 1.0, 1.0, 5.0/9.0, 8.0/9.0, 5.0/9.0};
     static int sts[] = {0, 1, 3};
     static int eds[] = {1, 3, 6};
-    static int matShifts[] = {0,1,5};
+    static int matShifts[] = {0,1,9};
     static int maxGaussNum=3;
     std::vector<Eigen::MatrixXd> matBaseNiVecs;
     double naturalCoord[3];//每个单元的积分点，采用的积分矩阵是相同的
@@ -2144,6 +2143,7 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
             this->logger->trace("matIE_jacobi.shape(): {},{}",matIE_jacobi.rows(), matIE_jacobi.cols());
             this->logger->trace("sourceInfo.receiverDir.shape(): {},{}", sourceInfo.receiverDir.rows(), sourceInfo.receiverDir.cols());
             this->logger->trace("sourceInfo.receiverDir: {},{},{}", sourceInfo.receiverDir.coeff(0), sourceInfo.receiverDir.coeff(1), sourceInfo.receiverDir.coeff(2));
+            this->logger->trace("matIE_partical_x: {},{}", sourceInfo.matIE_partical_x.valuePtr()[10000].real(), sourceInfo.matIE_partical_x.valuePtr()[10000].imag());
         }
         sourceInfo.jacobi_L_vecT.noalias() = sourceInfo.receiverDir.transpose()*matIE_jacobi;
         Hs.noalias() = matIE_jacobi*vecDeltaSigma;
@@ -2540,6 +2540,11 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             this->solveWithMUMPS(sourceInfo, mumpsSolver);//调用求解器求
             MPI_Barrier(MPI_COMM_WORLD);
             if(rank==0) this->logger->trace("    eval_PPM_withIEmat...");
+            // (-2.08521e-11,8.26884e-11)
+            // (-8.03802e-13,-1.08068e-10)
+            // if(rank==0) this->logger->trace("Ep:{},{}",sourceInfo.ElecFieldPrimary[10000].real(),sourceInfo.ElecFieldPrimary[10000].imag());
+            // if(rank==0) this->logger->trace("Es:{},{}",sourceInfo.ElecFieldSecondary[10000].real(),sourceInfo.ElecFieldSecondary[10000].imag());
+            //  obsHs(A/m):(-5.68908e-09, -2.82536e-11)
             this->eval_PPM_withIEmat(sourceInfo, isEvalAdjoint);//不耗时
             
             //汇总数据

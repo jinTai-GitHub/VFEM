@@ -1495,7 +1495,7 @@ void OctreeVFEM::runMultiPointSimulation(bool IsSymmetric, bool isEvalAdjoint)
             0.5*this->multiSource_Loc.coeff(1,idPt)+0.5*this->multiTarget_Loc.coeff(1,idPt),
             0.5*this->multiSource_Loc.coeff(2,idPt)+0.5*this->multiTarget_Loc.coeff(2,idPt),
             this->multiTarget_Dir.col(idPt).dot(this->simulationHs.col(idPt*this->multiFreqNum+idFreq)).real(),
-            this->multiTarget_Dir.col(idPt).dot(this->simulationHp.col(idPt*this->multiFreqNum+idFreq)).imag()
+            this->multiTarget_Dir.col(idPt).dot(this->simulationHs.col(idPt*this->multiFreqNum+idFreq)).imag()
             );
         }//for pt
         freqs.clear();
