@@ -79,6 +79,40 @@ void makeOctree_obj001_2W6(OctreeVFEMmpi &octree){
     octree.updateIndex();
 }
 
+void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
+    double halfXYZ = 1.25*std::pow(2,10);
+    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
+    vec3 center(0., 0., 0.);
+    int64_t maxDepth=20;//6
+    int64_t minDepth=4;
+    double rangeXYZ[6]={-100, 100, -100, 100, -5, 5};//注意对称一下 funSource用到了
+    double rangeObj001[6]={-10, 10,-50, 50, 50, 100};
+
+    auto funSource = [&rangeXYZ](double x,double y,double z)->double{
+        if (std::sqrt(x*x+y*y)<std::sqrt(rangeXYZ[0]*rangeXYZ[0]+rangeXYZ[2]*rangeXYZ[2]) && z>0 && z<5) return -1.0;
+        return 1.0;};
+    auto funObj002 = [&rangeObj001](double x,double y,double z)->double{
+        if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5] ) return -1.0;
+        return 1.0;};
+
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, funSource);
+    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 1.0, rangeObj001, 6, funObj002);
+    octree.subdivideByECcheck(1e-2, maxDepth, 2);
+    octree.subdivideBalanced();
+    auto funObj002_cellsEC = [&rangeObj001](double x,double y,double z)->double{
+        if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5])
+        {   
+            return 1.0;
+        }else if(z>0){
+            return 0.01;
+        }else{
+            return 1e-6;
+        }
+    };
+    octree.setMetrialWithFunc(funObj002_cellsEC); 
+    octree.updateIndex();
+}
+
 void makeOctree_obj001_Newman1995(OctreeVFEMmpi &octree){
     double halfXYZ = 1.25*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
@@ -253,7 +287,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
     octree.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
 
     //设置网格
-    makeOctree_obj001_2W6(octree);
+    makeOctree_obj002_inv(octree);
     char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     octree.logger->info("outGrid is:{}", outGrid);
@@ -269,14 +303,14 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
         octree.gatherSimulationInfo();
         octree.logger->info("runPredictionParallel");
         octree.runPredictionParallel(IsSymmetric, true);
-        octree.saveObsData("./outs/obj001_multi_obsData.csv");
+        octree.saveObsData("./outs/obj002_multi_obsData.csv");
     }else{
         octree.logger->info("========================================");
         octree.logger->info("==========!!!  Inversion  !!!===========");
         octree.logger->info("========================================");
         //读取数据（包括源位置频率）
         octree.logger->info("readObsData and sourceInfo...");
-        octree.readObsData("./outs/obj001_multi_obsData.csv");
+        octree.readObsData("./outs/obj002_multi_obsData.csv");
         double xyFootPrint=300.0;
         octree.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 0, 300);//设置积分区间
         //测点信息同步到全部节点
@@ -323,7 +357,7 @@ void test_Obj001_multiPtMPI_localProcess_Inversion(int &rank, int &size, bool &i
     OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
     octree.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     // makeOctree_obj001_Newman1995(octree);// 需要保持和主进程一致
-    makeOctree_obj001_2W6(octree);// 需要保持和主进程一致
+    makeOctree_obj002_inv(octree);// 需要保持和主进程一致
     while (1){// 其他进程接收任务
         int task;
         MPI_Status status;
