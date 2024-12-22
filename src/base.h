@@ -43,7 +43,7 @@
 
 typedef std::complex<double> COMPLEX128_t;
 
-#define MANUAL_GAUSS_INTEGRAL_PTNUM 2
+#define MANUAL_GAUSS_INTEGRAL_PTNUM 3
 #define MODEL_IS_ONLY_NOT_AIR true
 
 #endif // base_h
