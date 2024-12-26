@@ -185,6 +185,8 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true, uint
         octree.logger->info("==========!!!   Forward   !!!===========");
         octree.logger->info("========================================");
         octree.logger->info("setTotalSource_obj001_inversion");//手动设置信息
+        std::string saveFilename = "./outs/geophysicsExample001_config_" + std::to_string(EMIconfigure)+".csv";
+        octree.logger->info("saveFilename is:{}", saveFilename);
         // setTotalSource_obj001Newman(octree);
         setTotalSource_example3d01(octree, EMIconfigure);
         octree.logger->info("gatherSimulationInfo");//测点信息同步到全部节点
@@ -192,7 +194,8 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true, uint
         octree.logger->info("runPredictionParallel");
         bool evalAdjoint=false;
         octree.runPredictionParallel(IsSymmetric, evalAdjoint);
-        octree.saveObsData("./outs/geophysicsExample001.csv");
+        //filename = "outs/geophysicsExample001.csv"+EMIconfigure;
+        octree.saveObsData(saveFilename);
     }else{
         octree.logger->info("========================================");
         octree.logger->info("==========!!!  Inversion  !!!===========");
