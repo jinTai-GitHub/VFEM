@@ -1877,10 +1877,12 @@ void OctreeVFEMmpi::setlambda(double lambda_m, double lambda_diff1_x, double lam
 double OctreeVFEMmpi::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yPred, Eigen::VectorXcd &yRes, Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x)
 {
     // set model;
-    
+    this->logger->info("set new model");
     this->updateSimulationModel(x);//更新到materials
+    this->logger->info("gatherModelInfo");
     this->gatherModelInfo();//更新模型参数到全部节点
     // simulation yPred;
+    this->logger->info("runPredictionParallel");
     this->runPredictionParallel(true, true);//并行正演
     Eigen::Map<Eigen::MatrixXcd> simulationYpred(yPred.data(), this->multiSourceNum*this->multiFreqNum, 1);
     // this->getSimulationHs(simulationYpred, true);
@@ -2498,6 +2500,7 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
         if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart_Amat");
         if (rank==0) mumpsSolver.isProvideRhs.reserve(size);//host 增加参数来控制每个进程是否提供RHS
         this->assembleSystemMatrx_twoPart_Amat(mumpsSolver, this->multi_freqsForEachSource.coeff(idFreq));
+        if(rank==0) this->logger->trace("mumpsSolver.sparseMatrix nonZeros: {}",mumpsSolver.sparseMatrix.nonZeros());
         MPI_Barrier(MPI_COMM_WORLD);
         if(rank==0) this->logger->trace("analysisAndFactorization");
 //发送到每个进程，执行分解

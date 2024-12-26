@@ -420,8 +420,8 @@ int main(int argc, char** argv) {
             mpiDebug = true;
         }
     }
-    while(mpiDebug) {
-        Sleep(1000);
+    if(mpiDebug) {
+        Sleep(30000);//等30秒
     }
     bool isNewPlan=true;
     bool runLOOP = false;

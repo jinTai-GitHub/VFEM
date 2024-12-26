@@ -47,6 +47,7 @@ void NewtonInvOnce_MPI_host(Eigen::SparseMatrix<COMPLEX128_t> &matHessien, Eigen
     _logger->info("rank {} call NewtonInvOnce_MPI_local task {}...", rank, task);
     MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);//通知其他节点去 NewtonInvOnce_MPI_local
     _logger->info("MUMPSEigenSolver mumpsSolver INIT...");
+    _logger->info("is symmetric: {}", IsSymmetric);
     MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
     mumpsSolver._logger = _logger;
     _logger->info("let mumpsSolver.sparseMatrix = matHessien...");
@@ -96,17 +97,20 @@ void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::Vec
     // matHessien.resize(matJacobi.cols(), matJacobi.cols());
     // matHessien.setZero();
     evalTimeInfoChrono("matJacobi.t*matJacobi");
-    Eigen::SparseMatrix<COMPLEX128_t> matHessien= matJacobi.transpose()*matWyTWy*matJacobi;
-    _logger->info("matHessien eval time cost = {:6.3f}", evalTimeInfoChrono("matJacobi.t*matJacobi")/1e6);
+    Eigen::MatrixXcd matJacobi_Dense = matJacobi.toDense();
+    Eigen::MatrixXcd matHessien_Dense = matJacobi_Dense.transpose()*matWyTWy*matJacobi_Dense;
+    Eigen::SparseMatrix<COMPLEX128_t> matHessien= matHessien_Dense.sparseView();
+    // Eigen::SparseMatrix<COMPLEX128_t> matHessien = matJacobi.transpose()*matWyTWy*matJacobi;
+    _logger->info("matHessien eval time cost = {:6.3f} s", evalTimeInfoChrono("matJacobi.t*matJacobi")/1e6);
     _logger->info("JtJ.NonZeros = {}", matHessien.nonZeros());
     _logger->info("vecNegativeGrad is evaluating...");
     Eigen::VectorXcd vecNegativeGrad = -1 * matJacobi.transpose()*matWyTWy* vecR;
     //有输入约束，加入
-    for (int i = 0; i < listLambda.size(); i++){
-        _logger->info("listMatWxTWx[{:d}].shape() =  {}, {}", i, listMatWxTWx[i].rows(), listMatWxTWx[i].cols());
-        matHessien += (listLambda[i] * listMatWxTWx[i]).cast<COMPLEX128_t>();
-        vecNegativeGrad -= listLambda[i] *listMatWxTWx[i]*listVec_xk_xRef[i];
-    }
+    // for (int i = 0; i < listLambda.size(); i++){
+    //     _logger->info("listMatWxTWx[{:d}].shape() =  {}, {}", i, listMatWxTWx[i].rows(), listMatWxTWx[i].cols());
+    //     matHessien += (listLambda[i] * listMatWxTWx[i]).cast<COMPLEX128_t>();
+    //     vecNegativeGrad -= listLambda[i] *listMatWxTWx[i]*listVec_xk_xRef[i];
+    // }
     
     Eigen::SparseMatrix<COMPLEX128_t> matHessienUPVIEW = matHessien.triangularView<Eigen::Upper>();
     matHessienUPVIEW.makeCompressed();

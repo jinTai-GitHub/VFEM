@@ -240,18 +240,28 @@ void MUMPSEigenSolver::solve_host(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved) {
         return;
     }
     if (this->myid == 0) {
+        this->id.nrhs = 1; //set nrhs
+        this->id.lrhs = ydelta_xsloved.size();
         this->id.rhs = (ZMUMPS_COMPLEX*)ydelta_xsloved.data();
     }
     this->id.job = 3;//solve and save to rhs
     zmumps_c(&this->id);
     int error = 0;
     if (this->id.infog[0]<0) {
-        printf(" (job 1, PROC %d) ERROR RETURN: \tINFOG(1)= %d\n\t\t\t\tINFOG(2)= %d\n",
+        if(this->_logger!=nullptr) {
+            this->_logger->error(" (job {}, PROC {}) ERROR RETURN: INFOG(1)= {}, INFOG(2)= {}", this->id.job, this->myid, this->id.infog[0], this->id.infog[1]);
+        }else{
+            printf(" (job 3, PROC %d) ERROR RETURN: \tINFOG(1)= %d\n\t\t\t\tINFOG(2)= %d\n",
             this->myid, this->id.infog[0], this->id.infog[1]);
+        }
         error = 1;
     }
     if (this->myid == 0 && error) {
-        printf("    An error has occured, please check error code returned by MUMPS.\n");
+        if(this->_logger!=nullptr) {
+            this->_logger->error("    An error has occured, please check error code returned by MUMPS.");
+        }else{
+            printf("    An error has occured, please check error code returned by MUMPS.\n");
+        }
     }
     //MUMPS auto save to ydelta_xsloved
 }
@@ -309,6 +319,7 @@ void MUMPSEigenSolver::analysisAndFactorization(){
     //Define the problem on the host
     //主线程定义参数
     if (this->myid == 0) {
+        assert(this->sparseMatrix.rows() == this->sparseMatrix.cols()); //矩阵必须是方阵
         this->n = this->sparseMatrix.rows();
         this->nnz = this->sparseMatrix.nonZeros();
         if (this->irn != nullptr) {
@@ -319,29 +330,43 @@ void MUMPSEigenSolver::analysisAndFactorization(){
             this->id.jcn = nullptr;
             this->id.a = nullptr;
         }
+        if(this->_logger != nullptr) this->_logger->trace("MUMPS solver init, nnz = {}, n = {}", this->nnz, this->n);
         this->irn = new MUMPS_INT[this->nnz];
         this->jcn = new MUMPS_INT[this->nnz];
         this->a = new ZMUMPS_COMPLEX[this->nnz];
-        this->getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(this->sparseMatrix.rows(), this->sparseMatrix.cols(), this->sparseMatrix.nonZeros(), this->sparseMatrix.outerIndexPtr(), this->sparseMatrix.innerIndexPtr(), this->sparseMatrix.valuePtr()), irn, jcn, a, nnz);
-        this->id.n = n; 
-        this->id.nnz = nnz; 
-        this->id.irn = irn; //指向同一块内存，不是值复制
-        this->id.jcn = jcn;
-        this->id.a = a;
+        this->getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(this->sparseMatrix.rows(), this->sparseMatrix.cols(), this->sparseMatrix.nonZeros(), this->sparseMatrix.outerIndexPtr(), this->sparseMatrix.innerIndexPtr(), this->sparseMatrix.valuePtr()), this->irn, this->jcn, this->a, this->nnz);
+        this->id.n = this->n; 
+        this->id.nnz = this->nnz; 
+        this->id.irn = this->irn; //指向同一块内存，不是值复制
+        this->id.jcn = this->jcn;
+        this->id.a = this->a;
+        if(this->_logger != nullptr) this->_logger->trace("set data second-times...");
+        for(int i = 0; i < this->nnz; i++) {
+            this->id.a[i].r = this->a[i].r;
+            this->id.a[i].i = this->a[i].i;
+            this->id.irn[i] = this->irn[i];
+            this->id.jcn[i] = this->jcn[i];
+            assert(this->id.irn[i] <= this->id.n);
+            assert(this->id.jcn[i] <= this->id.n);
+        }
+        if(this->_logger != nullptr) this->_logger->trace("set data second-times finished");
 
-        if (n >800000){
-        strcpy(this->id.ooc_tmpdir, MUMPSTempDataFile);//字符串赋值，还挺麻烦233
-        strcpy(this->id.ooc_prefix,"job_pyCall_");
-        //rm -f /mnt/f/temp/mumps_data/job_pyCall_*
-        this->id.ICNTL(22) = 1;//Out-of-core factorization and solve phases.
-        this->id.ICNTL(32) = 1;//performs the forward elimination during the factorization (JOB=2).
-        std::cout<<"    rhsSize>800,000, Out-of-core factorization and solve phases."<<std::endl;
-        std::cout<<"    files in /mnt/f/temp/mumps_data/job_pyCall_*"<<std::endl;
+        if (this->n >800000 || this->nnz > 10000000){
+            strcpy(this->id.ooc_tmpdir, MUMPSTempDataFile);//字符串赋值，还挺麻烦233
+            strcpy(this->id.ooc_prefix,"job_pyCall_");
+            //rm -f /mnt/f/temp/mumps_data/job_pyCall_*
+            this->id.ICNTL(22) = 1;//Out-of-core factorization and solve phases.
+            this->id.ICNTL(32) = 1;//performs the forward elimination during the factorization (JOB=2).
+            if (this->_logger != nullptr && this->myid == 0) this->_logger->info("n >800000 || nnz > 10000000, Out-of-core factorization and solve phases.");
+            if (this->_logger != nullptr && this->myid == 0) this->_logger->info("    files in {}/job_pyCall_", MUMPSTempDataFile);
         }
     }
     
     /* No outputs */
-    this->id.ICNTL(1)=-1; this->id.ICNTL(2)=-1; this->id.ICNTL(3)=-1; this->id.ICNTL(4)=0;//infomation output
+    this->id.ICNTL(1)=-1; 
+    this->id.ICNTL(2)=-1; 
+    this->id.ICNTL(3)=-1; 
+    this->id.ICNTL(4)=4;//infomation output
     this->id.ICNTL(5)=0; //(default)assembled format. input Matrix is assembled
     this->id.ICNTL(18)=0; //the input matrix is centralized on the host
     /* Call the MUMPS package (analyse, factorization and solve). */
@@ -353,12 +378,32 @@ void MUMPSEigenSolver::analysisAndFactorization(){
     if (this->_logger != nullptr && this->myid == 0) this->_logger->info("zmumps_c job=1 analysising...");
     this->id.job = 1;
     zmumps_c(&this->id);
-    this->isAnalysised = true;
+
+    if (this->id.infog[0]<0) {
+        if(this->_logger!=nullptr&& this->myid == 0) {
+            this->_logger->error(" (job {}, PROC {}) ERROR RETURN: INFOG(1)= {}, INFOG(2)= {}", this->id.job, this->myid, this->id.infog[0], this->id.infog[1]);
+        }else if(this->myid == 0){
+            printf(" (job %d, PROC %d) ERROR RETURN: \tINFOG(1)= %d\n\t\t\t\tINFOG(2)= %d\n",this->id.job, this->myid, this->id.infog[0], this->id.infog[1]);
+        }
+        this->isAnalysised = false;
+    }else{
+        this->isAnalysised = true;
+    }
+
     if (this->_logger != nullptr && this->myid == 0) this->_logger->info("zmumps_c job=2 factorising...");
+    MPI_Barrier(MPI_COMM_WORLD);
     this->id.job = 2;
     zmumps_c(&this->id);
-    this->isFactorised = true;
-
+    if (this->id.infog[0]<0 ) {
+        if(this->_logger!=nullptr && this->myid == 0) {
+            this->_logger->error(" (job {}, PROC {}) ERROR RETURN: INFOG(1)= {}, INFOG(2)= {}", this->id.job, this->myid, this->id.infog[0], this->id.infog[1]);
+        }else if(this->myid == 0){
+            printf(" (job %d, PROC %d) ERROR RETURN: \tINFOG(1)= %d\n\t\t\t\tINFOG(2)= %d\n",this->id.job, this->myid, this->id.infog[0], this->id.infog[1]);
+        }
+        this->isFactorised = false;
+    }else{
+        this->isFactorised = true;
+    }
     // this->id.job = 4;
     // zmumps_c(&this->id);
     // this->isAnalysised = true;
