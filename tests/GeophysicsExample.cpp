@@ -40,7 +40,7 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
     rangeCubeYellow << cubeYellowCenter[0]-cubeHalfSize[0], cubeYellowCenter[0]+cubeHalfSize[0],
                     cubeYellowCenter[1]-cubeHalfSize[1], cubeYellowCenter[1]+cubeHalfSize[1],
                     cubeYellowCenter[2]-cubeHalfSize[2], cubeYellowCenter[2]+cubeHalfSize[2];
-    rangeSource<< -1.0, 1.0, -1.0, 1.0, -20.0, 20.0;
+    rangeSource<< -10.0, 10.0, -10.0, 10.0, -30.0, 30.0;
     auto cubeRedFunc = [&rangeCubeRed](double x,double y,double z)->double{
         if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]
         ) return -1.0;
