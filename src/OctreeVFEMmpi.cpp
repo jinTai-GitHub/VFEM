@@ -1784,7 +1784,6 @@ void OctreeVFEMmpi::readObsData(const std::string &filename)
             this->multiSource_Dir.col(idData) << std::stod(items[dShift+6]), std::stod(items[dShift+7]), std::stod(items[dShift+8]);
             this->multiTarget_Loc.col(idData) << std::stod(items[dShift+9]), std::stod(items[dShift+10]), std::stod(items[dShift+11]);
             this->multiTarget_Dir.col(idData) << std::stod(items[dShift+12]), std::stod(items[dShift+13]), std::stod(items[dShift+14]);
-            
         }
         //测点各个频率的数据是全部都有的
         this->yObs.coeffRef(idData) = {std::stod(items[dShift+15]), std::stod(items[dShift+16])};
@@ -2538,12 +2537,6 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                                     this->multiSource_Loc.col(idPt),this->multiSource_Dir.col(idPt),
                                     this->multiTarget_Loc.col(idPt),this->multiTarget_Dir.col(idPt),
                                     this->integralRangeForMultiPoint);
-            if(rank==0)  this->logger->trace("rank:{}, sourcce_info: isMag:{}, Freq:{:.2f}, mom:{:.2f}, T-Loc:{:.2f},{:.2f},{:.2f}, R-Loc:{:.2f},{:.2f},{:.2f}, T-Dir:{:.2f},{:.2f},{:.2f}, R-Dir:{:.2f},{:.2f},{:.2f}", 
-            rank, sourceInfo.isMagDipoles, sourceInfo.frequency, sourceInfo.moments, 
-            sourceInfo.sourceLoc[0], sourceInfo.sourceLoc[1], sourceInfo.sourceLoc[2],
-            sourceInfo.receiverLoc[0], sourceInfo.receiverLoc[1], sourceInfo.receiverLoc[2],
-            sourceInfo.sourceDir[0], sourceInfo.sourceDir[1], sourceInfo.sourceDir[2],
-            sourceInfo.receiverDir[0], sourceInfo.receiverDir[1], sourceInfo.receiverDir[2]);
             MPI_Barrier(MPI_COMM_WORLD);
             if(rank==0) this->logger->trace("    computeSingleSource...");
             this->computeSingleSource(sourceInfo, isEvalAdjoint);
