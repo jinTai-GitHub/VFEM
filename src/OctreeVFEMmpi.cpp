@@ -1681,7 +1681,7 @@ void OctreeVFEMmpi::saveObsData(const std::string & filename)
     }
     file << "#total spatial point number,total frequency number,rows number,columns number"<<std::endl;
     file <<this->multiSourceNum<<","<<this->multiFreqNum<<","<<this->multiSourceNum*this->multiFreqNum<<",33"<< std::endl;
-    file << "idFreq,idPt,sFreq,sMomn,sIsMagDipole,sLocX,sLocY,sLocZ,sDirX,sDirY,sDirZ,rLocX,rLocY,rLocZ,rDirX,rDirY,rDirZ,obsHs(A/m)real,obsHs(A/m)imag,Hsx(A/m)real,Hsx(A/m)imag,Hsy(A/m)real,Hsy(A/m)imag,Hsz(A/m)real,Hsz(A/m)imag,Hpz(A/m)real,Hpz(A/m)imag,Hsx(PPM)real,Hsx(PPM)imag,Hsy(PPM)real,Hsy(PPM)imag,Hsz(PPM)real,Hsz(PPM)imag"<<std::endl;
+    file << "idFreq,idPt,sFreq,sMomn,sIsMagDipole,sLocX,sLocY,sLocZ,sDirX,sDirY,sDirZ,rLocX,rLocY,rLocZ,rDirX,rDirY,rDirZ,obsHs(A/m)real,obsHs(A/m)imag,Hsx(A/m)real,Hsx(A/m)imag,Hsy(A/m)real,Hsy(A/m)imag,Hsz(A/m)real,Hsz(A/m)imag,Hp(A/m)real,Hp(A/m)imag,Hsx(PPM)real,Hsx(PPM)imag,Hsy(PPM)real,Hsy(PPM)imag,Hsz(PPM)real,Hsz(PPM)imag"<<std::endl;
     uint64_t idData;
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
         for (uint64_t idPt = 0; idPt < this->multiSourceNum; idPt++){
@@ -1711,8 +1711,13 @@ void OctreeVFEMmpi::saveObsData(const std::string & filename)
                 <<this->simulationHs.coeff(1,idData).imag()<<","
                 <<this->simulationHs.coeff(2,idData).real()<<","
                 <<this->simulationHs.coeff(2,idData).imag()<<","
-                <<this->simulationHp.coeff(2,idData).real()<<","
+#if ALWAYSE_USE_HPZ_TO_NOMALIZE
+                <<this->simulationHp.coeff(2,idData).real()<<","//这里用Hpz,
                 <<this->simulationHp.coeff(2,idData).imag()<<","
+#else
+                <<this->multiSource_Dir.col(idData).dot(this->simulationHp.col(idData)).real()<<"," //用和源同方向的场做Hp
+                <<this->multiSource_Dir.col(idData).dot(this->simulationHp.col(idData)).real()<<","
+#endif
                 <<this->simulationPPM.coeff(0,idData).real()<<","
                 <<this->simulationPPM.coeff(0,idData).imag()<<","
                 <<this->simulationPPM.coeff(1,idData).real()<<","
@@ -2062,12 +2067,12 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
                     Eigen::Map<Eigen::Matrix<COMPLEX128_t, 3, 3>> Green_JH_Trans(&greenTensor[0][0]);//映射成为3行3列的矩阵,注意列优先存储,greenTensor是行优先计算的，使用时候需要转置
                     // IE_EsMatCell = Green_JH_Trans.transpose()*matBaseNiVec[idx*len_int*len_int+idy*len_int+idz]*modifiedMat;
                     IE_EsMatCell = Green_JH_Trans.transpose()*matBaseNiVecs[matShifts[gaussNum]+(idx-st)*(ed-st)*(ed-st)+(idy-st)*(ed-st)+(idz-st)]*modifiedMat;
-                    IE_EsMatCell *=wpts[idx]*wpts[idy]*wpts[idz]*deltaSigma*detJ;
+                    IE_EsMatCell *=wpts[idx]*wpts[idy]*wpts[idz]*detJ;
                     //赋值到三元组
                     for (int idRow=0; idRow<3; idRow++){
                         for(int idCol=0; idCol<modifiedMatColsNum; idCol++){
-                            triplet_IEmat.push_back(Eigen::Triplet<COMPLEX128_t>(idRow, cellEdgePtr[idCol]->index, IE_EsMatCell.coeff(idRow, idCol)));
-                            triplet_IEmat_partical_x.push_back(Eigen::Triplet<COMPLEX128_t>(idRow*this->modelSize+modIndex, cellEdgePtr[idCol]->index, IE_EsMatCell.coeff(idRow, idCol)/deltaSigma));
+                            triplet_IEmat.push_back(Eigen::Triplet<COMPLEX128_t>(idRow, cellEdgePtr[idCol]->index, deltaSigma*IE_EsMatCell.coeff(idRow, idCol)));
+                            triplet_IEmat_partical_x.push_back(Eigen::Triplet<COMPLEX128_t>(idRow*this->modelSize+modIndex, cellEdgePtr[idCol]->index, IE_EsMatCell.coeff(idRow, idCol)));
                         }//endfor idCol
                     }//endfor idRow
                 } //end idz
@@ -2118,7 +2123,7 @@ void OctreeVFEMmpi::eval_PPM_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAd
     this->eval_Hs_withIEmat(sourceInfo, isEvalAdjoint);
     this->eval_Hp(sourceInfo);
     for (int i=0; i<3; i++){
-        sourceInfo.obsPPM3d.coeffRef(i) = 1e6*sourceInfo.obsHs3d.coeffRef(i)/sourceInfo.obsHp3d.coeffRef(2).real();
+        sourceInfo.obsPPM3d.coeffRef(i) = 1e6*sourceInfo.obsHs3d.coeffRef(i)/(sourceInfo.sourceDir.dot(sourceInfo.obsHp3d));
     }
 }
 
@@ -2530,6 +2535,12 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                                     this->multiSource_Loc.col(idPt),this->multiSource_Dir.col(idPt),
                                     this->multiTarget_Loc.col(idPt),this->multiTarget_Dir.col(idPt),
                                     this->integralRangeForMultiPoint);
+            if(rank==0)  this->logger->trace("rank:{}, sourcce_info: isMag:{}, Freq:{:.2f}, mom:{:.2f}, T-Loc:{:.2f},{:.2f},{:.2f}, R-Loc:{:.2f},{:.2f},{:.2f}, T-Dir:{:.2f},{:.2f},{:.2f}, R-Dir:{:.2f},{:.2f},{:.2f}", 
+            rank, sourceInfo.isMagDipoles, sourceInfo.frequency, sourceInfo.moments, 
+            sourceInfo.sourceLoc[0], sourceInfo.sourceLoc[1], sourceInfo.sourceLoc[2],
+            sourceInfo.receiverLoc[0], sourceInfo.receiverLoc[1], sourceInfo.receiverLoc[2],
+            sourceInfo.sourceDir[0], sourceInfo.sourceDir[1], sourceInfo.sourceDir[2],
+            sourceInfo.receiverDir[0], sourceInfo.receiverDir[1], sourceInfo.receiverDir[2]);
             MPI_Barrier(MPI_COMM_WORLD);
             if(rank==0) this->logger->trace("    computeSingleSource...");
             this->computeSingleSource(sourceInfo, isEvalAdjoint);
@@ -2561,13 +2572,16 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                     this->simulationHp.col(dataCol) << gatherDataALL.coeff(6,dest), gatherDataALL.coeff(7,dest), gatherDataALL.coeff(8,dest);
                     this->yPred.coeffRef(dataCol) = gatherDataALL.coeff(9,dest);
                     // logger info
-                    this->logger->trace("{0:6.1f} Hz, {1:6d} pt, {2:6.2f} ppm(y.r), {3:6.2f} ppm(y.i), {4:10.5e} A/m(y.r), {5:10.5e} A/m(y.i)",
+                    this->logger->trace("{0:6.1f} Hz, {1:6d} pt, {2:6.2f} ppm(y.r), {3:6.2f} ppm(y.i), {4:10.5e} A/m(y.r), {5:10.5e} A/m(y.i), {6:10.5e} A/m(Hp.r), {7:10.5e} A/m(Hp.i)",
                         this->multi_freqsForEachSource.coeff(idFreq), 
                         idPt+dest, 
                         gatherDataALL.coeff(2,dest).real(), 
                         gatherDataALL.coeff(2,dest).imag(), 
                         this->yPred.coeffRef(dataCol).real(), 
-                        this->yPred.coeffRef(dataCol).imag());
+                        this->yPred.coeffRef(dataCol).imag(),
+                        sourceInfo.sourceDir.dot(this->simulationHp.col(dataCol)).real(),
+                        sourceInfo.sourceDir.dot(this->simulationHp.col(dataCol)).imag()
+                        );
                 }
             }else{//其他线程发送数据
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, NULL, gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
