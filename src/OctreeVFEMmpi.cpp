@@ -2560,6 +2560,13 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, gatherDataALL.data(), gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
                 //光标向上移动N行 https://tldp.org/HOWTO/Bash-Prompt-HOWTO/x361.html 
                 // \r光标回到行首
+                auto xyzToAngle = [](Eigen::Vector3d &xyz)->void{
+                    double theta = std::atan2(xyz(2), std::sqrt(xyz(0)*xyz(0)+xyz(1)*xyz(1)));
+                    double phi = std::atan2(xyz(1), xyz(0));
+                    xyz(0) = theta*180.0/M_PI;
+                    xyz(1) = phi*180.0/M_PI;
+                };
+                Eigen::Vector3d tempDir_T,tempDir_R;
                 for (uint64_t dest = 0; dest < size; dest++){
                     if(!mumpsSolver.isProvideRhs[dest]) break;//如果不提供数据，就不用循环了
                     int dataCol = idFreq*this->multiSourceNum+idPt+dest;
@@ -2567,16 +2574,21 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                     this->simulationHs.col(dataCol) << gatherDataALL.coeff(3,dest), gatherDataALL.coeff(4,dest), gatherDataALL.coeff(5,dest);
                     this->simulationHp.col(dataCol) << gatherDataALL.coeff(6,dest), gatherDataALL.coeff(7,dest), gatherDataALL.coeff(8,dest);
                     this->yPred.coeffRef(dataCol) = gatherDataALL.coeff(9,dest);
+                    tempDir_T=this->multiSource_Dir.col(dataCol);
+                    xyzToAngle(tempDir_T);
+                    tempDir_R=this->multiTarget_Dir.col(dataCol);
+                    xyzToAngle(tempDir_R);
                     // logger info
-                    this->logger->trace("{0:6.1f} Hz, {1:6d} pt, {2:6.2f} ppm(y.r), {3:6.2f} ppm(y.i), {4:10.5e} A/m(y.r), {5:10.5e} A/m(y.i), {6:10.5e} A/m(Hp.r), {7:10.5e} A/m(Hp.i)",
-                        this->multi_freqsForEachSource.coeff(idFreq), 
+                    this->logger->trace("{:6d} pt, {:6.2f} ppm(y.r), {:6.2f} ppm(y.i), {:10.5e} A/m(y.r), {:10.5e} A/m(y.i), {:10.5e} A/m(Hp.r), {:10.5e} A/m(Hp.i), ({:.2f},{:.2f},{:.2f}), ({:.2f},{:.2f},{:.2f})",
                         idPt+dest, 
-                        gatherDataALL.coeff(2,dest).real(), 
-                        gatherDataALL.coeff(2,dest).imag(), 
+                        this->multiTarget_Dir.col(dataCol).dot(this->simulationPPM.col(dataCol)).real(),
+                        this->multiTarget_Dir.col(dataCol).dot(this->simulationPPM.col(dataCol)).imag(),
                         this->yPred.coeffRef(dataCol).real(), 
                         this->yPred.coeffRef(dataCol).imag(),
-                        sourceInfo.sourceDir.dot(this->simulationHp.col(dataCol)).real(),
-                        sourceInfo.sourceDir.dot(this->simulationHp.col(dataCol)).imag()
+                        this->multiSource_Dir.col(dataCol).dot(this->simulationHp.col(dataCol)).real(),
+                        this->multiSource_Dir.col(dataCol).dot(this->simulationHp.col(dataCol)).imag(),
+                        tempDir_T(0),tempDir_T(1),tempDir_T(2),
+                        tempDir_R(0),tempDir_R(1),tempDir_R(2)
                         );
                 }
             }else{//其他线程发送数据
@@ -2624,10 +2636,16 @@ void OctreeVFEMmpi::gatherSimulationInfo()
     if (rank == 0) {//让其他节点过来这个函数
         int task =3;
         MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
+        assert(std::abs(this->backgroundEC)>1e-20);
     }
+    //定义复数类型
+    MPI_Datatype complex_type;
+    MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
+    MPI_Type_commit(&complex_type);
     //将全部节点的信息同步为主节点的信息，7个参数
     MPI_Bcast(&this->multiSourceNum, 1, MPI_UNSIGNED_LONG_LONG, root, MPI_COMM_WORLD);
     MPI_Bcast(&this->multiFreqNum, 1, MPI_UNSIGNED_LONG_LONG, root, MPI_COMM_WORLD);
+    MPI_Bcast(&this->backgroundEC, 1, complex_type, root, MPI_COMM_WORLD);
     if(rank!=0){//初始化
         this->multiSource_Loc.resize(3, this->multiSourceNum);
         this->multiSource_Dir.resize(3, this->multiSourceNum);

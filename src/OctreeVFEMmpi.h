@@ -13,7 +13,7 @@ class OctreeVFEMmpi: public Octree{
     std::vector<OcTreeCell*> modCellsPtr, nonModCellsPtr;//模型单元与非模型单元的指针
     std::vector<int64_t> edgeIndexUnZip, edgeIndexZip; //降维压缩前后对应关系
     std::vector<double> sourceFreqs;
-    COMPLEX128_t backgroundEC;
+    COMPLEX128_t backgroundEC = 0.0; //设置一个明显错误的值，用于检查是否赋值
     COMPLEX128_t *ElecFieldPrimary=nullptr, *ElecFieldSecondary=nullptr; //主电场
     uint64_t zipSize, unZipSize; //压缩后未知数大小，压缩前未知数大小
     Eigen::SparseMatrix<double> constrainMatrix; //约束矩阵unZipSize*zipSize，压缩未知数

@@ -33,14 +33,15 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
     cubeRedCenter << 0.0, -2.0, -5.0;
     cubeYellowCenter<< 0.0, 2.0, 5.0;
     cubeHalfSize << 1.0, 1.0, 1.0;
-    Eigen::VectorXd rangeCubeRed(6), rangeCubeYellow(6), rangeSource(6);
+    Eigen::VectorXd rangeCubeRed(6), rangeCubeYellow(6), rangeSource(6), modelSpace(6);
     rangeCubeRed << cubeRedCenter[0]-cubeHalfSize[0], cubeRedCenter[0]+cubeHalfSize[0], 
                     cubeRedCenter[1]-cubeHalfSize[1], cubeRedCenter[1]+cubeHalfSize[1], 
                     cubeRedCenter[2]-cubeHalfSize[2], cubeRedCenter[2]+cubeHalfSize[2];
     rangeCubeYellow << cubeYellowCenter[0]-cubeHalfSize[0], cubeYellowCenter[0]+cubeHalfSize[0],
                     cubeYellowCenter[1]-cubeHalfSize[1], cubeYellowCenter[1]+cubeHalfSize[1],
                     cubeYellowCenter[2]-cubeHalfSize[2], cubeYellowCenter[2]+cubeHalfSize[2];
-    rangeSource<< -10.0, 10.0, -10.0, 10.0, -30.0, 30.0;
+    rangeSource<< -1.0, 1.0, -1.0, 1.0, -22.0, 22.0;
+    modelSpace<< -10.0, 10.0, -10.0, 10.0, -25.0, 25.0;
     auto cubeRedFunc = [&rangeCubeRed](double x,double y,double z)->double{
         if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]
         ) return -1.0;
@@ -57,10 +58,16 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
         ) return -1.0;
         return 1.0;
     };
-    octree.subdivideWithMetralFunc((uint64_t)11, (uint64_t)14, 1, rangeCubeRed.data(), 6, cubeRedFunc);
-    octree.subdivideWithMetralFunc((uint64_t)11, (uint64_t)14, 0.33, rangeCubeYellow.data(), 6, cubeYellowFunc);
-    octree.subdivideWithMetralFunc((uint64_t)11, (uint64_t)14, 0.1, rangeSource.data(), 6, funSource);
-    
+    auto funModel = [&modelSpace](double x,double y,double z)->double{
+        if (
+            x>modelSpace[0] && x<modelSpace[1] && y>modelSpace[2] && y<modelSpace[3] && z>modelSpace[4] && z<modelSpace[5]
+        ) return -1.0;
+        return 1.0;
+    };
+    octree.subdivideWithMetralFunc((uint64_t)13, (uint64_t)14, 1, rangeCubeRed.data(), 6, cubeRedFunc);
+    octree.subdivideWithMetralFunc((uint64_t)13, (uint64_t)14, 0.33, rangeCubeYellow.data(), 6, cubeYellowFunc);
+    octree.subdivideWithMetralFunc((uint64_t)13, (uint64_t)14, 0.1, rangeSource.data(), 6, funSource);
+    octree.subdivideWithMetralFunc((uint64_t)11, (uint64_t)14, 0.1, modelSpace.data(), 6, funModel);
     octree.subdivideByECcheck(1e-2, 14, 2);
     octree.subdivideBalanced();
 
@@ -79,9 +86,10 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
 
 void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     static std::shared_ptr<spdlog::logger> logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
-    uint64_t nFreqs = 1, nZ = 200, nPhi = 120;
+    uint64_t nFreqs = 1, nPhi = 120;
+    double zStart = -5.0, zEnd=5.0;
+    uint64_t nZ = 50;
     uint64_t nPt = nPhi*nZ;
-    double zStart = -20.0, zEnd=20.0;
     double phiStart = -180.0, phiEnd=180.0;
     double zLenCell = (zEnd-zStart)/nZ;
     
@@ -105,6 +113,13 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
             Matrix(idx, (idx+shiftLen)%(Matrix.cols()) )=1.0;
         }
     };
+    auto xyzToAngle = [](Eigen::Vector3d &xyz)->void{
+        double theta = std::atan2(xyz(2), std::sqrt(xyz(0)*xyz(0)+xyz(1)*xyz(1)));
+        double phi = std::atan2(xyz(1), xyz(0));
+        xyz(0) = theta*180.0/M_PI;
+        xyz(1) = phi*180.0/M_PI;
+    };
+
     Eigen::MatrixXd trans_xyz2zxy(3, 3);
     int64_t shiftLen = 1;
     circShiftMatrix(trans_xyz2zxy, shiftLen); 
@@ -137,10 +152,15 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
             multiSource_Dir.col(idPt) = trans_xyz2zxy*rotMat*EMIDir_xyz.col(0);
             multiTarget_Dir.col(idPt) = trans_xyz2zxy*rotMat*EMIDir_xyz.col(EMItype+1);
             multiSource_IsMagDipole(idPt) = (int)true;
-            logger->trace("rotAngle: {}, T-dir: {:2f},{:2f},{:2f}, R-dir: {:2f},{:2f},{:2f}", 
+            Eigen::Vector3d source_Dir, target_Dir;
+            source_Dir = multiSource_Dir.col(idPt);
+            target_Dir = multiTarget_Dir.col(idPt);
+            xyzToAngle(source_Dir);
+            xyzToAngle(target_Dir);
+            logger->trace("rotAngle: {}, T: {:2f},{:2f},{:2f}, R: {:2f},{:2f},{:2f}", 
                 rotAngle,
-                multiSource_Dir(0,idPt), multiSource_Dir(1,idPt), multiSource_Dir(2,idPt),
-                multiTarget_Dir(0,idPt), multiTarget_Dir(1,idPt), multiTarget_Dir(2,idPt));
+                source_Dir(0), source_Dir(1), source_Dir(2),
+                target_Dir(0), target_Dir(1), target_Dir(2));
         }
     }
     octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc.data(), 3, nPt),
