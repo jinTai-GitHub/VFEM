@@ -174,7 +174,7 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
     octree.setBackgroundEC(1e-1);
-    octree.setIntegralRangeForMultiPoint(-50, 50, -50, 50, -50, 50); //x_min, x_max, y_min, y_max, z_min, z_max
+    octree.setIntegralRangeForMultiPoint(-5, 5, -5, 5, -5, 5); //x_min, x_max, y_min, y_max, z_min, z_max
     delete[] multi_momentForEachSource;
     delete[] multi_freqsForEachSource;
 }

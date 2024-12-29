@@ -1984,8 +1984,8 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
                         sourceInfo.receiverLoc.coeff(0) +sourceInfo.IE_intRange.coeff(1), 
                         sourceInfo.receiverLoc.coeff(1) +sourceInfo.IE_intRange.coeff(2), 
                         sourceInfo.receiverLoc.coeff(1) +sourceInfo.IE_intRange.coeff(3), 
-                        sourceInfo.IE_intRange.coeff(4), 
-                        sourceInfo.IE_intRange.coeff(5));
+                        sourceInfo.receiverLoc.coeff(2) +sourceInfo.IE_intRange.coeff(4), 
+                        sourceInfo.receiverLoc.coeff(2) +sourceInfo.IE_intRange.coeff(5));
 
     static double xpts[] = {0.0, -1.0/sqrt(3.0),1.0/sqrt(3.0), -sqrt(3.0/5.0), 0.0, sqrt(3.0/5.0)};
     static double wpts[] = {2.0, 1.0, 1.0, 5.0/9.0, 8.0/9.0, 5.0/9.0};
