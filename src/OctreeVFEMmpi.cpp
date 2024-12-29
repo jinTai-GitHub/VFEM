@@ -119,7 +119,7 @@ void OctreeVFEMmpi::assembleSystemMatrx(bool IsSymmetric)
     this->matSystem = new Eigen::SparseMatrix<COMPLEX128_t>(sysRhsSize, sysRhsSize);
     this->matSystem->resize(sysRhsSize, sysRhsSize);
     this->matSystem->reserve(Eigen::VectorXi::Constant(sysRhsSize, 24*4));//预分配内存
-    this->rhs = new COMPLEX128_t[sysRhsSize]{0.0};
+    this->rhs = new COMPLEX128_t[sysRhsSize]();
     Eigen::MatrixXd matM;
     Eigen::Matrix<COMPLEX128_t, Eigen::Dynamic, Eigen::Dynamic> cellMat;
     COMPLEX128_t coeff_m,coeff_rhs;
@@ -201,7 +201,7 @@ void OctreeVFEMmpi::solveWithMUMPS(bool IsSymmetric, bool showInfo, bool isEvalA
     //adjoint forward
     if(isEvalAdjoint){
         if (this->rhsAdjoint!=nullptr) delete[] this->rhsAdjoint;
-        this->rhsAdjoint = new COMPLEX128_t[this->zipSize]{0.0};
+        this->rhsAdjoint = new COMPLEX128_t[this->zipSize]();
         Eigen::Map<Eigen::MatrixXcd> matRhsAdjoint(this->rhsAdjoint, this->zipSize, 1);
         //this->receiverDir 指定到某一个具体的方向的接收装置
         matRhsAdjoint = this->constrainMatrix.transpose()*this->matIntgralEquationOfEs.transpose()*this->receiverDir;
@@ -260,7 +260,7 @@ void OctreeVFEMmpi::solveWithMUMPS(MUMPSEigenSolver &solver, bool isEvalAdjoint)
     EsTotalEdge = this->constrainMatrix*EsDimensionReduction;//把计算结果赋值到全部的棱边上
     //adjoint forward
     if(isEvalAdjoint){
-        this->rhsAdjoint = new COMPLEX128_t[this->zipSize]{0.0};
+        this->rhsAdjoint = new COMPLEX128_t[this->zipSize]();
         Eigen::Map<Eigen::MatrixXcd> matRhsAdjoint_solvedViT(this->rhsAdjoint, this->zipSize, 1);
         //this->receiverDir 指定到某一个具体的方向的接收装置
         matRhsAdjoint_solvedViT = this->constrainMatrix.transpose()*this->matIntgralEquationOfEs.transpose()*this->receiverDir;
@@ -532,7 +532,7 @@ void OctreeVFEMmpi::assembleSystemMatrx_new(bool IsSymmetric, bool isEvalAdjoint
         delete[] this->rhs;
     }
     this->matSystem = new Eigen::SparseMatrix<COMPLEX128_t>(sysRhsSize, sysRhsSize);
-    this->rhs = new COMPLEX128_t[sysRhsSize]{0.0};
+    this->rhs = new COMPLEX128_t[sysRhsSize]();
     this->matSystem->resize(sysRhsSize, sysRhsSize);
     this->matSystem->reserve(Eigen::VectorXi::Constant(sysRhsSize, 33*4*2));//预分配内存
     std::vector<Eigen::Triplet<COMPLEX128_t>> tripletOrigin;
@@ -645,7 +645,7 @@ void OctreeVFEMmpi::assembleSystemMatrix_Brhs()
     if(this->matSystem!=nullptr){
         delete[] this->rhs;
     }
-    this->rhs = new COMPLEX128_t[sysRhsSize]{0.0};
+    this->rhs = new COMPLEX128_t[sysRhsSize]();
     //处理每个单元时候需要用到的中间变量
     Eigen::SparseMatrix<double> cellMatFT;//棱边变换
     std::vector<BinEdge *> cellEdgePtr;//变换后的棱边
@@ -889,7 +889,7 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart_Brhs(double &Frequency)
         delete[] this->rhs;
     }
     COMPLEX128_t coeff_rhsFreq = -1.0i*2.0*M_PI*Frequency;//非单元信息（源信息）
-    this->rhs = new COMPLEX128_t[sysRhsSize]{0.0};
+    this->rhs = new COMPLEX128_t[sysRhsSize]();
     Eigen::Map<Eigen::MatrixXcd> matRHS(this->rhs, this->zipSize, 1);
     Eigen::Map<Eigen::MatrixXcd> Ep_total(this->ElecFieldPrimary, this->unZipSize, 1);
     matRHS.setZero();
@@ -1187,9 +1187,7 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(COMPLEX128_t *outField, size_t outPtrLen)
     // planB。
     // Hs = (matIE_partical_x*(ElecFieldSecondary+ElecFieldPrimary)).reshaped(3, modelSize).transpose()*delta_x
     Eigen::Map<Eigen::MatrixXcd> vecModSigma(this->materials[this->MODEL], this->modelSize, 1);
-    COMPLEX128_t *bgEC = new COMPLEX128_t[this->modelSize]{this->backgroundEC};
-    Eigen::Map<Eigen::MatrixXcd> bgModSigma(bgEC, this->modelSize, 1);
-    Eigen::MatrixXcd vecDeltaSigma = vecModSigma - bgModSigma;
+    Eigen::MatrixXcd vecDeltaSigma = vecModSigma - Eigen::MatrixXcd::Constant(this->modelSize, 1, this->backgroundEC);
     if(this->isEvalAdjoint){
         Eigen::MatrixXcd matIE_jacobi = (this->matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose();
         this->jacobi_L_vecT = this->receiverDir.transpose()*matIE_jacobi;
@@ -1197,7 +1195,6 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(COMPLEX128_t *outField, size_t outPtrLen)
     }else{
         Hs = (this->matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
     }
-    delete[] bgEC;
 }
 
 void OctreeVFEMmpi::eval_PPM_withIEmat(COMPLEX128_t *outPPM, COMPLEX128_t *outHs, COMPLEX128_t *outHp, size_t outPtrLen)
@@ -2106,7 +2103,7 @@ void OctreeVFEMmpi::solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &
     EsTotalEdge = this->constrainMatrix*EsDimensionReduction;//把计算结果赋值到全部的棱边上
     //adjoint forward
     if(isEvalAdjoint){
-        COMPLEX128_t* rhsAdjoint = new COMPLEX128_t[this->zipSize]{0.0};
+        COMPLEX128_t* rhsAdjoint = new COMPLEX128_t[this->zipSize]();
         Eigen::Map<Eigen::MatrixXcd> matRhsAdjoint_solvedViT(rhsAdjoint, this->zipSize, 1);
         //this->receiverDir 指定到某一个具体的方向的接收装置
         matRhsAdjoint_solvedViT = this->constrainMatrix.transpose()*sourceInfo.matIntgralEquationOfEs.transpose()*sourceInfo.receiverDir;
@@ -2138,9 +2135,7 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
     // planB。
     // Hs = (matIE_partical_x*(ElecFieldSecondary+ElecFieldPrimary)).reshaped(3, modelSize).transpose()*delta_x
     Eigen::Map<Eigen::MatrixXcd> vecModSigma(this->materials[this->MODEL], this->modelSize, 1);
-    COMPLEX128_t *bgEC = new COMPLEX128_t[this->modelSize]{this->backgroundEC};
-    Eigen::Map<Eigen::MatrixXcd> bgModSigma(bgEC, this->modelSize, 1);
-    Eigen::MatrixXcd vecDeltaSigma = vecModSigma - bgModSigma;
+    Eigen::MatrixXcd vecDeltaSigma = vecModSigma - Eigen::MatrixXcd::Constant(this->modelSize, 1, this->backgroundEC);
     if(isEvalAdjoint){
         int rank;
         MPI_Comm_rank(MPI_COMM_WORLD, &rank);
@@ -2155,7 +2150,6 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
     }else{
         Hs.noalias() = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
     }
-    delete[] bgEC;
 }
 
 void OctreeVFEMmpi::eval_Hp(AEMSourceInfo &sourceInfo)
@@ -2245,17 +2239,18 @@ void OctreeVFEMmpi::solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &
 void OctreeVFEMmpi::solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver)
 {
     
-    COMPLEX128_t* rhsAdjoint = new COMPLEX128_t[this->zipSize]{0.0};
-    Eigen::Map<Eigen::MatrixXcd> matRhsAdjoint_solvedViT(rhsAdjoint, this->zipSize, 1);
+    // COMPLEX128_t* rhsAdjoint = new COMPLEX128_t[this->zipSize]();
+    // Eigen::Map<Eigen::MatrixXcd> matRhsAdjoint_solvedViT(rhsAdjoint, this->zipSize, 1);
+    Eigen::MatrixXcd matRhsAdjoint_solvedViT(this->zipSize, 1);
     //this->receiverDir 指定到某一个具体的方向的接收装置
-    matRhsAdjoint_solvedViT = this->constrainMatrix.transpose()*sourceInfo.matIntgralEquationOfEs.transpose()*sourceInfo.receiverDir;
+    matRhsAdjoint_solvedViT.noalias() = this->constrainMatrix.transpose()*sourceInfo.matIntgralEquationOfEs.transpose()*sourceInfo.receiverDir;
     //求解结果 viT直接保存在rhsAdjoint
-    solver.solve(Eigen::Map<Eigen::VectorXcd> (rhsAdjoint, this->zipSize), true);
+    solver.solve(Eigen::Map<Eigen::VectorXcd> (matRhsAdjoint_solvedViT.data(), this->zipSize), true);
     //plan B 直接计算 jacobi.row(i) = vi Gi
     // Eigen::Map<Eigen::MatrixXcd> EsDimensionReduction(sourceInfo.rhs.data(), this->zipSize, 1);
     // this->evalAdjoint_Row(Eigen::Map<Eigen::MatrixXcd> (sourceInfo.jacobi_E_vecT.data(), 1, this->modelSize), EsDimensionReduction, matRhsAdjoint_solvedViT, sourceInfo.frequency);
-    this->evalAdjoint_Row(sourceInfo, matRhsAdjoint_solvedViT);//究极耗时间
-    delete[] rhsAdjoint;
+    this->evalAdjoint_Row(sourceInfo, Eigen::Map<Eigen::MatrixXcd> (matRhsAdjoint_solvedViT.data(), this->zipSize, 1));//究极耗时间
+    // delete[] rhsAdjoint;
 }
 
 void OctreeVFEMmpi::evalAdjoint_Row(AEMSourceInfo &sourceInfo, Eigen::Map<Eigen::MatrixXcd> solvedvT){

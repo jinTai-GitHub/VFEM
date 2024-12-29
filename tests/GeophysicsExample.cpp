@@ -87,8 +87,8 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
 void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     static std::shared_ptr<spdlog::logger> logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     uint64_t nFreqs = 1, nPhi = 120;
-    double zStart = -5.0, zEnd=5.0;
-    uint64_t nZ = 50;
+    double zStart = -20.0, zEnd=20.0;
+    uint64_t nZ = 200;
     uint64_t nPt = nPhi*nZ;
     double phiStart = -180.0, phiEnd=180.0;
     double zLenCell = (zEnd-zStart)/nZ;
