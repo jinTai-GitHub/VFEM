@@ -92,7 +92,7 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     uint64_t nPt = nPhi*nZ;
     double phiStart = -180.0, phiEnd=180.0;
     double zLenCell = (zEnd-zStart)/nZ;
-    
+    logger->trace("nFreqs:{}, nPhi:{}, nZ:{}, nPt:{}, zStart:{}, zEnd:{}, zLenCell:{}", nFreqs, nPhi, nZ, nPt, zStart, zEnd, zLenCell);
     uint64_t EMIconfigureNumber = 4; //HCP1.0, PERPx1.1, HCP2.0, PERPx2.1
     assert(EMItype <EMIconfigureNumber && EMItype >=0);
     Eigen::MatrixXd EMIhalfShift(3, EMIconfigureNumber);   //相对于测点的偏移
