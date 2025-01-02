@@ -30,7 +30,7 @@ if __name__ == "__main__":
         dataTypeList = ['outs/geophysicsExample/footprint_5m',
                         'outs/geophysicsExample/footprint_50m',
                         'outs/geophysicsExample/linear']
-        dataType = dataTypeList[1]
+        dataType = dataTypeList[2]
         loadFile = os.path.join(path,dataType, 'geophysicsExample001_config_3.csv')
         # loadFile = os.path.join(path,'outs/geophysicsExample/footprint_5m/geophysicsExample001_config_1.csv')
     savedFig = loadFile.replace('.csv', '.png')

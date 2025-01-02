@@ -64,20 +64,20 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
         ) return -1.0;
         return 1.0;
     };
-    octree.subdivideWithMetralFunc((uint64_t)13, (uint64_t)14, 1, rangeCubeRed.data(), 6, cubeRedFunc);
-    octree.subdivideWithMetralFunc((uint64_t)13, (uint64_t)14, 0.33, rangeCubeYellow.data(), 6, cubeYellowFunc);
-    octree.subdivideWithMetralFunc((uint64_t)13, (uint64_t)14, 0.1, rangeSource.data(), 6, funSource);
+    octree.subdivideWithMetralFunc((uint64_t)14, (uint64_t)14, 1, rangeCubeRed.data(), 6, cubeRedFunc);
+    octree.subdivideWithMetralFunc((uint64_t)14, (uint64_t)14, 0.33, rangeCubeYellow.data(), 6, cubeYellowFunc);
+    octree.subdivideWithMetralFunc((uint64_t)14, (uint64_t)14, 0.1, rangeSource.data(), 6, funSource);
     octree.subdivideWithMetralFunc((uint64_t)11, (uint64_t)14, 0.1, modelSpace.data(), 6, funModel);
     octree.subdivideByECcheck(1e-2, 14, 2);
     octree.subdivideBalanced();
 
     auto globalEC = [&rangeCubeRed, &rangeCubeYellow](double x,double y,double z)->double{
         if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]){
-            return 0.1;
+            return 1.0;
         }else if(x>rangeCubeYellow[0] && x<rangeCubeYellow[1] && y>rangeCubeYellow[2] && y<rangeCubeYellow[3] && z>rangeCubeYellow[4] && z<rangeCubeYellow[5]){
-            return 0.033;
+            return 0.33;
         }else{
-            return 0.01;
+            return 0.1;
         }
     };
     octree.setMetrialWithFunc(globalEC); 
@@ -174,7 +174,7 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     double *multi_freqsForEachSource = new double[nFreqs]{900.0};
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
-    octree.setBackgroundEC(1e-2);
+    octree.setBackgroundEC(1e-1);
     octree.setIntegralRangeForMultiPoint(-50, 50, -50, 50, -50, 50); //x_min, x_max, y_min, y_max, z_min, z_max
     delete[] multi_momentForEachSource;
     delete[] multi_freqsForEachSource;

@@ -2136,6 +2136,8 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
     // Hs = (matIE_partical_x*(ElecFieldSecondary+ElecFieldPrimary)).reshaped(3, modelSize).transpose()*delta_x
     Eigen::Map<Eigen::MatrixXcd> vecModSigma(this->materials[this->MODEL], this->modelSize, 1);
     Eigen::MatrixXcd vecDeltaSigma = vecModSigma - Eigen::MatrixXcd::Constant(this->modelSize, 1, this->backgroundEC);
+    Eigen::SparseMatrix<COMPLEX128_t> spViewDeltaSigma = vecDeltaSigma.sparseView();
+    uint64_t cellsNonZero = spViewDeltaSigma.nonZeros();
     if(isEvalAdjoint){
         int rank;
         MPI_Comm_rank(MPI_COMM_WORLD, &rank);
@@ -2158,7 +2160,7 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
         COMPLEX128_t obsHsEpPPM = sourceInfo.receiverDir[0]*obsHs3d_ep[0] + sourceInfo.receiverDir[1]*obsHs3d_ep[1] + sourceInfo.receiverDir[2]*obsHs3d_ep[2];
         COMPLEX128_t obsHsPPM = sourceInfo.receiverDir[0]*obsHs3d[0] + sourceInfo.receiverDir[1]*obsHs3d[1] + sourceInfo.receiverDir[2]*obsHs3d[2];
         double error = 100.0*std::abs(obsHsPPM.imag()-obsHsEpPPM.imag())/std::abs(obsHsPPM.imag());
-        this->logger->trace("OP PPM: linear:{}, nonlinear:{}, ratio:{}, err>5?:{}, error:{}", obsHsEpPPM.imag(), obsHsPPM.imag(), obsHsEpPPM.imag()/obsHsPPM.imag(), error>5.0, error);
+        this->logger->trace("cellsNonZero:{}, OP PPM: linear:{}, nonlinear:{}, ratio:{}, err>5?:{}, error:{}", cellsNonZero, obsHsEpPPM.imag(), obsHsPPM.imag(), obsHsEpPPM.imag()/obsHsPPM.imag(), error>5.0, error);
 //记得删掉这部分 end
     }
 }
