@@ -73,11 +73,11 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
 
     auto globalEC = [&rangeCubeRed, &rangeCubeYellow](double x,double y,double z)->double{
         if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]){
-            return 1.0;
-        }else if(x>rangeCubeYellow[0] && x<rangeCubeYellow[1] && y>rangeCubeYellow[2] && y<rangeCubeYellow[3] && z>rangeCubeYellow[4] && z<rangeCubeYellow[5]){
-            return 0.33;
-        }else{
             return 0.1;
+        }else if(x>rangeCubeYellow[0] && x<rangeCubeYellow[1] && y>rangeCubeYellow[2] && y<rangeCubeYellow[3] && z>rangeCubeYellow[4] && z<rangeCubeYellow[5]){
+            return 0.033;
+        }else{
+            return 0.01;
         }
     };
     octree.setMetrialWithFunc(globalEC); 
@@ -87,11 +87,12 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
 void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     static std::shared_ptr<spdlog::logger> logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     uint64_t nFreqs = 1, nPhi = 120;
-    double zStart = -20.0, zEnd=20.0;
-    uint64_t nZ = 200;
+    double zStart = -5.0, zEnd=20.0;
+    // double zLenCell = (zEnd-zStart)/nZ;
+    double zLenCell =0.2;
+    uint64_t nZ = std::ceil((zEnd-zStart)/zLenCell);
     uint64_t nPt = nPhi*nZ;
     double phiStart = -180.0, phiEnd=180.0;
-    double zLenCell = (zEnd-zStart)/nZ;
     logger->trace("nFreqs:{}, nPhi:{}, nZ:{}, nPt:{}, zStart:{}, zEnd:{}, zLenCell:{}", nFreqs, nPhi, nZ, nPt, zStart, zEnd, zLenCell);
     uint64_t EMIconfigureNumber = 4; //HCP1.0, PERPx1.1, HCP2.0, PERPx2.1
     assert(EMItype <EMIconfigureNumber && EMItype >=0);
@@ -170,10 +171,10 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
                         Eigen::Map<Eigen::MatrixXi> (multiSource_IsMagDipole.data(), 1, nPt));
     
     double *multi_momentForEachSource = new double[nFreqs]{1.0};
-    double *multi_freqsForEachSource = new double[nFreqs]{9000.0};
+    double *multi_freqsForEachSource = new double[nFreqs]{900.0};
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
-    octree.setBackgroundEC(1e-1);
+    octree.setBackgroundEC(1e-2);
     octree.setIntegralRangeForMultiPoint(-50, 50, -50, 50, -50, 50); //x_min, x_max, y_min, y_max, z_min, z_max
     delete[] multi_momentForEachSource;
     delete[] multi_freqsForEachSource;

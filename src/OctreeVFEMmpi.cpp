@@ -2118,8 +2118,8 @@ void OctreeVFEMmpi::solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &
 
 void OctreeVFEMmpi::eval_PPM_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdjoint)
 {
-    this->eval_Hs_withIEmat(sourceInfo, isEvalAdjoint);
     this->eval_Hp(sourceInfo);
+    this->eval_Hs_withIEmat(sourceInfo, isEvalAdjoint);
     for (int i=0; i<3; i++){
         sourceInfo.obsPPM3d.coeffRef(i) = 1e6*sourceInfo.obsHs3d.coeffRef(i)/(sourceInfo.sourceDir.dot(sourceInfo.obsHp3d));
     }
@@ -2149,6 +2149,17 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
         Hs.noalias() = matIE_jacobi*vecDeltaSigma;
     }else{
         Hs.noalias() = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
+//记得删掉这部分 start
+        Eigen::MatrixXcd Hs_Ep(3,1);
+        Hs_Ep.noalias() = (sourceInfo.matIE_partical_x*EpTotal).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
+        COMPLEX128_t obsHp = sourceInfo.sourceDir.dot(sourceInfo.obsHp3d);
+        Eigen::Vector3cd obsHs3d_ep = 1e6*Hs_Ep/obsHp;
+        Eigen::Vector3cd obsHs3d = 1e6*Hs/obsHp;
+        COMPLEX128_t obsHsEpPPM = sourceInfo.receiverDir[0]*obsHs3d_ep[0] + sourceInfo.receiverDir[1]*obsHs3d_ep[1] + sourceInfo.receiverDir[2]*obsHs3d_ep[2];
+        COMPLEX128_t obsHsPPM = sourceInfo.receiverDir[0]*obsHs3d[0] + sourceInfo.receiverDir[1]*obsHs3d[1] + sourceInfo.receiverDir[2]*obsHs3d[2];
+        double error = 100.0*std::abs(obsHsPPM.imag()-obsHsEpPPM.imag())/std::abs(obsHsPPM.imag());
+        this->logger->trace("OP PPM: linear:{}, nonlinear:{}, ratio:{}, err>5?:{}, error:{}", obsHsEpPPM.imag(), obsHsPPM.imag(), obsHsEpPPM.imag()/obsHsPPM.imag(), error>5.0, error);
+//记得删掉这部分 end
     }
 }
 
