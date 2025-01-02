@@ -103,7 +103,7 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     EMIDir_xyz.col(0)<<0,0,1; //source HCP
     EMIDir_xyz.col(1)<<0,0,1; //HCP1.0
     EMIDir_xyz.col(2)<<1,0,0; //PERPx1.1
-    EMIDir_xyz.col(3)<<0,1,0; //HCP2.0
+    EMIDir_xyz.col(3)<<0,0,1; //HCP2.0
     EMIDir_xyz.col(4)<<1,0,0; //PERPx2.1
 
     auto circShiftMatrix = [](Eigen::MatrixXd &Matrix, int64_t shiftLen)->void{
@@ -174,7 +174,7 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
     octree.setBackgroundEC(1e-1);
-    octree.setIntegralRangeForMultiPoint(-5, 5, -5, 5, -5, 5); //x_min, x_max, y_min, y_max, z_min, z_max
+    octree.setIntegralRangeForMultiPoint(-50, 50, -50, 50, -50, 50); //x_min, x_max, y_min, y_max, z_min, z_max
     delete[] multi_momentForEachSource;
     delete[] multi_freqsForEachSource;
 }

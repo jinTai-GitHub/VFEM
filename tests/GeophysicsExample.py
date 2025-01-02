@@ -27,7 +27,10 @@ if __name__ == "__main__":
     if len(sys.argv) >= 2:
         loadFile = sys.argv[1]
     else:
-        loadFile = os.path.join(path,'outs/geophysicsExample001_config_0.csv')
+        dataTypeList = ['outs/geophysicsExample/footprint_5m', 'outs/geophysicsExample/footprint_50m', 'outs/geophysicsExample/linear']
+        dataType = dataTypeList[1]
+        loadFile = os.path.join(path,dataType, 'geophysicsExample001_config_3.csv')
+        # loadFile = os.path.join(path,'outs/geophysicsExample/footprint_5m/geophysicsExample001_config_1.csv')
     savedFig = loadFile.replace('.csv', '.png')
     df = pd.read_csv(loadFile)
     # 二次场
@@ -52,14 +55,14 @@ if __name__ == "__main__":
     zArrNode = np.linspace(-20,20,201)
     zArr = (zArrNode[0:-1]+zArrNode[1:])/2.0
     print(phiArr.shape,zArr.shape,HsObs.shape)
-    HsppmObsGrid = HsppmObs.reshape((120,200), order='C')
+    HsppmObsGrid = HsppmObs.reshape((120,200), order='F')
     zGrid,phiGrid= np.meshgrid(zArr, phiArr)
     print(phiGrid.shape,zGrid.shape,HsppmObsGrid.shape)
     # 绘制
     fig = plt.figure(figsize=(4, 3), dpi=200)
     coutourLevel=50
     xGrid, yGrid = np.meshgrid(zArr, phiArr)
-    vals = HsppmObsGrid
+    vals = HsppmObsGrid.imag
     cmap = cm.get_cmap('RdBu_r',coutourLevel)
     newCmap = cmap(np.linspace(0,1,256))
     cmap = mcolors.ListedColormap(newCmap[50:200])
