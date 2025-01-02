@@ -157,10 +157,10 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
             target_Dir = multiTarget_Dir.col(idPt);
             xyzToAngle(source_Dir);
             xyzToAngle(target_Dir);
-            logger->trace("rotAngle: {}, T: {:2f},{:2f},{:2f}, R: {:2f},{:2f},{:2f}", 
-                rotAngle,
-                source_Dir(0), source_Dir(1), source_Dir(2),
-                target_Dir(0), target_Dir(1), target_Dir(2));
+            // logger->trace("rotAngle: {}, T: {:2f},{:2f},{:2f}, R: {:2f},{:2f},{:2f}", 
+            //     rotAngle,
+            //     source_Dir(0), source_Dir(1), source_Dir(2),
+            //     target_Dir(0), target_Dir(1), target_Dir(2));
         }
     }
     octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc.data(), 3, nPt),
