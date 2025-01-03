@@ -180,23 +180,97 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     delete[] multi_freqsForEachSource;
 }
 
-void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true, uint64_t EMIconfigure=0) {
+void makeOctree_Figure4(OctreeVFEMmpi &octree){
+    Eigen::Vector3d cubeRedCenter, cubeYellowCenter, cubeHalfSize;
+    cubeRedCenter << 0.0, 0.0, 5.75;
+    cubeHalfSize << 20.0, 20.0, 0.25;
+    Eigen::VectorXd rangeCubeRed(6), rangeSource(6), modelSpace(6);
+    rangeCubeRed << cubeRedCenter[0]-cubeHalfSize[0], cubeRedCenter[0]+cubeHalfSize[0], 
+                    cubeRedCenter[1]-cubeHalfSize[1], cubeRedCenter[1]+cubeHalfSize[1], 
+                    cubeRedCenter[2]-cubeHalfSize[2], cubeRedCenter[2]+cubeHalfSize[2];
+    rangeSource<< -2.0, 2.0, -2.0, 2.0, -2.0, 2.0;
+    auto cubeRedFunc = [&rangeCubeRed](double x,double y,double z)->double{
+        if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]
+        ) return -1.0;
+        return 1.0;
+    };
+    auto funSource = [&rangeSource](double x,double y,double z)->double{
+        if (
+            x>rangeSource[0] && x<rangeSource[1] && y>rangeSource[2] && y<rangeSource[3] && z>rangeSource[4] && z<rangeSource[5]
+        ) return -1.0;
+        return 1.0;
+    };
+    octree.subdivideWithMetralFunc((uint64_t)14, (uint64_t)14, 1, rangeCubeRed.data(), 6, cubeRedFunc);
+    octree.subdivideWithMetralFunc((uint64_t)14, (uint64_t)14, 0.1, rangeSource.data(), 6, funSource);
+    octree.subdivideByECcheck(1e-2, 14, 2);
+    octree.subdivideBalanced();
+
+    auto globalEC = [&rangeCubeRed](double x,double y,double z)->double{
+        if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]){
+            return 0.1;
+        }else{
+            return 0.01;
+        }
+    };
+    octree.setMetrialWithFunc(globalEC); 
+    octree.updateIndex();
+};
+
+void setTotalSource_Figure4(OctreeVFEMmpi &octree, uint64_t EMItype=0){
+    static std::shared_ptr<spdlog::logger> logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+
+    uint64_t nPt = 1;
+    uint64_t nFreqs=1;
+    Eigen::MatrixXd multiSource_Loc(3, nPt);
+    Eigen::MatrixXd multiSource_Dir(3, nPt);
+    Eigen::MatrixXd multiTarget_Loc(3, nPt);
+    Eigen::MatrixXd multiTarget_Dir(3, nPt);
+    Eigen::MatrixXi multiSource_IsMagDipole(1, nPt);
+
+    uint64_t EMIconfigureNumber = 4; //HCP1.0, PERPx1.1, HCP2.0, PERPx2.1
+    assert(EMItype <EMIconfigureNumber && EMItype >=0);
+    Eigen::MatrixXd EMIhalfShift(3, EMIconfigureNumber);   //相对于测点的偏移
+    EMIhalfShift.setZero();
+    EMIhalfShift.row(0)<< 1.0/2.0, 1.1/2.0, 2.0/2.0, 2.1/2.0;
+    Eigen::MatrixXd EMIDir_xyz(3, EMIconfigureNumber+1);   //初始方向+源方向
+    EMIDir_xyz.setZero();
+    EMIDir_xyz.col(0)<<0,0,1; //source HCP
+    EMIDir_xyz.col(1)<<0,0,1; //HCP1.0
+    EMIDir_xyz.col(2)<<1,0,0; //PERPx1.1
+    EMIDir_xyz.col(3)<<0,0,1; //HCP2.0
+    EMIDir_xyz.col(4)<<1,0,0; //PERPx2.1
+    Eigen::Vector3d loc; 
+    for (uint64_t idPt=0; idPt<nPt; idPt++){
+        loc<<0,0,0;
+        loc<< 0.0, 0.0, -0.2;
+        multiSource_Loc.col(idPt) = loc - EMIhalfShift.col(EMItype);
+        multiTarget_Loc.col(idPt) = loc + EMIhalfShift.col(EMItype);
+        multiSource_Dir.col(idPt) = EMIDir_xyz.col(EMItype);
+        multiTarget_Dir.col(idPt) = EMIDir_xyz.col(EMItype+1);
+        multiSource_IsMagDipole(idPt) = 1;
+    }
+
+    octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc.data(), 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiSource_Dir.data(), 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiTarget_Loc.data(), 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiTarget_Dir.data(), 3, nPt),
+                        Eigen::Map<Eigen::MatrixXi> (multiSource_IsMagDipole.data(), 1, nPt));
+    
+    double *multi_momentForEachSource = new double[nFreqs]{1.0};
+    double *multi_freqsForEachSource = new double[nFreqs]{9000.0};
+    octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
+                            Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
+    octree.setBackgroundEC(1e-2);
+    octree.setIntegralRangeForMultiPoint(-50, 50, -50, 50, -50, 50); //x_min, x_max, y_min, y_max, z_min, z_max
+    delete[] multi_momentForEachSource;
+    delete[] multi_freqsForEachSource;
+}
+
+void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool isRUNinversion=true, uint64_t EMIconfigure=0) {
     bool IsSymmetric=true;
     int rank, size;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
-
-
-    double halfXYZ = 1.0*std::pow(2,10);
-    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
-    vec3 center(0., 0., 0.);
-    int64_t maxDepth=20;//6
-    int64_t minDepth=4;
-    OctreeVFEMmpi octree(center, 0.1, halfSize, maxDepth, minDepth);
-    octree.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
-
-    //设置网格
-    makeOctree_example3d01(octree);
     char *outGrid = "./outs/geophysicsExample001.vtk";
     octree.toVTKFile(outGrid);
     octree.logger->info("outGrid is:{}", outGrid);
@@ -209,7 +283,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true, uint
         std::string saveFilename = "./outs/geophysicsExample001_config_" + std::to_string(EMIconfigure)+".csv";
         octree.logger->info("saveFilename is:{}", saveFilename);
         // setTotalSource_obj001Newman(octree);
-        setTotalSource_example3d01(octree, EMIconfigure);
+        setTotalSource_Figure4(octree, EMIconfigure);
         octree.logger->info("gatherSimulationInfo");//测点信息同步到全部节点
         octree.gatherSimulationInfo();
         octree.logger->info("runPredictionParallel");
@@ -260,16 +334,8 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true, uint
     std::cout << "========================================" << std::endl;
 }
 
-void test_Obj001_multiPtMPI_localProcess_Inversion(int &rank, int &size, bool &isRUNinversion){
+void test_Obj001_multiPtMPI_localProcess_Inversion(OctreeVFEMmpi &octree, int &rank, int &size, bool &isRUNinversion){
     bool isSysmmetric=true;
-    double halfXYZ = 1.0*std::pow(2,10);
-    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
-    vec3 center(0., 0., 0.);
-    int64_t maxDepth=20;//6
-    int64_t minDepth=4;
-    OctreeVFEMmpi octree(center, 0.1, halfSize, maxDepth, minDepth);
-    octree.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
-    makeOctree_example3d01(octree);// 需要保持和主进程一致
     while (1){// 其他进程接收任务
         int task;
         MPI_Status status;
@@ -342,17 +408,31 @@ int main(int argc, char** argv) {
     while(mpiDebug) {
         Sleep(1000);
     }
+
+    //===============================================================
+    //参数
     bool isNewPlan=true;
     bool runLOOP = false;
     bool isEvalAdjoint=true;
+    //===============================================================
+    //生成网格
+    double halfXYZ = 1.0*std::pow(2,10);
+    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
+    vec3 center(0., 0., 0.);
+    int64_t maxDepth=20;//6
+    int64_t minDepth=4;
+    OctreeVFEMmpi octree(center, 0.1, halfSize, maxDepth, minDepth);
+    octree.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+    //设置网格
+    makeOctree_Figure4(octree);
     if (rank == 0) {
         my_logger->info("================================================================");
         my_logger->info("==========               QUEST START               =============");
         my_logger->info("================================================================");
         my_logger->info("执行反演？ runINV: {}", runINV);
-        test_Obj001_multiPtMPI_hostProcess_inversion(runINV, EMIconfigure);
+        test_Obj001_multiPtMPI_hostProcess_inversion(octree, runINV, EMIconfigure);
     }else{
-        test_Obj001_multiPtMPI_localProcess_Inversion(rank, size, runINV);
+        test_Obj001_multiPtMPI_localProcess_Inversion(octree, rank, size, runINV);
     }
     if (rank == 0) {//终止其他节点的循环
         int tagForThem =0;

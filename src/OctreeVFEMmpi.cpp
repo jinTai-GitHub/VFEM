@@ -1408,6 +1408,7 @@ bool OctreeVFEMmpi::isModCell(OcTreeCell *cellptr, double &maxDistance2)
         //再右
         sLoc = 0.5*(this->multiSource_Loc.col(right) + this->multiTarget_Loc.col(right));
         if((cellCenter - sLoc).squaredNorm() < maxDistance2) return true;
+        if(left==right) break;
         left++;
         right--;
     }
@@ -2646,11 +2647,13 @@ void OctreeVFEMmpi::gatherSimulationInfo()
         MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
         assert(std::abs(this->backgroundEC)>1e-20);
     }
+    this->logger->info("MPI_Bcast end...");
     //定义复数类型
     MPI_Datatype complex_type;
     MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
     MPI_Type_commit(&complex_type);
     //将全部节点的信息同步为主节点的信息，7个参数
+    this->logger->info("MPI_Bcast 01...");
     MPI_Bcast(&this->multiSourceNum, 1, MPI_UNSIGNED_LONG_LONG, root, MPI_COMM_WORLD);
     MPI_Bcast(&this->multiFreqNum, 1, MPI_UNSIGNED_LONG_LONG, root, MPI_COMM_WORLD);
     MPI_Bcast(&this->backgroundEC, 1, complex_type, root, MPI_COMM_WORLD);
@@ -2664,6 +2667,7 @@ void OctreeVFEMmpi::gatherSimulationInfo()
         this->multi_freqsForEachSource.resize(this->multiFreqNum,1);
         this->integralRangeForMultiPoint.resize(6,1);//将积分方程法的积分区间同步
     }
+    this->logger->info("MPI_Bcast 02...");
     MPI_Bcast(this->multiSource_Loc.data(), 3*this->multiSourceNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
     MPI_Bcast(this->multiSource_Dir.data(), 3*this->multiSourceNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
     MPI_Bcast(this->multiTarget_Loc.data(), 3*this->multiSourceNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
@@ -2672,6 +2676,7 @@ void OctreeVFEMmpi::gatherSimulationInfo()
     MPI_Bcast(this->multi_momentForEachSource.data(), this->multiFreqNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
     MPI_Bcast(this->multi_freqsForEachSource.data(), this->multiFreqNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
     MPI_Bcast(this->integralRangeForMultiPoint.data(), 6, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
+    this->logger->info("updateMaterialsMatrix ...");
     this->updateMaterialsMatrix();//更新材料矩阵、模型编号
     if (this->logger!= nullptr && rank==0) this->logger->info("search and updateMaterialsMatrix done! modelsize:{}",this->modelSize);
 }
