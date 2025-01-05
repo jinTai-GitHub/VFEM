@@ -30,9 +30,9 @@ void rodrigues_rotation(Eigen::Matrix3d &outMatrix, const Eigen::Vector3d &rotat
 
 void makeOctree_example3d01(OctreeVFEMmpi &octree){
     Eigen::Vector3d cubeRedCenter, cubeYellowCenter, cubeHalfSize;
-    cubeRedCenter << 0.0, -2.0, -5.0;
-    cubeYellowCenter<< 0.0, 2.0, 5.0;
-    cubeHalfSize << 1.0, 1.0, 1.0;
+    cubeRedCenter << 0.0, -6.0, -5.0;
+    cubeYellowCenter<< 0.0, 6.0, 5.0;
+    cubeHalfSize << 8.0, 0.5, 8.0;
     Eigen::VectorXd rangeCubeRed(6), rangeCubeYellow(6), rangeSource(6), modelSpace(6);
     rangeCubeRed << cubeRedCenter[0]-cubeHalfSize[0], cubeRedCenter[0]+cubeHalfSize[0], 
                     cubeRedCenter[1]-cubeHalfSize[1], cubeRedCenter[1]+cubeHalfSize[1], 
@@ -64,20 +64,20 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
         ) return -1.0;
         return 1.0;
     };
-    octree.subdivideWithMetralFunc((uint64_t)14, (uint64_t)14, 1, rangeCubeRed.data(), 6, cubeRedFunc);
-    octree.subdivideWithMetralFunc((uint64_t)14, (uint64_t)14, 0.33, rangeCubeYellow.data(), 6, cubeYellowFunc);
-    octree.subdivideWithMetralFunc((uint64_t)14, (uint64_t)14, 0.1, rangeSource.data(), 6, funSource);
-    octree.subdivideWithMetralFunc((uint64_t)11, (uint64_t)14, 0.1, modelSpace.data(), 6, funModel);
+    octree.subdivideWithMetralFunc((uint64_t)12, (uint64_t)14, 0.1, rangeCubeRed.data(), 6, cubeRedFunc);
+    octree.subdivideWithMetralFunc((uint64_t)12, (uint64_t)14, 0.05, rangeCubeYellow.data(), 6, cubeYellowFunc);
+    octree.subdivideWithMetralFunc((uint64_t)12, (uint64_t)14, 0.01, rangeSource.data(), 6, funSource);
+    octree.subdivideWithMetralFunc((uint64_t)11, (uint64_t)14, 0.01, modelSpace.data(), 6, funModel);
     octree.subdivideByECcheck(1e-2, 14, 2);
     octree.subdivideBalanced();
 
     auto globalEC = [&rangeCubeRed, &rangeCubeYellow](double x,double y,double z)->double{
         if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]){
-            return 1.0;
-        }else if(x>rangeCubeYellow[0] && x<rangeCubeYellow[1] && y>rangeCubeYellow[2] && y<rangeCubeYellow[3] && z>rangeCubeYellow[4] && z<rangeCubeYellow[5]){
-            return 0.33;
-        }else{
             return 0.1;
+        }else if(x>rangeCubeYellow[0] && x<rangeCubeYellow[1] && y>rangeCubeYellow[2] && y<rangeCubeYellow[3] && z>rangeCubeYellow[4] && z<rangeCubeYellow[5]){
+            return 0.05;
+        }else{
+            return 0.01;
         }
     };
     octree.setMetrialWithFunc(globalEC); 
@@ -87,7 +87,7 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
 void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     static std::shared_ptr<spdlog::logger> logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     uint64_t nFreqs = 1, nPhi = 120;
-    double zStart = -5.0, zEnd=20.0;
+    double zStart = 0.0, zEnd=20.0;
     // double zLenCell = (zEnd-zStart)/nZ;
     double zLenCell =0.2;
     uint64_t nZ = std::ceil((zEnd-zStart)/zLenCell);
@@ -146,22 +146,27 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
         for(uint64_t iPhi = 0; iPhi<nPhi; iPhi++){
             uint64_t idPt = iZ*nPhi+iPhi;
             double rotAngle = iPhi*360.0/nPhi;// 角度制
+            // rotAngle=90.0;
             loc<< 0.0, 0.0, zStart+iZ*zLenCell+0.5*zLenCell;
             multiSource_Loc.col(idPt) = loc - EMIhalfShift.col(EMItype);
             multiTarget_Loc.col(idPt) = loc + EMIhalfShift.col(EMItype);
             rodrigues_rotation(rotMat, rotAxis, rotAngle/180.0*M_PI);
-            multiSource_Dir.col(idPt) = trans_xyz2zxy*rotMat*EMIDir_xyz.col(0);
-            multiTarget_Dir.col(idPt) = trans_xyz2zxy*rotMat*EMIDir_xyz.col(EMItype+1);
+            multiSource_Dir.col(idPt) = rotMat*EMIDir_xyz.col(0);
+            multiTarget_Dir.col(idPt) = rotMat*EMIDir_xyz.col(EMItype+1);
             multiSource_IsMagDipole(idPt) = (int)true;
             Eigen::Vector3d source_Dir, target_Dir;
             source_Dir = multiSource_Dir.col(idPt);
             target_Dir = multiTarget_Dir.col(idPt);
             xyzToAngle(source_Dir);
             xyzToAngle(target_Dir);
-            // logger->trace("rotAngle: {}, T: {:2f},{:2f},{:2f}, R: {:2f},{:2f},{:2f}", 
-            //     rotAngle,
-            //     source_Dir(0), source_Dir(1), source_Dir(2),
-            //     target_Dir(0), target_Dir(1), target_Dir(2));
+            logger->trace("rotAngle: {:.2f}, normT:{:.2f}, normT:{:.2f}, T: {:2f},{:2f},{:2f}, T: {:2f},{:2f},{:2f}, R: {:2f},{:2f},{:2f}, R: {:2f},{:2f},{:2f}, ", 
+                rotAngle,
+                multiSource_Dir.col(idPt).norm(), multiTarget_Dir.col(idPt).norm(),
+                source_Dir(0), source_Dir(1), source_Dir(2),
+                multiSource_Dir.col(idPt)(0), multiSource_Dir.col(idPt)(1), multiSource_Dir.col(idPt)(2),
+                target_Dir(0), target_Dir(1), target_Dir(2),
+                multiTarget_Dir.col(idPt)(0), multiTarget_Dir.col(idPt)(1), multiTarget_Dir.col(idPt)(2)
+                );
         }
     }
     octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc.data(), 3, nPt),
@@ -171,10 +176,10 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
                         Eigen::Map<Eigen::MatrixXi> (multiSource_IsMagDipole.data(), 1, nPt));
     
     double *multi_momentForEachSource = new double[nFreqs]{1.0};
-    double *multi_freqsForEachSource = new double[nFreqs]{900.0};
+    double *multi_freqsForEachSource = new double[nFreqs]{9000.0};
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
-    octree.setBackgroundEC(1e-1);
+    octree.setBackgroundEC(0.01);
     octree.setIntegralRangeForMultiPoint(-50, 50, -50, 50, -50, 50); //x_min, x_max, y_min, y_max, z_min, z_max
     delete[] multi_momentForEachSource;
     delete[] multi_freqsForEachSource;
@@ -183,7 +188,7 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
 void makeOctree_Figure4(OctreeVFEMmpi &octree){
     Eigen::Vector3d cubeRedCenter, cubeYellowCenter, cubeHalfSize;
     cubeRedCenter << 0.0, 0.0, 5.75;
-    cubeHalfSize << 20.0, 20.0, 0.25;
+    cubeHalfSize << 10.0, 10.0, 0.25;
     Eigen::VectorXd rangeCubeRed(6), rangeSource(6), modelSpace(6);
     rangeCubeRed << cubeRedCenter[0]-cubeHalfSize[0], cubeRedCenter[0]+cubeHalfSize[0], 
                     cubeRedCenter[1]-cubeHalfSize[1], cubeRedCenter[1]+cubeHalfSize[1], 
@@ -200,8 +205,8 @@ void makeOctree_Figure4(OctreeVFEMmpi &octree){
         ) return -1.0;
         return 1.0;
     };
-    octree.subdivideWithMetralFunc((uint64_t)14, (uint64_t)14, 1, rangeCubeRed.data(), 6, cubeRedFunc);
-    octree.subdivideWithMetralFunc((uint64_t)14, (uint64_t)14, 0.1, rangeSource.data(), 6, funSource);
+    octree.subdivideWithMetralFunc((uint64_t)13, (uint64_t)14, 1, rangeCubeRed.data(), 6, cubeRedFunc);
+    octree.subdivideWithMetralFunc((uint64_t)13, (uint64_t)14, 0.1, rangeSource.data(), 6, funSource);
     octree.subdivideByECcheck(1e-2, 14, 2);
     octree.subdivideBalanced();
 
@@ -282,8 +287,8 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         octree.logger->info("setTotalSource_obj001_inversion");//手动设置信息
         std::string saveFilename = "./outs/geophysicsExample001_config_" + std::to_string(EMIconfigure)+".csv";
         octree.logger->info("saveFilename is:{}", saveFilename);
-        // setTotalSource_obj001Newman(octree);
-        setTotalSource_Figure4(octree, EMIconfigure);
+        setTotalSource_example3d01(octree, EMIconfigure);
+        // setTotalSource_Figure4(octree, EMIconfigure);
         octree.logger->info("gatherSimulationInfo");//测点信息同步到全部节点
         octree.gatherSimulationInfo();
         octree.logger->info("runPredictionParallel");
@@ -425,6 +430,7 @@ int main(int argc, char** argv) {
     octree.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     //设置网格
     makeOctree_Figure4(octree);
+    // makeOctree_example3d01(octree);
     if (rank == 0) {
         my_logger->info("================================================================");
         my_logger->info("==========               QUEST START               =============");
