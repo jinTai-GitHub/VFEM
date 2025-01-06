@@ -73,11 +73,11 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
 
     auto globalEC = [&rangeCubeRed, &rangeCubeYellow](double x,double y,double z)->double{
         if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]){
-            return 1.0;
-        }else if(x>rangeCubeYellow[0] && x<rangeCubeYellow[1] && y>rangeCubeYellow[2] && y<rangeCubeYellow[3] && z>rangeCubeYellow[4] && z<rangeCubeYellow[5]){
-            return 0.33;
-        }else{
             return 0.1;
+        }else if(x>rangeCubeYellow[0] && x<rangeCubeYellow[1] && y>rangeCubeYellow[2] && y<rangeCubeYellow[3] && z>rangeCubeYellow[4] && z<rangeCubeYellow[5]){
+            return 0.05;
+        }else{
+            return 0.01;
         }
     };
     octree.setMetrialWithFunc(globalEC); 
@@ -155,12 +155,13 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
         for(uint64_t iPhi = 0; iPhi<nPhi; iPhi++){
             uint64_t idPt = iZ*nPhi+iPhi;
             double rotAngle = iPhi*360.0/nPhi;// 角度制
+            // rotAngle=90.0;
             loc<< 0.0, 0.0, zStart+iZ*zLenCell+0.5*zLenCell;
             multiSource_Loc.col(idPt) = loc - EMIhalfShift.col(EMItype);
             multiTarget_Loc.col(idPt) = loc + EMIhalfShift.col(EMItype);
             rodrigues_rotation(rotMat, rotAxis, rotAngle/180.0*M_PI);
-            multiSource_Dir.col(idPt) = trans_xyz2zxy*rotMat*EMIDir_xyz.col(0);
-            multiTarget_Dir.col(idPt) = trans_xyz2zxy*rotMat*EMIDir_xyz.col(EMItype+1);
+            multiSource_Dir.col(idPt) = rotMat*EMIDir_xyz.col(0);
+            multiTarget_Dir.col(idPt) = rotMat*EMIDir_xyz.col(EMItype+1);
             multiSource_IsMagDipole(idPt) = (int)true;
             Eigen::Vector3d source_Dir, target_Dir;
             source_Dir = multiSource_Dir.col(idPt);
@@ -183,7 +184,7 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
 void makeOctree_Figure4(OctreeVFEMmpi &octree){
     Eigen::Vector3d cubeRedCenter, cubeYellowCenter, cubeHalfSize;
     cubeRedCenter << 0.0, 0.0, 5.75;
-    cubeHalfSize << 20.0, 20.0, 0.25;
+    cubeHalfSize << 10.0, 10.0, 0.25;
     Eigen::VectorXd rangeCubeRed(6), rangeSource(6), modelSpace(6);
     rangeCubeRed << cubeRedCenter[0]-cubeHalfSize[0], cubeRedCenter[0]+cubeHalfSize[0], 
                     cubeRedCenter[1]-cubeHalfSize[1], cubeRedCenter[1]+cubeHalfSize[1], 
