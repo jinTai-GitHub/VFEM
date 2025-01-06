@@ -30,9 +30,9 @@ void rodrigues_rotation(Eigen::Matrix3d &outMatrix, const Eigen::Vector3d &rotat
 
 void makeOctree_example3d01(OctreeVFEMmpi &octree){
     Eigen::Vector3d cubeRedCenter, cubeYellowCenter, cubeHalfSize;
-    cubeRedCenter << 0.0, -2.0, -5.0;
-    cubeYellowCenter<< 0.0, 2.0, 5.0;
-    cubeHalfSize << 3.0, 0.5, 3.0;
+    cubeRedCenter << 0.0, -5.0, -5.0;
+    cubeYellowCenter<< 0.0, 5.0, 5.0;
+    cubeHalfSize << 3.0, 0.25, 3.0;
     Eigen::VectorXd rangeCubeRed(6), rangeCubeYellow(6), rangeSource(6), modelSpace(6);
     rangeCubeRed << cubeRedCenter[0]-cubeHalfSize[0], cubeRedCenter[0]+cubeHalfSize[0], 
                     cubeRedCenter[1]-cubeHalfSize[1], cubeRedCenter[1]+cubeHalfSize[1], 
@@ -73,11 +73,11 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
 
     auto globalEC = [&rangeCubeRed, &rangeCubeYellow](double x,double y,double z)->double{
         if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]){
-            return 0.1;
+            return 1.0;
         }else if(x>rangeCubeYellow[0] && x<rangeCubeYellow[1] && y>rangeCubeYellow[2] && y<rangeCubeYellow[3] && z>rangeCubeYellow[4] && z<rangeCubeYellow[5]){
-            return 0.05;
+            return 0.33;
         }else{
-            return 0.01;
+            return 0.1;
         }
     };
     octree.setMetrialWithFunc(globalEC); 
@@ -160,15 +160,15 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
             multiSource_Loc.col(idPt) = loc - EMIhalfShift.col(EMItype);
             multiTarget_Loc.col(idPt) = loc + EMIhalfShift.col(EMItype);
             rodrigues_rotation(rotMat, rotAxis, rotAngle/180.0*M_PI);
-            multiSource_Dir.col(idPt) = rotMat*EMIDir_xyz.col(0);
-            multiTarget_Dir.col(idPt) = rotMat*EMIDir_xyz.col(EMItype+1);
+            multiSource_Dir.col(idPt) = trans_xyz2zxy*rotMat*EMIDir_xyz.col(0);
+            multiTarget_Dir.col(idPt) = trans_xyz2zxy*rotMat*EMIDir_xyz.col(EMItype+1);
             multiSource_IsMagDipole(idPt) = (int)true;
             Eigen::Vector3d source_Dir, target_Dir;
             source_Dir = multiSource_Dir.col(idPt);
             target_Dir = multiTarget_Dir.col(idPt);
             xyzToAngle(source_Dir);
             xyzToAngle(target_Dir);
-            logger->trace("rotAngle: {}, T: theta:{:2f}, phi:{:2f}, S: theta:{:2f}, phi:{:2f}", 
+            logger->trace("rotAngle: {}, T: phi:{:2f},theta:{:2f}, S: phi:{:2f},theta:{:2f}", 
                 rotAngle,
                 source_Dir(0), source_Dir(1),
                 target_Dir(0), target_Dir(1));
