@@ -310,9 +310,14 @@ inline void MUMPSEigenSolver::solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved,
 //发送数据出去
     MPI_Scatter(ydelta_xsloved_all.data(), ydelta_xsloved.size(), complex_type, ydelta_xsloved.data(), ydelta_xsloved.size(), complex_type, 0, MPI_COMM_WORLD);
     if (this->myid == 0 && this->id.infog[0]<0) {
-        printf(" (job 1, PROC %d) ERROR RETURN: \tINFOG(1)= %d\n\t\t\t\tINFOG(2)= %d\n",
+        if(this->_logger!=nullptr) {
+            this->_logger->error(" (job {}, PROC {}) ERROR RETURN: INFOG(1)= {}, INFOG(2)= {}", this->id.job, this->myid, this->id.infog[0], this->id.infog[1]);
+            this->_logger->error("    An error has occured, please check error code returned by MUMPS.");
+        }else{
+            printf(" (job 3, PROC %d) ERROR RETURN: \tINFOG(1)= %d\n\t\t\t\tINFOG(2)= %d\n",
             this->myid, this->id.infog[0], this->id.infog[1]);
-        printf("    An error has occured, please check error code returned by MUMPS.\n");
+            printf("    An error has occured, please check error code returned by MUMPS.\n");
+        }
     }
 }
 void MUMPSEigenSolver::analysisAndFactorization(){

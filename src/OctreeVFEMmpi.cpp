@@ -2509,6 +2509,7 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
         MPI_Barrier(MPI_COMM_WORLD);
         if(rank==0) this->logger->trace("=====____FREQ_START___======");
         MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
+        mumpsSolver._logger = this->logger;//给实例添加logger
         MPI_Barrier(MPI_COMM_WORLD);
         if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart_Amat");
         if (rank==0) mumpsSolver.isProvideRhs.reserve(size);//host 增加参数来控制每个进程是否提供RHS

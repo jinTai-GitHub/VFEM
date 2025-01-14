@@ -84,6 +84,119 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
     octree.updateIndex();
 };
 
+void makeOctree_example3d02(OctreeVFEMmpi &octree){
+    //这个模型用来生成柱坐标系的异常体
+    //cubeCylinder
+    Eigen::Vector3d cylinCubeRed, cylinCubeYellow, cylinCubeHalfSize;
+    cylinCubeRed<< 5.0, -90.0/180.0*M_PI, -5.0;//rho, theta, z
+    cylinCubeYellow<< 5.0, 90.0/180.0*M_PI, 5.0;//rho, theta, z
+    cylinCubeHalfSize<< 0.5, 7.50/180.0*M_PI, 2.0;
+    Eigen::VectorXd rangeCylinCubeRed(6), rangeCylinCubeYellow(6), outerRangeCylinRed(6), outerRangeCylinYellow(6);
+    rangeCylinCubeRed << cylinCubeRed[0]-cylinCubeHalfSize[0], cylinCubeRed[0]+cylinCubeHalfSize[0],
+                    cylinCubeRed[1]-cylinCubeHalfSize[1], cylinCubeRed[1]+cylinCubeHalfSize[1],
+                    cylinCubeRed[2]-cylinCubeHalfSize[2], cylinCubeRed[2]+cylinCubeHalfSize[2];
+    rangeCylinCubeYellow << cylinCubeYellow[0]-cylinCubeHalfSize[0], cylinCubeYellow[0]+cylinCubeHalfSize[0],
+                    cylinCubeYellow[1]-cylinCubeHalfSize[1], cylinCubeYellow[1]+cylinCubeHalfSize[1],
+                    cylinCubeYellow[2]-cylinCubeHalfSize[2], cylinCubeYellow[2]+cylinCubeHalfSize[2];
+    outerRangeCylinRed << -2,2, -6,-3.5, -7,-3;
+    outerRangeCylinYellow << -2,2, 3.5, 6, 3, 7;
+    auto cylinCubeRedFunc = [&rangeCylinCubeRed](double x, double y, double z)->double{
+        Eigen::Vector3d cylinLoc;
+        cylinLoc[0] = sqrt(x*x+y*y);
+        cylinLoc[1] = atan2(y,x);
+        cylinLoc[2] = z;
+        if(cylinLoc[0]>rangeCylinCubeRed[0] && cylinLoc[0]<rangeCylinCubeRed[1] && cylinLoc[1]>rangeCylinCubeRed[2] && cylinLoc[1]<rangeCylinCubeRed[3] && cylinLoc[2]>rangeCylinCubeRed[4] && cylinLoc[2]<rangeCylinCubeRed[5]){
+            return -1.0;
+        }else{
+            return 1.0;
+        }
+    };
+    auto cylinCubeYellowFunc = [&rangeCylinCubeYellow](double x, double y, double z)->double{
+        Eigen::Vector3d cylinLoc;
+        cylinLoc[0] = sqrt(x*x+y*y);
+        cylinLoc[1] = atan2(y,x);
+        cylinLoc[2] = z;
+        if(cylinLoc[0]>rangeCylinCubeYellow[0] && cylinLoc[0]<rangeCylinCubeYellow[1] && cylinLoc[1]>rangeCylinCubeYellow[2] && cylinLoc[1]<rangeCylinCubeYellow[3] && cylinLoc[2]>rangeCylinCubeYellow[4] && cylinLoc[2]<rangeCylinCubeYellow[5]){
+            return -1.0;
+        }else{
+            return 1.0;
+        }
+    };
+
+    //source and modelsapce
+    Eigen::VectorXd rangeSource(6), modelSpace(6);
+    rangeSource<< -1.0, 1.0, -1.0, 1.0, -22.0, 22.0;
+    modelSpace<< -10.0, 10.0, -10.0, 10.0, -25.0, 25.0;
+    auto funSource = [&rangeSource](double x,double y,double z)->double{
+        if (
+            x>rangeSource[0] && x<rangeSource[1] && y>rangeSource[2] && y<rangeSource[3] && z>rangeSource[4] && z<rangeSource[5]
+        ) return -1.0;
+        return 1.0;
+    };
+    auto funModel = [&modelSpace](double x,double y,double z)->double{
+        if (
+            x>modelSpace[0] && x<modelSpace[1] && y>modelSpace[2] && y<modelSpace[3] && z>modelSpace[4] && z<modelSpace[5]
+        ) return -1.0;
+        return 1.0;
+    };
+
+    //cube XYX model
+    Eigen::Vector3d cubeRedCenter, cubeYellowCenter, cubeHalfSize;
+    cubeRedCenter << 0.0, -5.0, -5.0;
+    cubeYellowCenter<< 0.0, 5.0, 5.0;
+    cubeHalfSize << 3.0, 0.25, 3.0;
+    Eigen::VectorXd rangeCubeRed(6), rangeCubeYellow(6);
+    rangeCubeRed << cubeRedCenter[0]-cubeHalfSize[0], cubeRedCenter[0]+cubeHalfSize[0], 
+                    cubeRedCenter[1]-cubeHalfSize[1], cubeRedCenter[1]+cubeHalfSize[1], 
+                    cubeRedCenter[2]-cubeHalfSize[2], cubeRedCenter[2]+cubeHalfSize[2];
+    rangeCubeYellow << cubeYellowCenter[0]-cubeHalfSize[0], cubeYellowCenter[0]+cubeHalfSize[0],
+                    cubeYellowCenter[1]-cubeHalfSize[1], cubeYellowCenter[1]+cubeHalfSize[1],
+                    cubeYellowCenter[2]-cubeHalfSize[2], cubeYellowCenter[2]+cubeHalfSize[2];
+    auto cubeRedFunc = [&rangeCubeRed](double x,double y,double z)->double{
+        if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]
+        ) return -1.0;
+        return 1.0;
+    };
+    auto cubeYellowFunc = [&rangeCubeYellow](double x,double y,double z)->double{
+        if(x>rangeCubeYellow[0] && x<rangeCubeYellow[1] && y>rangeCubeYellow[2] && y<rangeCubeYellow[3] && z>rangeCubeYellow[4] && z<rangeCubeYellow[5]
+        ) return -1.0;
+        return 1.0;
+    };
+
+    // octree.subdivideWithMetralFunc((uint64_t)14, (uint64_t)14, 1, rangeCubeRed.data(), 6, cubeRedFunc);
+    // octree.subdivideWithMetralFunc((uint64_t)14, (uint64_t)14, 0.33, rangeCubeYellow.data(), 6, cubeYellowFunc);
+    octree.subdivideWithMetralFunc((uint64_t)13, (uint64_t)14, 1, outerRangeCylinRed.data(), 6, cylinCubeRedFunc);
+    octree.subdivideWithMetralFunc((uint64_t)13, (uint64_t)14, 0.33, outerRangeCylinYellow.data(), 6, cylinCubeYellowFunc);
+    octree.subdivideWithMetralFunc((uint64_t)13, (uint64_t)14, 0.1, rangeSource.data(), 6, funSource);
+    // octree.subdivideWithMetralFunc((uint64_t)11, (uint64_t)14, 0.1, modelSpace.data(), 6, funModel);
+    octree.subdivideByECcheck(1e-2, 14, 2);
+    octree.subdivideBalanced();
+
+    auto globalEC = [&rangeCubeRed, &rangeCubeYellow, &rangeCylinCubeRed, &rangeCylinCubeYellow](double x,double y,double z)->double{
+        Eigen::Vector3d cylinLoc;
+        cylinLoc[0] = sqrt(x*x+y*y);
+        cylinLoc[1] = atan2(y,x);
+        cylinLoc[2] = z;
+        //cylinder cube
+        if(cylinLoc[0]>rangeCylinCubeRed[0] && cylinLoc[0]<rangeCylinCubeRed[1] && cylinLoc[1]>rangeCylinCubeRed[2] && cylinLoc[1]<rangeCylinCubeRed[3] && cylinLoc[2]>rangeCylinCubeRed[4] && cylinLoc[2]<rangeCylinCubeRed[5]){
+            return 1.0;
+        }else if(cylinLoc[0]>rangeCylinCubeYellow[0] && cylinLoc[0]<rangeCylinCubeYellow[1] && cylinLoc[1]>rangeCylinCubeYellow[2] && cylinLoc[1]<rangeCylinCubeYellow[3] && cylinLoc[2]>rangeCylinCubeYellow[4] && cylinLoc[2]<rangeCylinCubeYellow[5]){
+            return 0.33;
+        }else{
+            return 0.1;
+        }
+        // if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]){
+        //     return 1.0;
+        // }else if(x>rangeCubeYellow[0] && x<rangeCubeYellow[1] && y>rangeCubeYellow[2] && y<rangeCubeYellow[3] && z>rangeCubeYellow[4] && z<rangeCubeYellow[5]){
+        //     return 0.33;
+        // }else{
+        //     return 0.1;
+        // }
+    };
+    octree.setMetrialWithFunc(globalEC); 
+    octree.updateIndex();
+};
+
 void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     static std::shared_ptr<spdlog::logger> logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     //设置计算时的一次场采用的介质电导率
@@ -99,7 +212,7 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource.data(), 1, nFreqs));
     //设置源位置
     uint64_t nPhi = 120;
-    double zStart = -20.0, zEnd=20.0;
+    double zStart = -6.0, zEnd=20.0;
     // double zLenCell = (zEnd-zStart)/nZ;
     double zLenCell =0.2;
     uint64_t nZ = std::ceil((zEnd-zStart)/zLenCell);
@@ -168,10 +281,13 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
             target_Dir = multiTarget_Dir.col(idPt);
             xyzToAngle(source_Dir);
             xyzToAngle(target_Dir);
-            logger->trace("rotAngle: {}, T: phi:{:2f},theta:{:2f}, S: phi:{:2f},theta:{:2f}", 
+            if(iZ==0){
+                logger->trace("rotAngle: {},sDep:{},RDep:{} T: phi:{:2f},theta:{:2f}, S: phi:{:2f},theta:{:2f}", 
                 rotAngle,
+                multiSource_Loc(2, idPt), multiTarget_Loc(2, idPt),
                 source_Dir(0), source_Dir(1),
                 target_Dir(0), target_Dir(1));
+            }//endif
         }
     }
     octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc.data(), 3, nPt),
@@ -426,7 +542,8 @@ int main(int argc, char** argv) {
     octree.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     //设置网格
     // makeOctree_Figure4(octree);
-    makeOctree_example3d01(octree);
+    // makeOctree_example3d01(octree);
+    makeOctree_example3d02(octree);
     if (rank == 0) {
         my_logger->info("================================================================");
         my_logger->info("==========               QUEST START               =============");
