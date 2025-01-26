@@ -30,9 +30,9 @@ void rodrigues_rotation(Eigen::Matrix3d &outMatrix, const Eigen::Vector3d &rotat
 
 void makeOctree_example3d01(OctreeVFEMmpi &octree){
     Eigen::Vector3d cubeRedCenter, cubeYellowCenter, cubeHalfSize;
-    cubeRedCenter << 0.0, -5.0, -5.0;
-    cubeYellowCenter<< 0.0, 5.0, 5.0;
-    cubeHalfSize << 10.0, 0.5, 10.0;
+    cubeRedCenter << 0.0, -3.0, -5.0;
+    cubeYellowCenter<< 0.0, 3.0, 5.0;
+    cubeHalfSize << 1.0, 1.0, 1.0;
     Eigen::VectorXd rangeCubeRed(6), rangeCubeYellow(6), rangeSource(6), modelSpace(6);
     rangeCubeRed << cubeRedCenter[0]-cubeHalfSize[0], cubeRedCenter[0]+cubeHalfSize[0], 
                     cubeRedCenter[1]-cubeHalfSize[1], cubeRedCenter[1]+cubeHalfSize[1], 
@@ -73,9 +73,9 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
 
     auto globalEC = [&rangeCubeRed, &rangeCubeYellow](double x,double y,double z)->double{
         if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]){
-            return 0.033;
+            return 0.05;
         }else if(x>rangeCubeYellow[0] && x<rangeCubeYellow[1] && y>rangeCubeYellow[2] && y<rangeCubeYellow[3] && z>rangeCubeYellow[4] && z<rangeCubeYellow[5]){
-            return 0.033;
+            return 0.05;
         }else{
             return 0.01;
         }
@@ -202,7 +202,7 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     //设置计算时的一次场采用的介质电导率
     octree.setBackgroundEC(0.01);
     //设置积分foorprint size
-    octree.setIntegralRangeForMultiPoint(-50, 50, -50, 50, -50, 50); //x_min, x_max, y_min, y_max, z_min, z_max
+    octree.setIntegralRangeForMultiPoint(-20, 20, -20, 20, -20, 20); //x_min, x_max, y_min, y_max, z_min, z_max
     //设置每个源位置的源强度和频率
     uint64_t nFreqs = 1;
     double moment = 1.0, frequency = 9000.0;
@@ -212,7 +212,9 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource.data(), 1, nFreqs));
     //设置源位置
     uint64_t nPhi = 120;
-    double zStart = -6.0, zEnd=20.0;
+    // uint64_t nPhi = 8;
+    logger->trace("nPhi may modified 可能被调整了:{},", nPhi);
+    double zStart = -15.0, zEnd=15.0;
     // double zLenCell = (zEnd-zStart)/nZ;
     double zLenCell =0.2;
     uint64_t nZ = std::ceil((zEnd-zStart)/zLenCell);
@@ -225,12 +227,12 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     EMIhalfShift.setZero();
     EMIhalfShift.row(0)<< 1.0/2.0, 1.1/2.0, 2.0/2.0, 2.1/2.0;
     Eigen::MatrixXd EMIDir_xyz(3, EMIconfigureNumber+1);   //初始方向+源方向
-    EMIDir_xyz.setZero();
-    EMIDir_xyz.col(0)<<0,0,1; //source HCP
-    EMIDir_xyz.col(1)<<0,0,1; //HCP1.0
-    EMIDir_xyz.col(2)<<1,0,0; //PERPx1.1
-    EMIDir_xyz.col(3)<<0,0,1; //HCP2.0
-    EMIDir_xyz.col(4)<<1,0,0; //PERPx2.1
+    EMIDir_xyz.setZero(); //
+    EMIDir_xyz.col(0) << 0,0,1; //source HCP 
+    EMIDir_xyz.col(1) << 0,0,1; //HCP1.0
+    EMIDir_xyz.col(2) << 1,0,0; //PERPx1.1
+    EMIDir_xyz.col(3) << 0,0,1; //HCP2.0
+    EMIDir_xyz.col(4) << 1,0,0; //PERPx2.1
 
     auto circShiftMatrix = [](Eigen::MatrixXd &Matrix, int64_t shiftLen)->void{
         while (shiftLen < 0) {shiftLen+=Matrix.cols();}
@@ -290,11 +292,13 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
             }//endif
         }
     }
+    logger->trace("total pt: {}", nPt);
     octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc.data(), 3, nPt),
                         Eigen::Map<Eigen::MatrixXd> (multiSource_Dir.data(), 3, nPt),
                         Eigen::Map<Eigen::MatrixXd> (multiTarget_Loc.data(), 3, nPt),
                         Eigen::Map<Eigen::MatrixXd> (multiTarget_Dir.data(), 3, nPt),
                         Eigen::Map<Eigen::MatrixXi> (multiSource_IsMagDipole.data(), 1, nPt));
+    
 }
 
 void makeOctree_Figure4(OctreeVFEMmpi &octree){
@@ -505,6 +509,7 @@ int main(int argc, char** argv) {
         my_logger->info("手动设置IE高斯积分点数? MANUAL_GAUSS_INTEGRAL_PTNUM: {}", MANUAL_GAUSS_INTEGRAL_PTNUM?MANUAL_GAUSS_INTEGRAL_PTNUM:false);
         my_logger->info("模型单元只设置非空气? MODEL_IS_ONLY_NOT_AIR: {}", MODEL_IS_ONLY_NOT_AIR);
         my_logger->info("使用Hpz进行归一化? ALWAYSE_USE_HPZ_TO_NOMALIZE: {}", ALWAYSE_USE_HPZ_TO_NOMALIZE);
+        
     }//end if (rank==0)
     //===============================================================
     bool mpiDebug=false;

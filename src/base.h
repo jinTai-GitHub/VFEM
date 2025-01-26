@@ -47,5 +47,4 @@ typedef std::complex<double> COMPLEX128_t;
 #define MODEL_IS_ONLY_NOT_AIR false
 
 #define ALWAYSE_USE_HPZ_TO_NOMALIZE  false
-
 #endif // base_h

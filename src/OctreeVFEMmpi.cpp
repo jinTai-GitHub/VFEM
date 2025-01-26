@@ -2159,9 +2159,12 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
         Eigen::Vector3cd obsHs3d_ep = 1e6*Hs_Ep/obsHp;
         Eigen::Vector3cd obsHs3d = 1e6*Hs/obsHp;
         COMPLEX128_t obsHsEpPPM = sourceInfo.receiverDir[0]*obsHs3d_ep[0] + sourceInfo.receiverDir[1]*obsHs3d_ep[1] + sourceInfo.receiverDir[2]*obsHs3d_ep[2];
+        obsHsEpPPM *=0.66;
         COMPLEX128_t obsHsPPM = sourceInfo.receiverDir[0]*obsHs3d[0] + sourceInfo.receiverDir[1]*obsHs3d[1] + sourceInfo.receiverDir[2]*obsHs3d[2];
-        double error = 100.0*std::abs(obsHsPPM.imag()-obsHsEpPPM.imag())/std::abs(obsHsPPM.imag());
-        this->logger->trace("cellsNonZero:{}, OP PPM: linear:{}, nonlinear:{}, ratio:{}, err>5?:{}, error:{}", cellsNonZero, obsHsEpPPM.imag(), obsHsPPM.imag(), obsHsEpPPM.imag()/obsHsPPM.imag(), error>5.0, error);
+        double error = 100.0*std::abs(obsHsPPM.imag()-obsHsEpPPM.imag())/(std::abs(obsHsPPM.imag())+20);
+        this->logger->trace("loc:{:.2f},{:.2f},{:.2f}, cells:{}, OP PPM: linear:{:.2f}, nonlinear:{:.2f}, err>5?:{}, error:{:.2f}",
+        sourceInfo.receiverLoc.coeff(0), sourceInfo.receiverLoc.coeff(1),sourceInfo.receiverLoc.coeff(2),
+        cellsNonZero, obsHsEpPPM.imag(), obsHsPPM.imag(), error>5.0, error);
 //记得删掉这部分 end
     }
 }
@@ -2589,8 +2592,8 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                     tempDir_R=this->multiTarget_Dir.col(dataCol);
                     xyzToAngle(tempDir_R);
                     // logger info
-                    this->logger->trace("{:6d} pt, {:6.2f} ppm(y.r), {:6.2f} ppm(y.i), {:10.5e} A/m(y.r), {:10.5e} A/m(y.i), {:10.5e} A/m(Hp.r), {:10.5e} A/m(Hp.i), ({:.2f},{:.2f},{:.2f}), ({:.2f},{:.2f},{:.2f})",
-                        idPt+dest, 
+                    this->logger->trace("{:6d}/{:6d} pt, {:6.2f} ppm(y.r), {:6.2f} ppm(y.i), {:8.3e} A/m(y.r), {:8.3e} A/m(y.i), {:8.3e} A/m(Hp.r), {:8.3e} A/m(Hp.i), ({:.1f},{:.1f},{:.1f}), ({:.1f},{:.1f},{:.1f})",
+                        idPt+dest, this->yPred.size(),
                         this->multiTarget_Dir.col(dataCol).dot(this->simulationPPM.col(dataCol)).real(),
                         this->multiTarget_Dir.col(dataCol).dot(this->simulationPPM.col(dataCol)).imag(),
                         this->yPred.coeffRef(dataCol).real(), 
