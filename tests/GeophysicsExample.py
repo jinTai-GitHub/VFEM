@@ -44,9 +44,9 @@ def getObsData_FEIE(loadFile, stZ=-15, edZ=15):
     Hsppm[:,2] = df['Hsz(PPM)real'].values[:] + 1j*df['Hsz(PPM)imag'].values[:]
     HsppmObs = (Hsppm*receiverDir).sum(axis=1).to_numpy()
     #网格
-    phiArr = np.linspace(0,360,121)[0:-1]
-    zArrNode = np.linspace(-20,20,201)
-    HsppmObsGrid = HsppmObs.reshape((120,200), order='F')
+    phiArr = np.linspace(0,360,61)[0:-1]
+    zArrNode = np.linspace(-15,15,151)
+    HsppmObsGrid = HsppmObs.reshape((60,-1), order='F')
     # zGrid,phiGrid= np.meshgrid(zArr, phiArr)
     # print(phiGrid.shape,zGrid.shape,HsppmObsGrid.shape)
     stID = np.where(zArrNode>stZ)[0][0]-1
@@ -99,18 +99,22 @@ if __name__ == "__main__":
                         'outs/geophysicsExample/linear',
                         'outs/geophysicsExample/newMod',
                         'outs/geophysicsExample/newModLinear',
+                        'outs/geophysicsExample/0128_solution',
                         ]
-        dataType = dataTypeList[4]
+        dataType = dataTypeList[-1]
     ## load linear solution
-    stZ = -15
-    edZ = 15
+    stZ = -14
+    edZ = 14
     shift = 0
     stZ += shift
     edZ += shift
     linearSolutionPath = r"\\wsl$/Ubuntu/home/jintai/proj/tunnelSigma/experiment_05_revised01/data"
     linearDataPath = os.path.join(linearSolutionPath, 'mod_cubesData_20m.npz')
     zArrEMI, phiArrEMI, obsOP_linear = getObsData_Linear(linearDataPath,stZ,edZ)
-
+    obsOP_linear = obsOP_linear.copy()[:,::2,:]
+    # obsOP_linear*=0.4
+    # [global_logger] [2025-01-28 02:00:58.555] [info] [21436]  runTotalSimulation time cost: 763.853 s
+    # [global_logger] [2025-01-25 19:46:59.009] [info] [19792]  runTotalSimulation time cost: 4081.080 s
     # FE-IE solution
     # preprocess take imag-component
     obsOP_FEIE = np.zeros(np.shape(obsOP_linear), dtype=np.complex128)
@@ -123,6 +127,7 @@ if __name__ == "__main__":
         loadFile = os.path.join(path,dataType, FEIEfilename)
         saveFigure = loadFile.replace('.csv', '.png')
         HsObs, HsppmObsGrid, phiArrFEIE, zArrFEIE = getObsData_FEIE(loadFile,stZ,edZ)
+        print(f"phiArrFEIE:{phiArrFEIE.shape},zArrFEIE:{zArrFEIE.shape} HsppmObsGridSize:{HsppmObsGrid.shape}")
         interpolation = np.zeros(np.shape(HsppmObsGrid), dtype=np.complex128)
         interpolation[-1,:] = 0.5*HsppmObsGrid[0,:]+0.5*HsppmObsGrid[-1,:]
         interpolation[:-1,:] = 0.5*HsppmObsGrid[:-1,:]+0.5*HsppmObsGrid[1:,:]
