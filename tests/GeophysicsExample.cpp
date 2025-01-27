@@ -30,8 +30,8 @@ void rodrigues_rotation(Eigen::Matrix3d &outMatrix, const Eigen::Vector3d &rotat
 
 void makeOctree_example3d01(OctreeVFEMmpi &octree){
     Eigen::Vector3d cubeRedCenter, cubeYellowCenter, cubeHalfSize;
-    cubeRedCenter << 0.0, -3.0, -5.0;
-    cubeYellowCenter<< 0.0, 3.0, 5.0;
+    cubeRedCenter << 0.0, -2.0, -5.0;
+    cubeYellowCenter<< 0.0, 2.0, 5.0;
     cubeHalfSize << 1.0, 1.0, 1.0;
     Eigen::VectorXd rangeCubeRed(6), rangeCubeYellow(6), rangeSource(6), modelSpace(6);
     rangeCubeRed << cubeRedCenter[0]-cubeHalfSize[0], cubeRedCenter[0]+cubeHalfSize[0], 
@@ -40,7 +40,7 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
     rangeCubeYellow << cubeYellowCenter[0]-cubeHalfSize[0], cubeYellowCenter[0]+cubeHalfSize[0],
                     cubeYellowCenter[1]-cubeHalfSize[1], cubeYellowCenter[1]+cubeHalfSize[1],
                     cubeYellowCenter[2]-cubeHalfSize[2], cubeYellowCenter[2]+cubeHalfSize[2];
-    rangeSource<< -1.0, 1.0, -1.0, 1.0, -22.0, 22.0;
+    rangeSource<< -1.0, 1.0, -1.0, 1.0, -18.0, 18.0;
     modelSpace<< -10.0, 10.0, -10.0, 10.0, -25.0, 25.0;
     auto cubeRedFunc = [&rangeCubeRed](double x,double y,double z)->double{
         if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]
@@ -73,11 +73,11 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
 
     auto globalEC = [&rangeCubeRed, &rangeCubeYellow](double x,double y,double z)->double{
         if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]){
-            return 0.05;
+            return 1.0;
         }else if(x>rangeCubeYellow[0] && x<rangeCubeYellow[1] && y>rangeCubeYellow[2] && y<rangeCubeYellow[3] && z>rangeCubeYellow[4] && z<rangeCubeYellow[5]){
-            return 0.05;
+            return 0.33;
         }else{
-            return 0.01;
+            return 0.1;
         }
     };
     octree.setMetrialWithFunc(globalEC); 
@@ -200,9 +200,9 @@ void makeOctree_example3d02(OctreeVFEMmpi &octree){
 void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     static std::shared_ptr<spdlog::logger> logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     //设置计算时的一次场采用的介质电导率
-    octree.setBackgroundEC(0.01);
+    octree.setBackgroundEC(0.1);
     //设置积分foorprint size
-    octree.setIntegralRangeForMultiPoint(-20, 20, -20, 20, -20, 20); //x_min, x_max, y_min, y_max, z_min, z_max
+    octree.setIntegralRangeForMultiPoint(-10, 10, -10, 10, -10, 10); //x_min, x_max, y_min, y_max, z_min, z_max
     //设置每个源位置的源强度和频率
     uint64_t nFreqs = 1;
     double moment = 1.0, frequency = 9000.0;
@@ -211,7 +211,7 @@ void setTotalSource_example3d01(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource.data(), 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource.data(), 1, nFreqs));
     //设置源位置
-    uint64_t nPhi = 120;
+    uint64_t nPhi = 60;
     // uint64_t nPhi = 8;
     logger->trace("nPhi may modified 可能被调整了:{},", nPhi);
     double zStart = -15.0, zEnd=15.0;
