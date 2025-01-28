@@ -186,10 +186,13 @@ class OctreeVFEMmpi: public Octree{
     void getyPred(Eigen::Map<Eigen::MatrixXcd> yPred);
     char invVtkFile[200]; //保存反演结果，到vtk(可视化)
     int gaussNewtonInversion(bool &saveInvStep, const char *vtkFile);
+
     void saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps);//保存反演结果，到vtk(可视化)
     void saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps);//保存反演结果，到vtk(可视化)
     void updateMaterialsMatrix();
     bool isModCell(OcTreeCell *cellptr, double &maxDistance2);
     std::shared_ptr<spdlog::logger> logger=nullptr;
+    AEMSourceInfo *sourceInfoPtr = nullptr; //源信息
+    void saveField(const char *filename);
 };
 #endif

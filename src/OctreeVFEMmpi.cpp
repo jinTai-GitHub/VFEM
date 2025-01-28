@@ -316,15 +316,18 @@ void OctreeVFEMmpi::eval_Ep(double *inLocPtr, uint64_t locLen, COMPLEX128_t *out
     assert(locLen==3);
     assert(outPtrLen==3);
     Eigen::Vector3d relaRece_XYZ;
-    relaRece_XYZ<< inLocPtr[0]-this->sourceDipoleLoc[0],
-                inLocPtr[1]-this->sourceDipoleLoc[1],
-                inLocPtr[2]-this->sourceDipoleLoc[2];
+    // relaRece_XYZ<< inLocPtr[0]-this->sourceDipoleLoc[0],
+    //             inLocPtr[1]-this->sourceDipoleLoc[1],
+    //             inLocPtr[2]-this->sourceDipoleLoc[2];
+    relaRece_XYZ<< inLocPtr[0]-this->sourceInfoPtr->sourceLoc[0],
+                inLocPtr[1]-this->sourceInfoPtr->sourceLoc[1],
+                inLocPtr[2]-this->sourceInfoPtr->sourceLoc[2];            
     bool evalMagneticField = false;
     greenFuncField(Eigen::Map<Eigen::Vector3d>(&(this->sourceDipoleDir[0])),
         Eigen::Map<Eigen::Vector3d> (&relaRece_XYZ[0]),
         Eigen::Map<Eigen::Vector3cd> (&outField[0]),
-        this->backgroundEC.real(), this->sourceFreqs.back(),
-        this->magMoment, evalMagneticField);
+        this->backgroundEC.real(), this->sourceInfoPtr->frequency,
+        this->sourceInfoPtr->moments, evalMagneticField);
 }
 // end eval_Es
 void OctreeVFEMmpi::eval_Hs(double *inLocPtr, uint64_t locLen,
@@ -972,7 +975,8 @@ void OctreeVFEMmpi::eval_Es_new(double * inLocPtr, uint64_t locLen, COMPLEX128_t
     assert(outPtrLen==3);
     OcTreeCell* cellPtr=nullptr;
     this->root->locateCell(inLocPtr, locLen, cellPtr);
-    printf("        Find target in Cell(%.2f~%.2f, %.2f~%.2f,%.2f~%.2f)\n", cellPtr->center.x-cellPtr->halfSize.x, cellPtr->center.x+cellPtr->halfSize.x, cellPtr->center.y-cellPtr->halfSize.y, cellPtr->center.y+cellPtr->halfSize.y, cellPtr->center.z-cellPtr->halfSize.z, cellPtr->center.z+cellPtr->halfSize.z);
+    this->logger->info("Find target in Cell{:.2f}~{:.2f}, {:.2f}~{:.2f}, {:.2f}~{:.2f}", 
+    cellPtr->center.x-cellPtr->halfSize.x, cellPtr->center.x+cellPtr->halfSize.x, cellPtr->center.y-cellPtr->halfSize.y, cellPtr->center.y+cellPtr->halfSize.y, cellPtr->center.z-cellPtr->halfSize.z, cellPtr->center.z+cellPtr->halfSize.z);
     if(cellPtr==nullptr){
         printf("Error: eval_Es: location out of analysis area!\n");
         return;
@@ -984,6 +988,11 @@ void OctreeVFEMmpi::eval_EsCell_new(double *inLocPtr, uint64_t locLen, COMPLEX12
 {
     double naturalCoord[3];
     cellPtr->getNaturalCoord(inLocPtr, naturalCoord);
+    this->logger->trace("eval_EsCell_new: inLoc={:.2f}, {:.2f}, {:.2f}", inLocPtr[0], inLocPtr[1], inLocPtr[2]);
+    this->logger->trace("eval_EsCell_new: cell={:.2f}~{:.2f}, {:.2f}~{:.2f}, {:.2f}~{:.2f}", 
+    cellPtr->center.x-cellPtr->halfSize.x, cellPtr->center.x+cellPtr->halfSize.x, cellPtr->center.y-cellPtr->halfSize.y, cellPtr->center.y+cellPtr->halfSize.y, cellPtr->center.z-cellPtr->halfSize.z, cellPtr->center.z+cellPtr->halfSize.z
+    );
+    this->logger->trace("eval_EsCell_new: naturalCoord={:.2f}, {:.2f}, {:.2f}", naturalCoord[0], naturalCoord[1], naturalCoord[2]);
     double Ni_value[12][3];
     cellPtr->baseFunc(naturalCoord, (double*)Ni_value);
     // COMPLEX128_t E_orH_NormField_inEdge=0.0;
@@ -1000,11 +1009,15 @@ void OctreeVFEMmpi::eval_EsCell_new(double *inLocPtr, uint64_t locLen, COMPLEX12
     for (int idRow=0; idRow<12; idRow++){
         EsEdge.coeffRef(idRow) = this->ElecFieldSecondary[cellEdgePtr[idRow]->index];
     }
+    this->logger->trace("eval EsCell = modifiedMat*EsEdge;");
     EsCell = modifiedMat*EsEdge;
     Eigen::Map<Eigen::MatrixXd> matBaseNi(&Ni_value[0][0], 3, 12);//映射成为3行12列的矩阵
     Eigen::Map<Eigen::VectorXcd> outVec3(outField, 3, 1);//映射成为3行1列的输出
+    this->logger->trace("eval outVec3 = matBaseNi*EsCell;");
     outVec3 = matBaseNi*EsCell;
 }
+
+
 
 void OctreeVFEMmpi::eval_EsCell_IntegralEquationMatrix(Eigen::Map<Eigen::SparseMatrix<double>> IEMat, double *inLocPtr, uint64_t locLen, OcTreeCell* &cellPtr)
 {
@@ -1413,6 +1426,24 @@ bool OctreeVFEMmpi::isModCell(OcTreeCell *cellptr, double &maxDistance2)
         right--;
     }
     return false;
+}
+
+void OctreeVFEMmpi::saveField(const char *filename)
+{
+    this->toVTKFile(filename);
+    FILE *file = fopen(filename, "a");//打开文件
+    //检查是否成功打开
+    if (file == NULL) {
+        printf("Error opening file!\n");
+        return;
+    }
+    // fprintf(file, "SCALARS cell_EC double 1\n");//标量数据，名称，类型，每点数据数量
+    // fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
+    // for(auto leafCellPtr : this->totalLeafCellPtr){
+    //     fprintf(file, "%.8e\n", leafCellPtr->metrial.real());//输出标量数据
+    // }
+    // 关闭文件
+    fclose(file);
 }
 
 void OctreeVFEMmpi::setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> multiSource_Loc, Eigen::Map<Eigen::MatrixXd> multiSource_Dir, Eigen::Map<Eigen::MatrixXd> multiTarget_Loc, Eigen::Map<Eigen::MatrixXd> multiTarget_Dir, Eigen::Map<Eigen::MatrixXi> multiSource_IsMagDipole){
@@ -2544,12 +2575,23 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             }//endRoot isProvideRhs
             MPI_Barrier(MPI_COMM_WORLD);
             if(rank==0) this->logger->trace("    AEMSourceInfo sourceInfo...");
-            AEMSourceInfo sourceInfo((bool) this->multiSource_IsMagDipole.coeff(idPt),
+
+            if (this->sourceInfoPtr != nullptr) {
+                delete this->sourceInfoPtr;
+            }
+            this->sourceInfoPtr = new AEMSourceInfo((bool) this->multiSource_IsMagDipole.coeff(idPt),
                                     this->multi_freqsForEachSource.coeff(idFreq),
                                     this->multi_momentForEachSource.coeff(idFreq),
                                     this->multiSource_Loc.col(idPt),this->multiSource_Dir.col(idPt),
                                     this->multiTarget_Loc.col(idPt),this->multiTarget_Dir.col(idPt),
                                     this->integralRangeForMultiPoint);
+            AEMSourceInfo sourceInfo = *(this->sourceInfoPtr);
+            // AEMSourceInfo sourceInfo((bool) this->multiSource_IsMagDipole.coeff(idPt),
+            //                         this->multi_freqsForEachSource.coeff(idFreq),
+            //                         this->multi_momentForEachSource.coeff(idFreq),
+            //                         this->multiSource_Loc.col(idPt),this->multiSource_Dir.col(idPt),
+            //                         this->multiTarget_Loc.col(idPt),this->multiTarget_Dir.col(idPt),
+            //                         this->integralRangeForMultiPoint);
             MPI_Barrier(MPI_COMM_WORLD);
             if(rank==0) this->logger->trace("    computeSingleSource...");
             this->computeSingleSource(sourceInfo, isEvalAdjoint);
@@ -2559,7 +2601,13 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             MPI_Barrier(MPI_COMM_WORLD);
             if(rank==0) this->logger->trace("    eval_PPM_withIEmat...");
             this->eval_PPM_withIEmat(sourceInfo, isEvalAdjoint);//不耗时
-            
+#if true
+            this->logger->trace("this->sourceInfoPtr->ElecFieldSecondary.size(): {}", this->sourceInfoPtr->ElecFieldSecondary.size());
+            this->logger->trace("sourceInfo.ElecFieldSecondary.size(): {}", sourceInfo.ElecFieldSecondary.size());
+            this->ElecFieldSecondary = new COMPLEX128_t[sourceInfo.ElecFieldSecondary.size()];
+            Eigen::Map<Eigen::VectorXcd> Es(this->ElecFieldSecondary, sourceInfo.ElecFieldSecondary.size());
+            Es = sourceInfo.ElecFieldSecondary;
+#endif
             //汇总数据
             MPI_Barrier(MPI_COMM_WORLD);
             if(rank==0) this->logger->trace("    gatherData...");

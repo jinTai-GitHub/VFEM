@@ -112,7 +112,7 @@ if __name__ == "__main__":
     linearDataPath = os.path.join(linearSolutionPath, 'mod_cubesData_20m.npz')
     zArrEMI, phiArrEMI, obsOP_linear = getObsData_Linear(linearDataPath,stZ,edZ)
     obsOP_linear = obsOP_linear.copy()[:,::2,:]
-    # obsOP_linear*=0.4
+    obsOP_linear/=2.5
     # [global_logger] [2025-01-28 02:00:58.555] [info] [21436]  runTotalSimulation time cost: 763.853 s
     # [global_logger] [2025-01-25 19:46:59.009] [info] [19792]  runTotalSimulation time cost: 4081.080 s
     # FE-IE solution
