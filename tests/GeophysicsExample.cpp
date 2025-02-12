@@ -40,7 +40,7 @@ void makeOctree_example3d01(OctreeVFEMmpi &octree){
     rangeCubeYellow << cubeYellowCenter[0]-cubeHalfSize[0], cubeYellowCenter[0]+cubeHalfSize[0],
                     cubeYellowCenter[1]-cubeHalfSize[1], cubeYellowCenter[1]+cubeHalfSize[1],
                     cubeYellowCenter[2]-cubeHalfSize[2], cubeYellowCenter[2]+cubeHalfSize[2];
-    rangeSource<< -5.0, 5.0, -5.0, 5.0, -18.0, 18.0;
+    rangeSource<< -3.0, 3.0, -3.0, 3.0, -18.0, 18.0;
     modelSpace<< -10.0, 10.0, -10.0, 10.0, -25.0, 25.0;
     auto cubeRedFunc = [&rangeCubeRed](double x,double y,double z)->double{
         if(x>rangeCubeRed[0] && x<rangeCubeRed[1] && y>rangeCubeRed[2] && y<rangeCubeRed[3] && z>rangeCubeRed[4] && z<rangeCubeRed[5]
@@ -372,11 +372,11 @@ void setOneSource(OctreeVFEMmpi &octree, uint64_t EMItype=0){
     rotAxis<<1,0,0;
     uint64_t idChoosed;
     uint64_t idPt=0;
-    multiSource_Loc.col(idPt) << 0,0,0;
+    multiSource_Loc.col(idPt) << 0,0,-5;
     multiTarget_Loc.col(idPt) = multiSource_Loc.col(0) + 2*EMIhalfShift.col(EMItype);
     logger->trace("multiSource_Loc: {:2f},{:2f},{:2f}", multiSource_Loc(0), multiSource_Loc(1), multiSource_Loc(2));
     logger->trace("multiTarget_Loc: {:2f},{:2f},{:2f}", multiTarget_Loc(0), multiTarget_Loc(1), multiTarget_Loc(2));
-    double rotAngle = 0.0;// 角度制
+    double rotAngle = -90.0;// 角度制
     rodrigues_rotation(rotMat, rotAxis, rotAngle/180.0*M_PI);
     multiSource_Dir.col(idPt) = trans_xyz2zxy*rotMat*EMIDir_xyz.col(0);
     multiTarget_Dir.col(idPt) = trans_xyz2zxy*rotMat*EMIDir_xyz.col(EMItype+1);
@@ -510,7 +510,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
             yArr(i) = -5.0 + 0.1*i;
         }
         for(int i=0; i<zArr.size(); i++){   
-            zArr(i) = -15.0 +0.05 + 0.1*i;
+            zArr(i) = -15.0+ 0.1*i;
         }
         Eigen::MatrixXcd Exs(zArr.size(), yArr.size());
         Eigen::MatrixXcd Eys(zArr.size(), yArr.size());
@@ -521,12 +521,12 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         Eigen::Vector3d evalLoc;
         Eigen::Vector3cd evalField;
         Eigen::Vector3d sourceDir;
-        sourceDir<<0,0,1;
+        sourceDir<<1,0,0;
         Eigen::Vector3d relaLoc;
         for (int i=0; i<zArr.size(); i++){
             for (int j=0; j<yArr.size(); j++){
-                evalLoc <<0.05, yArr(j), zArr(i);
-                relaLoc <<0.05, yArr(j), zArr(i);
+                evalLoc <<0.005, yArr(j), zArr(i);
+                relaLoc <<0.005, yArr(j), zArr(i)+5;
                 octree.logger->info("evalLoc is:{}, {}, {}", evalLoc(0), evalLoc(1), evalLoc(2));
                 octree.eval_Es_new(evalLoc.data(), 3, evalField.data(), 3);
                 octree.logger->info("evalField is end for this pt.");

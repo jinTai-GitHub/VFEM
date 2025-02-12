@@ -16,7 +16,7 @@ def obsFigure(fig, ax1, xGrid, yGrid, vals, ColorBarName='OP (ppm)', withXlable=
     acf1 = ax1.contourf(xGrid, yGrid, vals, levels=levelsN, cmap=cmap,)#图
     clb =fig.colorbar(acf1, ax=ax1)
     if withColorBar:
-        clb.ax.set_title(ColorBarName, fontdict={'fontsize': 10})
+        clb.ax.set_title(ColorBarName, fontdict={'fontsize': 10},loc='left')
     if withXlable:
         ax1.set_xlabel(r"Z (m)", labelpad = -1.)
     ax1.invert_yaxis()
@@ -100,8 +100,9 @@ if __name__ == "__main__":
                         'outs/geophysicsExample/newMod',
                         'outs/geophysicsExample/newModLinear',
                         'outs/geophysicsExample/0128_solution',
+                        'outs/geophysicsExample/0129_solution',
                         ]
-        dataType = dataTypeList[-1]
+        dataType = dataTypeList[-2]
     ## load linear solution
     stZ = -14
     edZ = 14
@@ -112,7 +113,7 @@ if __name__ == "__main__":
     linearDataPath = os.path.join(linearSolutionPath, 'mod_cubesData_20m.npz')
     zArrEMI, phiArrEMI, obsOP_linear = getObsData_Linear(linearDataPath,stZ,edZ)
     obsOP_linear = obsOP_linear.copy()[:,::2,:]
-    obsOP_linear/=2.5
+    # obsOP_linear*=0.4
     # [global_logger] [2025-01-28 02:00:58.555] [info] [21436]  runTotalSimulation time cost: 763.853 s
     # [global_logger] [2025-01-25 19:46:59.009] [info] [19792]  runTotalSimulation time cost: 4081.080 s
     # FE-IE solution
@@ -135,44 +136,153 @@ if __name__ == "__main__":
         error[configureID,:,:] = np.abs(obsOP_FEIE[configureID,:,:]-obsOP_linear[configureID,:,:])
         relativeError[configureID,:,:] = 100*error[configureID,:,:]/(np.abs(obsOP_FEIE[configureID,:,:])+20)
         print(f"configure:{configureName[configureID]}, relativeError_max: {relativeError.max()}")
+    # cube A
+    cubeA_RangeXYZ = np.array([[-1, 1], [-3, -1], [-6, -4]])
+    cubeB_RangeXYZ = np.array([[-1, 1], [1, 3], [4, 6]])
+    cubeAx = [-6, -4, -4, -6, -6]
+    cubeBx = [4, 6, 6, 4, 4]
+    # print(np.arctan(2), np.tan(0.4636476090008061))
+    cubeAphi=[-180+np.arctan(2)*180/np.pi, -180+np.arctan(2)*180/np.pi,
+            -np.arctan(2)*180/np.pi, -np.arctan(2)*180/np.pi,
+                -180+np.arctan(2)*180/np.pi]
+    cubeBphi=[np.arctan(2)*180/np.pi, np.arctan(2)*180/np.pi,
+            180-np.arctan(2)*180/np.pi, 180-np.arctan(2)*180/np.pi,
+                np.arctan(2)*180/np.pi]
     # plot
-    fig = plt.figure(figsize=(14, 14), dpi=100)
+    fig = plt.figure(figsize=(12, 6), dpi=100)
     coutourLevel=50
     phiArrFEIE -=180
     xGrid, yGrid = np.meshgrid(zArrFEIE, phiArrFEIE)
     cmap = cm.get_cmap('RdBu_r',coutourLevel)
     newCmap = cmap(np.linspace(0,1,256))
     cmap = mcolors.ListedColormap(newCmap[50:200])
-    yColName = ["OP FE-IE(PPM)", "OP Linear(PPM)", "Error (PPM)", "relative Error(%)"]
-    colSize = len(yColName)
+    yColName = ["OP (ppm)", "OP (ppm)", "Error (PPM)", "relative Error(%)"]
+    colSize = len(yColName)-2
     for configureID in range(configureNumber):
         for colID in range(colSize):
-            ax1 = plt.subplot2grid(shape=(configureNumber,4),
-                                    loc=(configureID,colID), 
+            figID = colID*configureNumber+configureID+1
+            ax1 = plt.subplot2grid(shape=(2, configureNumber),
+                                    loc=(colID, configureID), 
                                     rowspan=1, 
                                     colspan=1,)
             withColorBar=withXlable=withYlable=False
-            if configureID==0:
-                withColorBar=True
-            if configureID==configureNumber-1:
+            withColorBar=True
+            if colID==colSize-1:
                 withXlable=True
-            if colID==0:
+            if configureID==0:
                 withYlable=True
-            if colID == 0:
+            if colID == 1:
                 obsFigure(fig, ax1, xGrid, yGrid, obsOP_FEIE[configureID,:,:], yColName[colID], withXlable, withYlable, withColorBar)
-            elif colID == 1:
+            elif colID == 0:
                 obsFigure(fig, ax1, xGrid, yGrid, obsOP_linear[configureID,:,:], yColName[colID], withXlable, withYlable, withColorBar)
-            elif colID == 2:
-                obsFigure(fig, ax1, xGrid, yGrid, error[configureID,:,:], yColName[colID], withXlable, withYlable, withColorBar)
-            elif colID == 3:
-                obsFigure(fig, ax1, xGrid, yGrid, relativeError[configureID,:,:], yColName[colID], withXlable, withYlable, withColorBar)
+            # elif colID == 2:
+            #     obsFigure(fig, ax1, xGrid, yGrid, error[configureID,:,:], yColName[colID], withXlable, withYlable, withColorBar)
+            # elif colID == 3:
+            #     obsFigure(fig, ax1, xGrid, yGrid, relativeError[configureID,:,:], yColName[colID], withXlable, withYlable, withColorBar)
             # 关闭x,y 轴刻度
-            if colID != 0:
+            if configureID!= 0:
                 ax1.set_yticks([])
-            if configureID!=configureNumber-1:
+            else:
+                ax1.set_yticks([-180, -90, 0, 90, 180])  # 设置刻度位置
+            if colID!=colSize-1:
                 ax1.set_xticks([])
+            else:
+                ax1.set_xticks([-14,-10, -5,0, 5,10, 14])  # 设置刻度位置
             #最左边设置y轴
-            if colID == 0:
-                ax1.text(-30, 0, configureName[configureID], fontdict={'size':14,'color':'k'}, ha='center', va='center', rotation=90)
+            # if colID == 0:
+                # ax1.text(-30, 0, configureName[configureID], fontdict={'size':14,'color':'k'}, ha='center', va='center', rotation=90)
+            figTitle = ['HCP1.0 Linear', 'PERPx1.1 Linear','HCP2.0 Linear', 'PERPx2.1 Linear', 'HCP1.0 FE-IE', 'PERPx1.1 FE-IE','HCP2.0 FE-IE', 'PERPx2.1 FE-IE',]
+            ax1.set_title(figTitle[figID-1], fontdict={'size':14,'color':'k'}, loc='center')
+            if colID ==0 or colID == 1:
+                ax1.plot(cubeAx, cubeAphi, color='red', linestyle='-', linewidth=2)
+                ax1.plot(cubeBx, cubeBphi, color='orange', linestyle='-',linewidth=2)
+            ax1.invert_yaxis()
+            figName = ['(a)', '(b)', '(c)', '(d)', '(e)', '(f)', '(g)', '(h)']
+            colorfigName = ['w', 'k', 'k', 'k', 'w', 'k', 'k', 'k']
+            ax1.text(-11, 150, figName[figID-1], fontdict={'size':16,'color':'k'}, ha='center', va='center', rotation=0, color=colorfigName[figID-1])
     plt.savefig(saveFigure, dpi=300)
-    plt.show()
+    # plt.show()
+
+    def pos(data):
+        """Return positive data; set negative data to NaN."""
+        return np.where(data > 0, data, np.nan)
+    def neg(data):
+        """Return positive data; invert negatative data to postivem, set positive data to NaN."""
+        return data
+        # data = -1.0*data
+        # return np.where(data > 0, data, np.nan)
+    # 绘制某一个曲线图
+    saveFigure = loadFile.replace('.csv', '_line_phi.png')
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8, 4), num='E field', sharex=False, sharey=False)
+    fig.set_dpi(300)
+    xCoord = zArrFEIE.copy()
+    zID = np.where(zArrFEIE>-5.0)[0][0]-1
+    print(f"find zID:{zID}, at {zArrFEIE[zID]}")
+    yCoord_emi = obsOP_FEIE[:,:,zID]
+    yCoord_linear = obsOP_linear[:,:,zID]
+    xCoord = phiArrFEIE.copy()
+    skipPt = 1
+    configID0=0
+    configID1=1
+    ax1.scatter(xCoord[::skipPt], pos(yCoord_emi[configID0,::skipPt]),  marker='o', s=6, c='C0', zorder=-10, label='HCP1.0 FE-IE')
+    ax1.scatter(xCoord[::skipPt], neg(yCoord_emi[configID0,::skipPt]),  marker='o', s=6, c='C0', zorder=-10,)
+    ax1.scatter(xCoord[::skipPt], pos(yCoord_emi[configID1,::skipPt]),  marker='^', s=6, c='C1',  zorder=-10, label='PERPx1.1 FE-IE')
+    ax1.scatter(xCoord[::skipPt], neg(yCoord_emi[configID1,::skipPt]),  marker='^', s=6, c='C1',  zorder=-10)
+    
+    ax1.plot(xCoord, pos(yCoord_linear[configID0,:]), color='C0', linestyle='-', linewidth=2, label='HCP1.0 3D fast')
+    ax1.plot(xCoord, neg(yCoord_linear[configID0,:]), color='C0', linestyle='-', linewidth=2)
+    ax1.plot(xCoord, pos(yCoord_linear[configID1,:]), color='C1', linestyle='-',linewidth=2, label='PERPx1.1 3D fast')
+    ax1.plot(xCoord, neg(yCoord_linear[configID1,:]), color='C1', linestyle='-',linewidth=2)
+    ax1.set_xlabel(r'$\phi$ ($^\circ$)')
+    ax1.set_ylabel('OP (ppm)')
+    # ax1.legend(frameon=False)
+    # ax1.set_yscale('log')
+    ax1.grid()
+    # plt.savefig(saveFigure, dpi=300)
+    # plt.show()
+
+
+    def pos(data):
+        """Return positive data; set negative data to NaN."""
+        return np.where(data > 0, data, np.nan)
+    def neg(data):
+        """Return positive data; invert negatative data to postivem, set positive data to NaN."""
+        # return data
+        data = -1.0*data
+        return np.where(data > 0, data, np.nan)
+    saveFigure = loadFile.replace('.csv', '_line_z.png')
+    xCoord = zArrFEIE.copy()
+    phiVal = 90
+    phiID = np.where(phiArrFEIE>phiVal)[0][0]-1
+    print(f"find phiID:{phiID}, at {phiArrFEIE[phiID]}")
+    yCoord_emi = obsOP_FEIE[:,phiID,:]
+    yCoord_linear = obsOP_linear[:,phiID,:]
+    
+    print(f"yCoord_emi.shape: {np.shape(yCoord_emi)}")
+    print(f"yCoord_linear.shape: {np.shape(yCoord_linear)}")
+    print(f"xCoord.shape: {np.shape(xCoord)}")
+    skipPt = 1
+    configID0=0
+    configID1=1
+    ax2.scatter(xCoord[::skipPt], pos(yCoord_emi[configID0,::skipPt]),  marker='o', s=6, c='C0', zorder=-10, label='HCP1.0 FE-IE')
+    ax2.scatter(xCoord[::skipPt], neg(yCoord_emi[configID0,::skipPt]),  marker='o', s=6, c='C0', zorder=-10,)
+    ax2.scatter(xCoord[::skipPt], pos(yCoord_emi[configID1,::skipPt]),  marker='^', s=6, c='C1',  zorder=-10, label='PERPx1.1 FE-IE')
+    ax2.scatter(xCoord[::skipPt], neg(yCoord_emi[configID1,::skipPt]),  marker='^', s=6, c='C1',  zorder=-10)
+    
+    ax2.plot(xCoord, pos(yCoord_linear[configID0,:]), color='C0', linestyle='-', linewidth=2, label='HCP1.0 3D fast')
+    ax2.plot(xCoord, neg(yCoord_linear[configID0,:]), color='C0', linestyle='--', linewidth=2)
+    ax2.plot(xCoord, pos(yCoord_linear[configID1,:]), color='C1', linestyle='-',linewidth=2, label='PERPx1.1 3D fast')
+    ax2.plot(xCoord, neg(yCoord_linear[configID1,:]), color='C1', linestyle='--',linewidth=2)
+    ax2.set_xlabel('Z (m)')
+    ax2.set_ylabel('OP (ppm)')
+    ax2.legend(frameon=False)
+    ax2.set_yscale('log')
+    ax2.grid()
+    ax1.text(-170, 2000, '(a)', fontsize=14)
+    ax2.text(-14, 1000, '(b)', fontsize=14)
+    ax1.set_xlim(-180, 180)
+    ax1.set_xticks([-180, -90,0, 90, 180])  # 设置刻度位置
+    ax2.set_xlim(-15, 15)
+
+    plt.savefig(saveFigure, dpi=300)
