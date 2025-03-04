@@ -40,6 +40,59 @@ COMPLEX128_t cellEC_obj001(double x, double y, double z) {
         return 1e-6;
     }
 }
+
+void makeOctree_beautiful(OctreeVFEMmpi &octree){
+    double halfXYZ = 1.25*std::pow(2,10);
+    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
+    vec3 center(0., 0., 0.);
+    int64_t maxDepth=20;//6
+    int64_t minDepth=4;
+    double rangeXYZ[6]={-160, 160, -20, 20, -5, 5};
+    double rangeTerrin[6]={-1000, 1000, -1000, 1000, -300, 400};
+    double rangeFunFlyLine[6]={-300, 300, -100, 100, -300, 400};
+    double rangefunFault[6]={-1000, 1000, -300, 300, -500, 2000};
+
+    auto funTerrin = [](double x,double y,double z)->double{
+        double r = std::sqrt(x*x+y*y);
+        double ground = -100*std::cos(x/500*y/500*2*M_PI)*std::exp(-1.0*(r/100.0)*(r/100.0));
+        if (z>ground) return -1.0;
+        return 1.0;
+    };
+
+    auto funFlyLine = [](double x,double y,double z)->double{
+        double r = std::sqrt(x*x+y*y);
+        double ground = -100*std::cos(x/500*y/500*2*M_PI)*std::exp(-1.0*(r/100.0)*(r/100.0))-100;
+        if (z>ground) return -1.0;
+        return 1.0;
+    };
+
+    auto funFault=[](double x,double y,double z)->double{
+        double r = std::sqrt(x*x+y*y);
+        double ground = -100*std::cos(x/500*y/500*2*M_PI)*std::exp(-1.0*(r/100.0)*(r/100.0));
+        if ((z>(2*x+300)) && (z<(2*x+400)) && z>ground) return -1.0;
+        return 1.0;
+    };
+
+    auto funcECALL=[](double x,double y,double z)->double{
+        double r = std::sqrt(x*x+y*y);
+        double ground = -100*std::cos(x/500*y/500*2*M_PI)*std::exp(-1.0*(r/100.0)*(r/100.0));
+        if ((z>(2*x+300)) && (z<(2*x+400)) && z>ground) return 0.1;
+        // if (x>0 && z>0 && z<ground) return 1.0;
+        if (z>ground) return 0.01;
+        return 1e-6;
+    };
+
+    octree.subdivideWithMetralFunc((uint64_t)10,(uint64_t)11, 0.01, rangeTerrin, 6, funTerrin);
+    octree.subdivideWithMetralFunc((uint64_t)10,(uint64_t)11, 1e-6, rangeFunFlyLine, 6, funFlyLine);
+   
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)11, 1.0, rangefunFault, 6, funFault);
+
+    octree.subdivideByECcheck(1e-2, maxDepth, 2);
+    octree.subdivideBalanced();
+    octree.setMetrialWithFunc(funcECALL); 
+    octree.updateIndex();
+}
+
 void makeOctree_obj001_1W7(OctreeVFEMmpi &octree){
     double halfXYZ = 1.25*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
@@ -287,7 +340,8 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
     octree.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
 
     //设置网格
-    makeOctree_obj002_inv(octree);
+    makeOctree_beautiful(octree);
+    // makeOctree_obj002_inv(octree);
     char *outGrid = "./outs/testOctree.vtk";
     octree.toVTKFile(outGrid);
     octree.logger->info("outGrid is:{}", outGrid);
@@ -313,6 +367,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
         octree.readObsData("./outs/obj002_multi_obsData.csv");
         double xyFootPrint=300.0;
         octree.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 0, 300);//设置积分区间
+        octree.setBackgroundEC(1e-6);//设置背景电导率
         //测点信息同步到全部节点
         octree.gatherSimulationInfo();
         Eigen::MatrixXcd XRef(octree.modelSize, 1);
@@ -357,7 +412,8 @@ void test_Obj001_multiPtMPI_localProcess_Inversion(int &rank, int &size, bool &i
     OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
     octree.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     // makeOctree_obj001_Newman1995(octree);// 需要保持和主进程一致
-    makeOctree_obj002_inv(octree);// 需要保持和主进程一致
+    // makeOctree_obj002_inv(octree);// 需要保持和主进程一致
+    makeOctree_beautiful(octree);
     while (1){// 其他进程接收任务
         int task;
         MPI_Status status;
@@ -409,6 +465,14 @@ int main(int argc, char** argv) {
         my_logger->info("================================================================");
         my_logger->info("手动设置IE高斯积分点数? MANUAL_GAUSS_INTEGRAL_PTNUM: {}", MANUAL_GAUSS_INTEGRAL_PTNUM?MANUAL_GAUSS_INTEGRAL_PTNUM:false);
         my_logger->info("模型单元只设置非空气？ MODEL_IS_ONLY_NOT_AIR: {}", MODEL_IS_ONLY_NOT_AIR);
+        Eigen::Matrix2Xcd model = Eigen::Matrix2Xcd::Zero(2, 2);
+        model(0, 0) = 1.0+1.0i;
+        model(0, 1) = 1.0+3.0i;
+        model(1, 1) = 1.0-2.0i;
+        model(1, 0) = 1.0-4.0i;
+        my_logger->info("model: {},{},{},{}", model.coeff(0,0).imag(), model.coeff(0,1).imag(), model.coeff(1,0).imag(), model.coeff(1,1).imag());
+        model.transposeInPlace();
+        my_logger->info("model: {},{},{},{}", model.coeff(0,0).imag(), model.coeff(0,1).imag(), model.coeff(1,0).imag(), model.coeff(1,1).imag());
     }//end if (rank==0)
     //===============================================================
     bool mpiDebug=false;

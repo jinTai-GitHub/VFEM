@@ -159,8 +159,10 @@ class OctreeVFEMmpi: public Octree{
     /// @param grad_x out 目标函数在x处的梯度，shape(modelNum)
     /// @return 目标函数在x处的值
     double operator()(const Eigen::VectorXcd& x, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x);
-    void evalSystemPrimaryField_MagSource(bool evalMagneticField);
 
+    // double operator()(const Eigen::VectorXcd& x, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x);
+
+    void evalSystemPrimaryField_MagSource(bool evalMagneticField);
     int mpiInit_state = false;
     int mpiRank, ierr, mpiSize;
     int argc= NULL;

@@ -72,9 +72,10 @@ void NewtonInvOnce_MPI_local(bool IsSymmetric = true){
 /// @param vecR 数据残差 r = M(x)-d, 仿真数据-观测数据
 /// @param vecUpdateDx_k （输出）模型更新方向，与步长相乘为模型更新量
 void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k){
-    Eigen::SparseMatrix<COMPLEX128_t> matHessien_UPVIEW = (matJacobi.transpose() * matJacobi).triangularView<Eigen::Upper>(); //取上半，带对角线
+    Eigen::SparseMatrix<COMPLEX128_t> matHessien_UPVIEW = (matJacobi.adjoint() * matJacobi).triangularView<Eigen::Upper>(); //取上半，带对角线
+    matHessien_UPVIEW = matHessien_UPVIEW.real().cast<COMPLEX128_t>();
     matHessien_UPVIEW.makeCompressed();
-    Eigen::VectorXcd vecNegativeGrad = -1 * matJacobi.transpose() * vecR;
+    Eigen::VectorXcd vecNegativeGrad = (-1 * matJacobi.adjoint() * vecR).real();//海瑟矩阵没有虚部，反演的结果也没有虚部，右端的梯度项这里似乎不需要保留虚部，
     NewtonInvOnce(matHessien_UPVIEW, vecNegativeGrad, vecUpdateDx_k, true, false);
 }
 
@@ -98,21 +99,20 @@ void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::Vec
     // matHessien.setZero();
     evalTimeInfoChrono("matJacobi.t*matJacobi");
     Eigen::MatrixXcd matJacobi_Dense = matJacobi.toDense();
-    Eigen::MatrixXcd matHessien_Dense = matJacobi_Dense.transpose()*matWyTWy*matJacobi_Dense;
+    Eigen::MatrixXcd matHessien_Dense = matJacobi_Dense.adjoint()*matWyTWy*matJacobi_Dense;
     Eigen::SparseMatrix<COMPLEX128_t> matHessien= matHessien_Dense.sparseView();
-    // Eigen::SparseMatrix<COMPLEX128_t> matHessien = matJacobi.transpose()*matWyTWy*matJacobi;
+    // Eigen::SparseMatrix<COMPLEX128_t> matHessien = matJacobi.adjoint()*matWyTWy*matJacobi;
     _logger->info("matHessien eval time cost = {:6.3f} s", evalTimeInfoChrono("matJacobi.t*matJacobi")/1e6);
     _logger->info("JtJ.NonZeros = {}", matHessien.nonZeros());
     _logger->info("vecNegativeGrad is evaluating...");
-    Eigen::VectorXcd vecNegativeGrad = -1 * matJacobi.transpose()*matWyTWy* vecR;
+    Eigen::VectorXcd vecNegativeGrad = (-1 * matJacobi.adjoint()*matWyTWy* vecR).real(); //海瑟矩阵没有虚部，反演的结果也没有虚部，右端的梯度项这里似乎不需要保留虚部，
     //有输入约束，加入
     // for (int i = 0; i < listLambda.size(); i++){
     //     _logger->info("listMatWxTWx[{:d}].shape() =  {}, {}", i, listMatWxTWx[i].rows(), listMatWxTWx[i].cols());
     //     matHessien += (listLambda[i] * listMatWxTWx[i]).cast<COMPLEX128_t>();
     //     vecNegativeGrad -= listLambda[i] *listMatWxTWx[i]*listVec_xk_xRef[i];
     // }
-    
-    Eigen::SparseMatrix<COMPLEX128_t> matHessienUPVIEW = matHessien.triangularView<Eigen::Upper>();
+    Eigen::SparseMatrix<COMPLEX128_t> matHessienUPVIEW = matHessien.triangularView<Eigen::Upper>().real().cast<COMPLEX128_t>();
     matHessienUPVIEW.makeCompressed();
     _logger->info("call NewtonInvOnce_MPI_host...");
     NewtonInvOnce_MPI_host(matHessienUPVIEW, vecNegativeGrad, vecUpdateDx_k, true, false);
@@ -167,7 +167,7 @@ template <typename Foo, typename Scalar=double>
 int GaussNewtonInv(Foo &objFunc, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorXcd& yObs, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes){
     Eigen::SparseMatrix<COMPLEX128_t> matJacobi(yObs.size(), x.size()); //雅可比矩阵
     Eigen::VectorXcd updateDx_k(x.size());//更新方向
-    Eigen::VectorXcd grad_x(x.size()); //初始点f对x的导数值 grad_x = matJacobi.transpose()*yRes;
+    Eigen::VectorXcd grad_x(x.size()); //初始点f对x的导数值 grad_x = matJacobi.adjoint()*yRes;
     double g_step; //目标函数对步长stp的导数值
     //反演迭代
     lsParam lsParam;
@@ -242,7 +242,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     Eigen::SparseMatrix<COMPLEX128_t> matJacobi(yObs.size(), x.size()); //雅可比矩阵
     Eigen::VectorXcd updateDx_k(x.size());//更新方向
-    Eigen::VectorXcd grad_x(x.size()); //初始点f对x的导数值 grad_x = matJacobi.transpose()*yRes;
+    Eigen::VectorXcd grad_x(x.size()); //初始点f对x的导数值 grad_x = matJacobi.adjoint()*yRes;
     double g_step; //目标函数对步长stp的导数值
     //反演迭代
     lsParam lsParam;
@@ -265,10 +265,8 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         //Func函数根据x计算 f 和 yPred, yRes, matJacobi, grad_x
         _logger->info("    正演伴随正演 forward simulation...");
         fx = targetPtr[0](x, yPred, yRes, matJacobi, grad_x);
-
         _logger->info("    找更新方向 GaussNewtonInvOnce ...");
         GaussNewtonInvOnce(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
-
         //初始点的导数值, 注意每一步必须为负的，要求必须是下降方向
         //正常情况下g^T*p < 0是必定满足的，这里需要注意是因为用解析表达式计算了
         _logger->info("    初始点的导数值 g_step ...");
@@ -325,6 +323,5 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
 
 
 //拟牛顿法 LBFGS_hpp中
-
 //非线性共轭梯度反演
 #endif
