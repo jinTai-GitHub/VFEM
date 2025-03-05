@@ -5,6 +5,7 @@
 #include "../src/Octree.cpp"
 #include "../src/OctreeVFEMmpi.cpp"
 #include "test_inversion.hpp"
+#include "./data/geoFieldMod.h" //加载地形的多项式函数
 
 double groundRange(double x, double y, double z) {
     double R = std::sqrt(x*x+y*y);
@@ -42,6 +43,50 @@ COMPLEX128_t cellEC_obj001(double x, double y, double z) {
 }
 
 void makeOctree_beautiful(OctreeVFEMmpi &octree){
+    double halfXYZ = 1.25*std::pow(2,10);
+    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
+    vec3 center(0., 0., 0.);
+    int64_t maxDepth=20;//6
+    int64_t minDepth=4;
+    std::string dataFile = "./data/polys.txt";
+    std::vector<std::vector<double>> vecOfCoeffs;
+    std::vector<std::string> polyNames;
+    readCoeffsOfMod(vecOfCoeffs, dataFile, polyNames);
+    double rangeTerrin[6]={-2500, 2500, -100, 100, -1000, 2000};
+    auto funTerrin = [vecOfCoeffs](double x, double y, double z)->double{
+        double modifiedx = x+2500;
+        double terrinHeight = -poly1d(vecOfCoeffs[0], modifiedx) + 1500;
+        if (z>terrinHeight) return -1.0;
+        return 1.0;
+    };
+    auto funFlyLine = [vecOfCoeffs](double x, double y, double z)->double{
+        double modifiedx = x+2500;
+        double terrinHeight = -poly1d(vecOfCoeffs[0], modifiedx) + 1500 -100;
+        if (z>terrinHeight) return -1.0;
+        return 1.0;
+    };
+
+    auto funcECALL = [vecOfCoeffs](double x, double y, double z)->double{
+        double modifiedx = x-2500;
+        double terrinHeight = poly1d(vecOfCoeffs[0], modifiedx) - 1500;
+        if (z>terrinHeight) return 0.01;
+        return 1e-6;
+    };
+
+
+    octree.subdivideWithMetralFunc((uint64_t)10,(uint64_t)13, 0.01, rangeTerrin, 6, funTerrin);
+    octree.subdivideWithMetralFunc((uint64_t)10,(uint64_t)13, 1e-6, rangeTerrin, 6, funFlyLine);
+    // octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)11, 1.0, rangefunFault, 6, funFault);
+
+    octree.subdivideByECcheck(1e-2, maxDepth, 2);
+    octree.subdivideBalanced();
+    octree.setMetrialWithFunc(funcECALL); 
+    octree.updateIndex();
+}
+
+
+
+void makeOctree_beautiful_fault(OctreeVFEMmpi &octree){
     double halfXYZ = 1.25*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
@@ -331,7 +376,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
     int rank, size;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
-    double halfXYZ = 1.25*std::pow(2,10);
+    double halfXYZ = 1.25*std::pow(2,11);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
@@ -404,7 +449,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(bool isRUNinversion=true) {
 
 void test_Obj001_multiPtMPI_localProcess_Inversion(int &rank, int &size, bool &isRUNinversion){
     bool isSysmmetric=true;
-    double halfXYZ = 1.25*std::pow(2,10);
+    double halfXYZ = 1.25*std::pow(2,11);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
