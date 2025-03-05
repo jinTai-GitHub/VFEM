@@ -60,10 +60,13 @@ void readPolyons(const std::string &filename, std::vector<std::vector<Pointp2d>>
     polygons.clear();
     std::string line;
     std::vector<Pointp2d> polygon;
+    // int count=0;
+    std::shared_ptr<spdlog::logger> logger=spdlog::get(GLOBAL_LOGGER_JINTAI);
     while (std::getline(file, line)){
         std::string word;
         std::istringstream sstream(line);
         Pointp2d point;
+        polygon.clear();
         while (std::getline(sstream, word, ',')) {
             point.x = std::stod(word);
             std::getline(sstream, word, ',');
@@ -72,12 +75,15 @@ void readPolyons(const std::string &filename, std::vector<std::vector<Pointp2d>>
         }
         polygon.shrink_to_fit();
         polygons.push_back(polygon);
+        // if(count==1 || count==2){
+        //     logger->info("polygon {}:", count);
+        //     for (int i=0; i<polygon.size(); i++){
+        //         logger->info("polygon {}, x:{:.6f}, y:{:.6f}", i, polygon[i].x, polygon[i].y);
+        //     }
+        // }
+        // count++;
     }
 }
-
-
-
-
 bool pointInPolygon(const Pointp2d& testPoint, const std::vector<Pointp2d>& polygon) {
     int numVertices = polygon.size();
     if (numVertices < 3) return false; // 非多边形
@@ -96,43 +102,35 @@ bool pointInPolygon(const Pointp2d& testPoint, const std::vector<Pointp2d>& poly
             return true; // 或根据需求返回false
         }
 
-        // 检查测试点是否在边线上（线段方程参数检验）
-        double edgeLength = std::hypot(p2.x - p1.x, p2.y - p1.y);
-        if (edgeLength < epsilon) continue; // 忽略零长度边
-
-        double t = ((testPoint.x - p1.x)*(p2.x - p1.x) + 
-                   (testPoint.y - p1.y)*(p2.y - p1.y)) / (edgeLength * edgeLength);
-
-        if (t >= -epsilon && t <= 1.0 + epsilon) {
-            Pointp2d projection = {
-                p1.x + t*(p2.x - p1.x),
-                p1.y + t*(p2.y - p1.y)
-            };
-            if (std::hypot(testPoint.x - projection.x, 
-                          testPoint.y - projection.y) < epsilon) {
-                return true; // 点在边线上
-            }
+        //1)首先判断Q是否在直线P1P2上。
+        //判断方法：用叉乘，QP1 × P1P2 = 0，即（Q - P1) *(P1 - P2) = 0;
+        //2)考虑Q是否在P1P2的反向延迟线上，即Q在以P1、P2为对角顶点的矩形内。
+        //判断方法：设Q(a, b)，P1(x1, y1)，P2（x2,y2)且x1<x2，y1<y2，则要求 x1 ≤ a ≤ x2，y1 ≤ b ≤ y2.
+        if ( (std::abs((testPoint.x - p1.x)*(testPoint.y - p2.y)
+                    -(testPoint.x - p2.x)*(testPoint.y - p1.y))< epsilon)
+            && (testPoint.x - p1.x)*(testPoint.x  - p2.x) < 0
+            && (testPoint.y - p1.y)*(testPoint.x - p2.y) < 0){
+            return true; // 或根据需求返回false
         }
 
         // 射线相交判断（射线向右水平发射）
         if ((p1.y > testPoint.y) != (p2.y > testPoint.y)) { // Y范围跨越
             // 计算交点X坐标（避免除以零）
-            double xIntersect = (p2.x - p1.x) * (testPoint.y - p1.y) / (p2.y - p1.y) + p1.x;
-
-            // 处理垂直边的情况
-            if (std::abs(p2.y - p1.y) < epsilon) {
+            double xIntersect;
+            if (std::abs(p2.y - p1.y) < epsilon) { //边是水平线
                 xIntersect = std::max(p1.x, p2.x);
+                continue;
+            }else{
+                xIntersect = (p2.x - p1.x) * (testPoint.y - p1.y) / (p2.y - p1.y) + p1.x;
             }
-
-            // 精确处理顶点在射线上的情况
-            if (std::abs(p1.y - testPoint.y) < epsilon && p2.y > testPoint.y) {
-                xIntersect = p1.x;
-            }
-            if (std::abs(p2.y - testPoint.y) < epsilon && p1.y > testPoint.y) {
-                xIntersect = p2.x;
-            }
-
-            if (testPoint.x < xIntersect) {
+            // // 精确处理顶点在射线上的情况
+            // if (std::abs(p1.y - testPoint.y) < epsilon && p2.y > testPoint.y) {
+            //     xIntersect = p1.x;
+            // }
+            // if (std::abs(p2.y - testPoint.y) < epsilon && p1.y > testPoint.y) {
+            //     xIntersect = p2.x;
+            // }
+            if (testPoint.x < xIntersect) {//右端的射线
                 inside = !inside; // 切换状态
             }
         }

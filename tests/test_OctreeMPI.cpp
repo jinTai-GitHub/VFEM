@@ -60,27 +60,28 @@ void makeOctree_beautiful(OctreeVFEMmpi &octree){
     };
     auto funcECALL = [polygons](double x, double y, double z)->double{
         Pointp2d testPoint{x,z};
-        if (not pointInPolygon(testPoint, polygons[0]))return 1e-6;
-        if (pointInPolygon(testPoint, polygons[1]))return 0.005;
-        if (pointInPolygon(testPoint, polygons[2]))return 0.002;
-        if (pointInPolygon(testPoint, polygons[3]))return 0.01;
-        if (pointInPolygon(testPoint, polygons[4]))return 0.02;
-        if (pointInPolygon(testPoint, polygons[5]))return 0.04;
-        if (pointInPolygon(testPoint, polygons[6]))return 0.002;
-        if (pointInPolygon(testPoint, polygons[7]))return 0.015;
-        if (pointInPolygon(testPoint, polygons[8]))return 0.003;
+        if (not pointInPolygon(testPoint, polygons[0])) return 1e-6;
+        if (pointInPolygon(testPoint, polygons[1])) return 0.005;
+        if (pointInPolygon(testPoint, polygons[2])) return 0.002;
+        if (pointInPolygon(testPoint, polygons[3])) return 0.01;
+        if (pointInPolygon(testPoint, polygons[4])) return 0.02;
+        if (pointInPolygon(testPoint, polygons[5])) return 0.04;
+        if (pointInPolygon(testPoint, polygons[6])) return 0.002;
+        if (pointInPolygon(testPoint, polygons[7])) return 0.015;
+        if (pointInPolygon(testPoint, polygons[8])) return 0.003;
         return 0.01;
     };
 
     octree.subdivideWithMetralFunc((uint64_t)10,(uint64_t)13, 1e-6, rangeFly, 6, funFlyLine);           
     octree.subdivideWithMetralFunc((uint64_t)10,(uint64_t)13, 0.01, rangeTerrin, 6, funTerrin);
-    int divIDs[]={2,3,4,5,6,7,8};
-    for(int idLayer = 0; idLayer<7; idLayer++){
+    int divIDs[]={2,4,6,8};
+    // int divIDs[2]={1,2};
+    for(int idLayer = 0; idLayer<4; idLayer++){
         auto layerFunc = [polygons,idLayer,divIDs](double x, double y, double z)->double{
             Pointp2d testPoint{x,z};
             if (pointInPolygon(testPoint, polygons[divIDs[idLayer]]))return -1.0;
             return 1.0;};
-        octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)10, 0.01, rangeTerrin, 6, layerFunc);
+        octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)10, 0.0001, rangeTerrin, 6, layerFunc);
     }
 
     int64_t maxDepth=20, minDepth=4;
@@ -90,8 +91,6 @@ void makeOctree_beautiful(OctreeVFEMmpi &octree){
     octree.setMetrialWithFunc(funcECALL); 
     octree.updateIndex();
 }
-
-
 
 void makeOctree_beautiful_fault(OctreeVFEMmpi &octree){
     double halfXYZ = 1.25*std::pow(2,10);
@@ -136,7 +135,6 @@ void makeOctree_beautiful_fault(OctreeVFEMmpi &octree){
 
     octree.subdivideWithMetralFunc((uint64_t)10,(uint64_t)11, 0.01, rangeTerrin, 6, funTerrin);
     octree.subdivideWithMetralFunc((uint64_t)10,(uint64_t)11, 1e-6, rangeFunFlyLine, 6, funFlyLine);
-   
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)11, 1.0, rangefunFault, 6, funFault);
 
     octree.subdivideByECcheck(1e-2, maxDepth, 2);

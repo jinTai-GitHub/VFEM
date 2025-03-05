@@ -12,6 +12,7 @@ example/
 *.png
 *.pdf
 # !八叉树.pdf
+*.pvsm
 *.jpg
 *.svg
 # *.ipynb
