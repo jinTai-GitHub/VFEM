@@ -60,16 +60,25 @@ void makeOctree_beautiful(OctreeVFEMmpi &octree){
     };
     auto funcECALL = [polygons](double x, double y, double z)->double{
         Pointp2d testPoint{x,z};
-        if (pointInPolygon(testPoint, polygons[0]))return 0.01;
-        return 1e-6;
+        if (not pointInPolygon(testPoint, polygons[0]))return 1e-6;
+        if (pointInPolygon(testPoint, polygons[1]))return 0.005;
+        if (pointInPolygon(testPoint, polygons[2]))return 0.002;
+        if (pointInPolygon(testPoint, polygons[3]))return 0.01;
+        if (pointInPolygon(testPoint, polygons[4]))return 0.02;
+        if (pointInPolygon(testPoint, polygons[5]))return 0.04;
+        if (pointInPolygon(testPoint, polygons[6]))return 0.002;
+        if (pointInPolygon(testPoint, polygons[7]))return 0.015;
+        if (pointInPolygon(testPoint, polygons[8]))return 0.003;
+        return 0.01;
     };
 
     octree.subdivideWithMetralFunc((uint64_t)10,(uint64_t)13, 1e-6, rangeFly, 6, funFlyLine);           
     octree.subdivideWithMetralFunc((uint64_t)10,(uint64_t)13, 0.01, rangeTerrin, 6, funTerrin);
-    for(int idLayer = 1; idLayer<polygons.size(); idLayer++){
-        auto layerFunc = [polygons,idLayer](double x, double y, double z)->double{
+    int divIDs[]={2,3,4,5,6,7,8};
+    for(int idLayer = 0; idLayer<7; idLayer++){
+        auto layerFunc = [polygons,idLayer,divIDs](double x, double y, double z)->double{
             Pointp2d testPoint{x,z};
-            if (pointInPolygon(testPoint, polygons[idLayer]))return -1.0;
+            if (pointInPolygon(testPoint, polygons[divIDs[idLayer]]))return -1.0;
             return 1.0;};
         octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)10, 0.01, rangeTerrin, 6, layerFunc);
     }
