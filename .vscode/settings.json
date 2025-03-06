@@ -115,7 +115,9 @@
         "resumable": "cpp",
         "future": "cpp",
         "*.expression": "cpp",
-        "*.evaluator": "cpp"
+        "*.evaluator": "cpp",
+        "orderingmethods": "cpp",
+        "sparsecholesky": "cpp"
     },
     "cmake.configureOnOpen": true,
     "cmake.ignoreCMakeListsMissing": true,

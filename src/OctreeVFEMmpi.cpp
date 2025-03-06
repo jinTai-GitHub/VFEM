@@ -2578,20 +2578,14 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
 
             if (this->sourceInfoPtr != nullptr) {
                 delete this->sourceInfoPtr;
-            }
+            }//放在每次循环前面，这样计算完成后会留下最后一次的信息。
             this->sourceInfoPtr = new AEMSourceInfo((bool) this->multiSource_IsMagDipole.coeff(idPt),
                                     this->multi_freqsForEachSource.coeff(idFreq),
                                     this->multi_momentForEachSource.coeff(idFreq),
                                     this->multiSource_Loc.col(idPt),this->multiSource_Dir.col(idPt),
                                     this->multiTarget_Loc.col(idPt),this->multiTarget_Dir.col(idPt),
                                     this->integralRangeForMultiPoint);
-            AEMSourceInfo sourceInfo = *(this->sourceInfoPtr);
-            // AEMSourceInfo sourceInfo((bool) this->multiSource_IsMagDipole.coeff(idPt),
-            //                         this->multi_freqsForEachSource.coeff(idFreq),
-            //                         this->multi_momentForEachSource.coeff(idFreq),
-            //                         this->multiSource_Loc.col(idPt),this->multiSource_Dir.col(idPt),
-            //                         this->multiTarget_Loc.col(idPt),this->multiTarget_Dir.col(idPt),
-            //                         this->integralRangeForMultiPoint);
+            AEMSourceInfo &sourceInfo = this->sourceInfoPtr[0];//this->sourceInfoPtr[0]是引用指针指向的对象的引用
             MPI_Barrier(MPI_COMM_WORLD);
             if(rank==0) this->logger->trace("    computeSingleSource...");
             this->computeSingleSource(sourceInfo, isEvalAdjoint);
@@ -2601,13 +2595,12 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             MPI_Barrier(MPI_COMM_WORLD);
             if(rank==0) this->logger->trace("    eval_PPM_withIEmat...");
             this->eval_PPM_withIEmat(sourceInfo, isEvalAdjoint);//不耗时
-#if true
-            this->logger->trace("this->sourceInfoPtr->ElecFieldSecondary.size(): {}", this->sourceInfoPtr->ElecFieldSecondary.size());
-            this->logger->trace("sourceInfo.ElecFieldSecondary.size(): {}", sourceInfo.ElecFieldSecondary.size());
-            this->ElecFieldSecondary = new COMPLEX128_t[sourceInfo.ElecFieldSecondary.size()];
-            Eigen::Map<Eigen::VectorXcd> Es(this->ElecFieldSecondary, sourceInfo.ElecFieldSecondary.size());
-            Es = sourceInfo.ElecFieldSecondary;
-#endif
+            #if false
+                // 因为信息全部存在了this->sourceInfoPtr, sourceInfo中，所以不需要再保存
+                this->ElecFieldSecondary = new COMPLEX128_t[sourceInfo.ElecFieldSecondary.size()];
+                Eigen::Map<Eigen::VectorXcd> Es(this->ElecFieldSecondary, sourceInfo.ElecFieldSecondary.size());
+                Es = sourceInfo.ElecFieldSecondary;
+            #endif
             //汇总数据
             MPI_Barrier(MPI_COMM_WORLD);
             if(rank==0) this->logger->trace("    gatherData...");
