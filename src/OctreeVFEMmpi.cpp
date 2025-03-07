@@ -2624,6 +2624,12 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                 for (uint64_t dest = 0; dest < size; dest++){
                     if(!mumpsSolver.isProvideRhs[dest]) break;//如果不提供数据，就不用循环了
                     int dataCol = idFreq*this->multiSourceNum+idPt+dest;
+                    assert(gatherDataALL.rows()==10);
+                    assert(gatherDataALL.cols()>=dest+1);
+                    assert(dataCol<simulationPPM.cols());
+                    assert(dataCol<simulationHs.cols());
+                    assert(dataCol<simulationHp.cols());
+                    assert(dataCol<yPred.size());
                     this->simulationPPM.col(dataCol) << gatherDataALL.coeff(0,dest), gatherDataALL.coeff(1,dest), gatherDataALL.coeff(2,dest);
                     this->simulationHs.col(dataCol) << gatherDataALL.coeff(3,dest), gatherDataALL.coeff(4,dest), gatherDataALL.coeff(5,dest);
                     this->simulationHp.col(dataCol) << gatherDataALL.coeff(6,dest), gatherDataALL.coeff(7,dest), gatherDataALL.coeff(8,dest);
