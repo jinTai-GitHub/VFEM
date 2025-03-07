@@ -198,7 +198,7 @@ void makeOctree_obj001_2W6(OctreeVFEMmpi &octree){
 }
 
 void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
-    double rangeXYZ[6]={-100, 100, -100, 100, -50, 50};//注意对称一下 funSource用到了
+    double rangeXYZ[6]={-150, 150, -50, 50, -50, 50};//注意对称一下 funSource用到了
     double rangeObj001[6]={-10, 10,-50, 50, 50, 100};
 
     auto funSource = [&rangeXYZ](double x,double y,double z)->double{
@@ -210,7 +210,7 @@ void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
         return 1.0;};
 
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, funSource);
-    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 1.0, rangeObj001, 6, funObj002);
+    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)9, 0,1, rangeObj001, 6, funObj002);
     int64_t maxDepth=20; int64_t minDepth=4;
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
