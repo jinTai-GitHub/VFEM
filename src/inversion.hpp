@@ -271,7 +271,8 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         _logger->info("    正演伴随正演 forward simulation...");
         fx = targetPtr[0](x, yPred, yRes, matJacobi, grad_x);
         _logger->info("    找更新方向 GaussNewtonInvOnce ...");
-        GaussNewtonInvOnce(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
+        // GaussNewtonInvOnce(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
+        SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
         //初始点的导数值, 注意每一步必须为负的，要求必须是下降方向
         //正常情况下g^T*p < 0是必定满足的，这里需要注意是因为用解析表达式计算了
         _logger->info("    初始点的导数值 g_step ...");

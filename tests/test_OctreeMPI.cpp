@@ -468,6 +468,8 @@ void test_Obj001_multiPtMPI_localProcess_Inversion(OctreeVFEMmpi &octree, int &r
             octree.gatherModelInfo();
         }else if (task == -11 || task == -10) {//反演协同//-10对称矩阵，-11非对称矩阵
             NewtonInvOnce_MPI_local(task==-10);
+        }else if (task == SMWSOLVER::MPI_TASK_SOLVE_SYM || task == SMWSOLVER::MPI_TASK_SOLVE_NOTSYM) { //反演协同// 对称矩阵，非对称矩阵
+            SMWSOLVER::ShermanMorrisonWooduryInvOnceLocal(MPI_COMM_WORLD);
         }else{
             continue;
         }
