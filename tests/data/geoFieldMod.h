@@ -60,7 +60,7 @@ void readPolyons(const std::string &filename, std::vector<std::vector<Pointp2d>>
     polygons.clear();
     std::string line;
     std::vector<Pointp2d> polygon;
-    // int count=0;
+    int count=0;
     std::shared_ptr<spdlog::logger> logger=spdlog::get(GLOBAL_LOGGER_JINTAI);
     while (std::getline(file, line)){
         std::string word;
@@ -75,13 +75,12 @@ void readPolyons(const std::string &filename, std::vector<std::vector<Pointp2d>>
         }
         polygon.shrink_to_fit();
         polygons.push_back(polygon);
-        // if(count==1 || count==2){
-        //     logger->info("polygon {}:", count);
+        // if(count>=9){
         //     for (int i=0; i<polygon.size(); i++){
-        //         logger->info("polygon {}, x:{:.6f}, y:{:.6f}", i, polygon[i].x, polygon[i].y);
+        //         logger->info("polygon {},pt:{}, x:{:.6f}, y:{:.6f}", count,  i, polygon[i].x, polygon[i].y);
         //     }
         // }
-        // count++;
+        count++;
     }
 }
 bool pointInPolygon(const Pointp2d& testPoint, const std::vector<Pointp2d>& polygon) {

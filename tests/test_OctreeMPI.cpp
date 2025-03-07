@@ -46,8 +46,8 @@ void makeOctree_beautiful(OctreeVFEMmpi &octree){
     std::string dataFile = "./data/polys.txt";
     std::vector<std::vector<Pointp2d>> polygons;
     readPolyons(dataFile, polygons);
-    double rangeTerrin[6]={-2900, 2900, -100, 100, -1000, 2000};
-    double rangeFly[6]={-1500, 1500, -100, 100, -1000, 2000};
+    double rangeTerrin[6]={-2900, 2900, -50, 50, -1000, 2000};
+    double rangeFly[6]={-1500, 1500, -50, 50, -1000, 2000};
     auto funTerrin = [polygons](double x, double y, double z)->double{
         Pointp2d testPoint{x,z};
         if (pointInPolygon(testPoint, polygons[0]))return -1.0;
@@ -61,7 +61,9 @@ void makeOctree_beautiful(OctreeVFEMmpi &octree){
     auto funcECALL = [polygons](double x, double y, double z)->double{
         Pointp2d testPoint{x,z};
         if (not pointInPolygon(testPoint, polygons[0])) return 1e-6;
-        if (pointInPolygon(testPoint, polygons[1])) return 0.005;
+        if (pointInPolygon(testPoint, polygons[9]) || pointInPolygon(testPoint, polygons[11]) || pointInPolygon(testPoint, polygons[13])  || pointInPolygon(testPoint, polygons[14]) || pointInPolygon(testPoint, polygons[10])|| pointInPolygon(testPoint, polygons[12])) return 0.1; //Fe
+        if (pointInPolygon(testPoint, polygons[15]) || pointInPolygon(testPoint, polygons[16])) return 0.2; //Cu
+        if (pointInPolygon(testPoint, polygons[1]) || pointInPolygon(testPoint, polygons[17]) || pointInPolygon(testPoint, polygons[18])) return 0.005; //green
         if (pointInPolygon(testPoint, polygons[2])) return 0.002;
         if (pointInPolygon(testPoint, polygons[3])) return 0.01;
         if (pointInPolygon(testPoint, polygons[4])) return 0.02;
@@ -72,18 +74,31 @@ void makeOctree_beautiful(OctreeVFEMmpi &octree){
         return 0.01;
     };
 
-    octree.subdivideWithMetralFunc((uint64_t)10,(uint64_t)13, 1e-6, rangeFly, 6, funFlyLine);           
     octree.subdivideWithMetralFunc((uint64_t)10,(uint64_t)13, 0.01, rangeTerrin, 6, funTerrin);
+    octree.subdivideBalanced();
+    octree.subdivideWithMetralFunc((uint64_t)10,(uint64_t)12, 1e-6, rangeFly, 6, funFlyLine);
+
     int divIDs[]={2,4,6,8};
-    // int divIDs[2]={1,2};
     for(int idLayer = 0; idLayer<4; idLayer++){
         auto layerFunc = [polygons,idLayer,divIDs](double x, double y, double z)->double{
             Pointp2d testPoint{x,z};
             if (pointInPolygon(testPoint, polygons[divIDs[idLayer]]))return -1.0;
             return 1.0;};
-        octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)10, 0.0001, rangeTerrin, 6, layerFunc);
+        octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)10, 0.01, rangeTerrin, 6, layerFunc);
     }
-
+    octree.subdivideBalanced();
+    int divIDs2[]={9, 11, 13, 14,15, 16, 17, 18, 10,12}; //Fe-0-3, Cu4-5 //这些矿脉很窄，处理的时候多做平衡八叉树检查
+    for (int idLoop = 0; idLoop<3; idLoop++){
+        for(int idLayer = 0; idLayer<10; idLayer++){
+            auto layerFunc = [polygons,idLayer,divIDs2](double x, double y, double z)->double{
+                Pointp2d testPoint{x,z};
+                if (pointInPolygon(testPoint, polygons[divIDs2[idLayer]]))return -1.0;
+                return 1.0;};
+            octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)11, 0.6, rangeTerrin, 6, layerFunc);
+            octree.subdivideBalanced();
+        }   
+        octree.subdivideBalanced();
+    }
     int64_t maxDepth=20, minDepth=4;
     double ECtolerence = 1e-2;
     octree.subdivideByECcheck(ECtolerence, maxDepth, minDepth);
@@ -516,7 +531,7 @@ int main(int argc, char** argv) {
     bool runLOOP = false;
     bool isEvalAdjoint=true;
 
-    double halfXYZ = 1.0*std::pow(2,11);
+    double halfXYZ = 1.0*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
@@ -524,8 +539,8 @@ int main(int argc, char** argv) {
     OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
     octree.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     //设置网格
-    makeOctree_beautiful(octree);
-    // makeOctree_obj002_inv(octree);
+    // makeOctree_beautiful(octree);
+    makeOctree_obj002_inv(octree);
     if (rank == 0) { // output octree
         char *outGrid = "./outs/testOctree.vtk";
         octree.toVTKFile(outGrid);
