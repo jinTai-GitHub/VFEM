@@ -1,5 +1,6 @@
 #ifndef inversion_hpp
 #define inversion_hpp
+#include "ShermanMorrisonWoodury.hpp" //同路径下的ShermanMorrisonWoodury.hpp
 #include "base.h"
 #include "TimeCount.hpp"//时间统计
 #include "spdlog/spdlog.h"//日志库
@@ -220,6 +221,10 @@ int GaussNewtonInv(Foo &objFunc, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorX
     }//endInv
     return max_iterations;
 }
+
+
+
+
 
 
 /// @brief 

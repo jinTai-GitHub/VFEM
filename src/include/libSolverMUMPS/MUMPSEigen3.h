@@ -62,6 +62,7 @@ class MUMPSEigenSolver{
         void solve(Eigen::Map<Eigen::VectorXcd> xdelta, Eigen::Map<Eigen::VectorXcd> ydelta);
         void solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved, bool isMPI);
         void solve_host(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved);
+        bool solve_hostMatrix(Eigen::Map<Eigen::MatrixXcd> rhsMat);
         void solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved);
         void solve_local(); //host端输入rhs求解
         void analysisAndFactorization();
@@ -265,6 +266,43 @@ void MUMPSEigenSolver::solve_host(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved) {
     }
     //MUMPS auto save to ydelta_xsloved
 }
+
+bool MUMPSEigenSolver::solve_hostMatrix(Eigen::Map<Eigen::MatrixXcd> rhsMat){
+    this->id.ICNTL(20) = 0; 
+    this->id.ICNTL(21) = 0;
+    bool ifMeetError = false;
+    if (!this->isAnalysised || !this->isFactorised) {
+        if(this->_logger!=nullptr) {
+            this->_logger->error("MUMPS solver not initialized, please call initMPI() and setMatrixA() first.");
+        }else{
+            printf("MUMPS solver not initialized, please call initMPI() and setMatrixA() first.\n");
+        }
+        ifMeetError = true;
+        return ifMeetError;
+    }
+
+    if (this->myid == 0) {
+        this->id.nrhs = rhsMat.cols(); //set nrhs
+        this->id.lrhs = rhsMat.rows();
+        this->id.rhs = (ZMUMPS_COMPLEX*)rhsMat.data();//对的，列优先排序，内存上每列数据是连续的。
+    }
+
+    this->id.job = 3;//solve and save to rhs
+    zmumps_c(&this->id);
+    if (this->id.infog[0]<0) {
+        if(this->_logger!=nullptr) {
+            this->_logger->error(" (job {}, PROC {}) ERROR RETURN: INFOG(1)= {}, INFOG(2)= {}", this->id.job, this->myid, this->id.infog[0], this->id.infog[1]);
+            this->_logger->error("    An error has occured, please check error code returned by MUMPS.");
+        }else{
+            printf(" (job 3, PROC %d) ERROR RETURN: \tINFOG(1)= %d\n\t\t\t\tINFOG(2)= %d\n",
+            this->myid, this->id.infog[0], this->id.infog[1]);
+            printf("    An error has occured, please check error code returned by MUMPS.\n");
+        }
+        ifMeetError = true;
+    }
+    return ifMeetError;
+}
+
 inline void MUMPSEigenSolver::solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved)
 {
     this->solve_host(ydelta_xsloved);
