@@ -15,6 +15,7 @@ example/
 *.pvsm
 *.jpg
 *.svg
+*.tar
 # *.ipynb
 !.gitignore
 
