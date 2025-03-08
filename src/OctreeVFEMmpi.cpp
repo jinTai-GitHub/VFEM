@@ -1307,17 +1307,17 @@ void OctreeVFEMmpi::checkHangEdges(int *edgeTypeArr, uint64_t arrLen){
         {RIGHT, 1, 5, 9, 10, BACK, 2, 6, 10, 9}
         }; // 记载了12条棱边各自相关的面
     for (auto cellPtr : this->totalLeafCellPtr){
-        cellPtr->getNeighborCell(neighborCell, 6);
+        cellPtr->getNeighborCell(neighborCell, 6);//同深度的6个节点。不会返回更小的单元
         selfChildID = cellPtr->mortonCode & 0b111;
         //计算每个面是否是悬挂面
         for (int i = 0; i < 6; ++i) {
-            if (neighborCell[i] && neighborCell[i]->depth<cellPtr->depth ){
+            if (neighborCell[i] && neighborCell[i]->depth<cellPtr->depth ){//单元更大
                 isBiggerCell[i]=true;
-            }else{
+            }else{//单元同级// 不会是更小的
                 isBiggerCell[i]=false;
             }
         }//endfor
-        for (int i = 0; i < 12; ++i) {//检查12条棱边是不是悬挂边
+        for (int i = 0; i < 12; ++i) {//检查12条棱边是不是悬挂边。如果自己是悬挂面上的边对应两条边，标记为-2
             if(isBiggerCell[transFlag120[i][0]] && (selfChildID==transFlag120[i][1] || selfChildID==transFlag120[i][2])) {
                 edgeTypeArr[cellPtr->outerEdgePtr[i]->index] = -2;
                 continue;
@@ -1850,25 +1850,65 @@ void OctreeVFEMmpi::genConstraintWm()
     tripletList_x.reserve(this->modelSize);
     tripletList_y.reserve(this->modelSize);
     tripletList_z.reserve(this->modelSize);
+    bool cellisLeaf, cellisModCell;
+    uint64_t rowIDx=0, rowIDy=0, rowIDz=0;
+    double powerX, powerY, powerZ;
+
+    auto funcAddDirectTriplet = [&](uint64_t &rowID, std::vector<Eigen::Triplet<double>> &tripletList, OcTreeCell* cellPtr, OcTreeCell* neighborCell[], int DIRECTION, double power)->void{
+        bool hasNeighbor=false;
+        if(neighborCell[DIRECTION]!=NULL){//该方向有相邻单元
+            cellisLeaf =neighborCell[DIRECTION]->isLeaf();
+            cellisModCell = neighborCell[DIRECTION]->modIndex>=0;
+            //情况1     //本单元和相邻单元都是模型单元
+            if(cellisLeaf && cellisModCell){//正常情况大多是这样，内部的叶子单元
+                hasNeighbor = true;
+                tripletList.push_back(Eigen::Triplet<double>(rowID, cellPtr->modIndex, -1*powerX));
+                tripletList.push_back(Eigen::Triplet<double>(rowID, neighborCell[DIRECTION]->modIndex, 1*powerX));//
+            }//end neightbor type
+            //情况2
+            if(cellisLeaf && !cellisModCell){//叶子节点但是不是模型单元，则退出
+                return;
+            }//end neightbor type
+            //情况3 不是叶子,不是叶子也必定不是模型单元
+            if(!cellisLeaf){//不是叶子，检查它的叶子节点，重新分配权重
+                std::vector<OcTreeCell*> childsPtr;
+                for(int idchid = 0; idchid<8; idchid++){
+                    OcTreeCell* leafCell = neighborCell[DIRECTION]->childrenPtr[idchid];
+                    assert(leafCell->isLeaf());
+                    if(leafCell->modIndex>=0) childsPtr.push_back(leafCell);//如果叶子是模型单元，加入vector
+                }//end for travel childs.
+                if(childsPtr.size()>0){//有模型单元
+                    hasNeighbor = true;
+                    tripletList.push_back(Eigen::Triplet<double>(rowID, cellPtr->modIndex, -1*powerX));//本单元
+                    for(auto childCellptr : childsPtr){
+                        tripletList.push_back(Eigen::Triplet<double>(rowID, childCellptr->modIndex, 1*powerX/childsPtr.size()));//叶子邻居
+                    }//endfor
+                }//endif
+            }//end neightbor type
+        }//end if 该方向有相邻单元
+        if (hasNeighbor) rowID++;//本行有元素，行号+1
+    };//endFunc
+
     for(auto cellPtr : this->modCellsPtr){
-        //获取相邻单元
+        //获取相邻**同级别**单元
         cellPtr->getNeighborCell(neighborCell, 6);
-        //检测三个方向
-        //不为空，则本单元不在x方向边界，有相邻单元
+        powerX = 1.0/(cellPtr->halfSize.x);
+        powerY = 1.0/(cellPtr->halfSize.y);
+        powerZ = 1.0/(cellPtr->halfSize.z);
+        //检测三个方向,不为空，则本单元不在x方向边界，有相邻单元
         //不为负数说明相邻单元为模型单元
-        if(neighborCell[FaceIndex::RIGHT]!=NULL && neighborCell[FaceIndex::RIGHT]->modIndex>=0){
-            tripletList_x.push_back(Eigen::Triplet<double>(cellPtr->modIndex, cellPtr->modIndex, -1));
-            tripletList_x.push_back(Eigen::Triplet<double>(cellPtr->modIndex, neighborCell[FaceIndex::RIGHT]->modIndex, 1));
-        }
-        if(neighborCell[FaceIndex::BACK]!=NULL && neighborCell[FaceIndex::BACK]->modIndex>=0){
-            tripletList_y.push_back(Eigen::Triplet<double>(cellPtr->modIndex, cellPtr->modIndex, -1));
-            tripletList_y.push_back(Eigen::Triplet<double>(cellPtr->modIndex, neighborCell[FaceIndex::BACK]->modIndex, 1));
-        }
-        if(neighborCell[FaceIndex::TOP]!=NULL && neighborCell[FaceIndex::TOP]->modIndex>=0){
-            tripletList_z.push_back(Eigen::Triplet<double>(cellPtr->modIndex, cellPtr->modIndex, -1));
-            tripletList_z.push_back(Eigen::Triplet<double>(cellPtr->modIndex, neighborCell[FaceIndex::TOP]->modIndex, 1));
-        }
-    }
+        funcAddDirectTriplet(rowIDx, tripletList_x, cellPtr, neighborCell, FaceIndex::RIGHT, powerX);
+        funcAddDirectTriplet(rowIDy, tripletList_y, cellPtr, neighborCell, FaceIndex::BACK, powerY);
+        funcAddDirectTriplet(rowIDz, tripletList_z, cellPtr, neighborCell, FaceIndex::TOP, powerZ);
+        // if(neighborCell[FaceIndex::BACK]!=NULL && neighborCell[FaceIndex::BACK]->modIndex>=0){
+        //     tripletList_y.push_back(Eigen::Triplet<double>(cellPtr->modIndex, cellPtr->modIndex, -1));
+        //     tripletList_y.push_back(Eigen::Triplet<double>(cellPtr->modIndex, neighborCell[FaceIndex::BACK]->modIndex, 1));
+        // }
+        // if(neighborCell[FaceIndex::TOP]!=NULL && neighborCell[FaceIndex::TOP]->modIndex>=0){
+        //     tripletList_z.push_back(Eigen::Triplet<double>(cellPtr->modIndex, cellPtr->modIndex, -1));
+        //     tripletList_z.push_back(Eigen::Triplet<double>(cellPtr->modIndex, neighborCell[FaceIndex::TOP]->modIndex, 1));
+        // }
+    }//end travel cells
     //生成矩阵
     this->matWmTWm.resize(this->modelSize, this->modelSize);
     this->matWmTWm_diff1_x.resize(this->modelSize, this->modelSize);
@@ -2612,8 +2652,6 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             if (rank == 0) {//主线程汇总数据
                 Eigen::MatrixXcd gatherDataALL(10, size);
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, gatherDataALL.data(), gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
-                //光标向上移动N行 https://tldp.org/HOWTO/Bash-Prompt-HOWTO/x361.html 
-                // \r光标回到行首
                 auto xyzToAngle = [](Eigen::Vector3d &xyz)->void{
                     double theta = std::atan2(xyz(2), std::sqrt(xyz(0)*xyz(0)+xyz(1)*xyz(1)));
                     double phi = std::atan2(xyz(1), xyz(0));
@@ -2624,6 +2662,7 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                 for (uint64_t dest = 0; dest < size; dest++){
                     if(!mumpsSolver.isProvideRhs[dest]) break;//如果不提供数据，就不用循环了
                     int dataCol = idFreq*this->multiSourceNum+idPt+dest;
+                    int sourceCol = idPt+dest;//第几个源位置
                     assert(gatherDataALL.rows()==10);
                     assert(gatherDataALL.cols()>=dest+1);
                     assert(dataCol<simulationPPM.cols());
@@ -2634,19 +2673,19 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                     this->simulationHs.col(dataCol) << gatherDataALL.coeff(3,dest), gatherDataALL.coeff(4,dest), gatherDataALL.coeff(5,dest);
                     this->simulationHp.col(dataCol) << gatherDataALL.coeff(6,dest), gatherDataALL.coeff(7,dest), gatherDataALL.coeff(8,dest);
                     this->yPred.coeffRef(dataCol) = gatherDataALL.coeff(9,dest);
-                    tempDir_T=this->multiSource_Dir.col(dataCol);
+                    tempDir_T=this->multiSource_Dir.col(sourceCol);//源数据只有multiSourceNum个，所以需要取模
                     xyzToAngle(tempDir_T);
-                    tempDir_R=this->multiTarget_Dir.col(dataCol);
+                    tempDir_R=this->multiTarget_Dir.col(sourceCol);
                     xyzToAngle(tempDir_R);
                     // logger info
                     this->logger->trace("{:6d}/{:6d} pt, {:6.2f} ppm(y.r), {:6.2f} ppm(y.i), {:8.3e} A/m(y.r), {:8.3e} A/m(y.i), {:8.3e} A/m(Hp.r), {:8.3e} A/m(Hp.i), ({:.1f},{:.1f},{:.1f}), ({:.1f},{:.1f},{:.1f})",
-                        idPt+dest, this->yPred.size(),
-                        this->multiTarget_Dir.col(dataCol).dot(this->simulationPPM.col(dataCol)).real(),
-                        this->multiTarget_Dir.col(dataCol).dot(this->simulationPPM.col(dataCol)).imag(),
+                        dataCol, this->yPred.size(),
+                        this->multiTarget_Dir.col(sourceCol).dot(this->simulationPPM.col(dataCol)).real(),
+                        this->multiTarget_Dir.col(sourceCol).dot(this->simulationPPM.col(dataCol)).imag(),
                         this->yPred.coeffRef(dataCol).real(), 
                         this->yPred.coeffRef(dataCol).imag(),
-                        this->multiSource_Dir.col(dataCol).dot(this->simulationHp.col(dataCol)).real(),
-                        this->multiSource_Dir.col(dataCol).dot(this->simulationHp.col(dataCol)).imag(),
+                        this->multiSource_Dir.col(sourceCol).dot(this->simulationHp.col(dataCol)).real(),
+                        this->multiSource_Dir.col(sourceCol).dot(this->simulationHp.col(dataCol)).imag(),
                         tempDir_T(0),tempDir_T(1),tempDir_T(2),
                         tempDir_R(0),tempDir_R(1),tempDir_R(2)
                         );

@@ -638,6 +638,8 @@ void OcTreeCell::getTransFromMat_new(Eigen::SparseMatrix<double> &modifiedMat, s
         // 检测邻接单元以及其状态
     assert(totalEdgesPtr.size()==0);
     OcTreeCell* neighborCell[6];
+    // 获取和本单元相邻的6个单元指针，返回值可能为null(本单元在边界上),否则指向邻居单元,邻居单元可能是比本单元大的单元，不会返回更小的单元
+    //也就是说可能返回的不是叶子节点，而是叶子节点的父节点，而这个父节点和本节点的深度相同
     this->getNeighborCell(neighborCell, 6);
     bool isAddedFace[6]; //本单元是否添加过面中心,记载了6个面是否有增加面棱边
     std::array<BinEdge*, 12> addEdgesPtr;
@@ -652,7 +654,7 @@ void OcTreeCell::getTransFromMat_new(Eigen::SparseMatrix<double> &modifiedMat, s
     for (int i = 0; i < 6; ++i) {
         if (neighborCell[i] && neighborCell[i]->depth<this->depth ){
             isBiggerCell[i]=true;
-        }else{
+        }else{//不存在单元，或者邻居单元深度等于本单元。不存在悬挂
             isBiggerCell[i]=false;
         }
     }

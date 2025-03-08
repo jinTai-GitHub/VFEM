@@ -37,6 +37,7 @@ typedef std::complex<double> COMPLEX128_t;
 class MUMPSEigenSolver{
     public:
         std::shared_ptr<spdlog::logger> _logger=nullptr;
+        bool isInstance =false; //是否已经初始化了MUMPS实例
         int mpiInit_state = false;
         int myid, ierr, nprocs; //MPI进程号和总进程数
         int argc= NULL;
@@ -78,6 +79,7 @@ MUMPSEigenSolver::MUMPSEigenSolver(const bool &isSymmetric){
     }else{this->id.sym=0; //sym=0 ,当作非对称矩阵算，暂时先这样 sym=2,对称的只输入一半
     }
     this->id.job=JOB_INIT;
+    this->isInstance = true;
     zmumps_c(&this->id); //初始化前必须设置前面的三个参数
 };
 
@@ -102,12 +104,19 @@ void MUMPSEigenSolver::mumpsInit(MPI_Comm mpiComm, const bool &isSymmetric){
     MPI_Comm_rank(mpiComm, &this->myid);//获取进程号
     MPI_Comm_size(mpiComm, &this->nprocs);//获取进程数
     //5.1.4 Control of parallelism (COMM, PAR)
+    //set 3 component
+    if (this->isInstance){
+        this->id.job=JOB_END;//结束
+        zmumps_c(&this->id);
+        this->isInstance = false;
+    }
     this->id.comm_fortran=MPI_Comm_c2f(mpiComm);
     this->id.par=1; //par==1, host参与求解； par==0, host不参与求解(大规模推荐)
     if(isSymmetric){this->id.sym=2; //sym=0 ,当作非对称矩阵算，暂时先这样 sym=2,对称的只输入一半
     }else{this->id.sym=0; //sym=0 ,当作非对称矩阵算，暂时先这样 sym=2,对称的只输入一半
     }
     this->id.job=JOB_INIT;
+    this->isInstance = true;
     zmumps_c(&this->id); //初始化前必须设置前面的三个参数
 }
 
@@ -435,7 +444,7 @@ void MUMPSEigenSolver::analysisAndFactorization(){
     }else{
         this->isAnalysised = true;
     }
-
+    assert(this->isAnalysised);//必须分析成功才继续运行
     if (this->_logger != nullptr && this->myid == 0) this->_logger->info("zmumps_c job=2 factorising...");
     MPI_Barrier(MPI_COMM_WORLD);
     this->id.job = 2;

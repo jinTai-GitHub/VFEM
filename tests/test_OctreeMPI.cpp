@@ -198,7 +198,7 @@ void makeOctree_obj001_2W6(OctreeVFEMmpi &octree){
 }
 
 void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
-    double rangeXYZ[6]={-120, 120, -120, 120, -50, 50};//注意对称一下 funSource用到了
+    double rangeXYZ[6]={-110, 110, -110, 110, -50, 50};//注意对称一下 funSource用到了
     double rangeObj001[6]={-10, 10,-50, 50, 50, 100};
 
     auto funSource = [&rangeXYZ](double x,double y,double z)->double{
@@ -477,6 +477,40 @@ void test_Obj001_multiPtMPI_localProcess_Inversion(OctreeVFEMmpi &octree, int &r
     printf("Process %d finished.\n", rank);
 }
 
+
+void smallTest(){//可以随时删除
+    static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+    double halfXYZ = 2;
+    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
+    vec3 center(0., 0., 0.);
+    int64_t maxDepth=6;//6
+    int64_t minDepth=1;
+    _logger->info("generate small octree...");
+    OctreeVFEMmpi octree(center, 1e-6, halfSize, maxDepth, minDepth);
+    _logger->info("generate small octree... finished");
+    _logger->info("suddivide one cell...");
+    octree.root->childrenPtr[1]->subdivide(3, 2);
+    _logger->info("suddivide one cell... finished");
+    // _logger->info("toVTKFile...");
+    // octree.toVTKFile("./outs/smallTestOctree.vtk");
+    // _logger->info("toVTKFile... finished");
+    _logger->info("getNeighborCell...");
+    OcTreeCell* neighborCell[6];//指针数组
+    octree.root->childrenPtr[0]->getNeighborCell(neighborCell, 6);
+    _logger->info("print neighborCell...");
+    for(int i=0; i<6; i++){
+        if (neighborCell[i] != nullptr) {
+            _logger->info("neighborCell {}, depth:{},  is {}", i, neighborCell[i]->depth, neighborCell[i]->mortonCode);
+            if (neighborCell[i]->childrenPtr!= nullptr) {
+                for(int j=0; j<8; j++){
+                    _logger->info("child {}, depth:{}, is {}", i,neighborCell[i]->childrenPtr[j]->depth,  neighborCell[i]->childrenPtr[j]->mortonCode);
+                }
+            }
+        }
+    }
+}
+
+
 int main(int argc, char** argv) {
     //===============================================================
     // spd logger 创建一个文件输出目标 #include "spdlog/sinks/basic_file_sink.h"
@@ -496,6 +530,7 @@ int main(int argc, char** argv) {
     MPI_Init(NULL, NULL);
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
+    if (rank==0){smallTest();}
     //===============================================================
     //info
     if (rank==0){

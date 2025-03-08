@@ -66,7 +66,8 @@ class OcTreeCell{
     std::list<Point*> containPointsPtr; //节点包含的点
     OcTreeCell** childrenPtr; //不一定会有,用动态数组,8个子节点的指针，每个都是动态变量
     OcTreeCell* parent; //end public
-    int64_t modIndex,totalIndex; //记录本单元在模型单元/全部单元中的编号。modeIndex==-1,表示本单元不是模型单元
+    int64_t modIndex=-20250308; //modeIndex==-1,表示本单元不是模型单元。初始一个值免得出问题
+    int64_t totalIndex; //记录本单元在模型单元/全部单元中的编号。
 
     std::array<vec3*, 8> vertexPtr; //节点包含的8个顶点
     std::array<BinEdge*, 12> outerEdgePtr; //节点包含的12条边

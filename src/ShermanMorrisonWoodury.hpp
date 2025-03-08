@@ -34,7 +34,7 @@ namespace SMWSOLVER {
             this->comm = comm;
             this->rank = MPI_Comm_rank(comm, &this->rank);
             this->size = MPI_Comm_size(comm, &this->size);
-            this->mumpsSolver = MUMPSEigenSolver(comm, this->isSymmetric);
+            this->mumpsSolver = MUMPSEigenSolver(comm, true);
         };
         ShermanMorrisonWoodury(Eigen::SparseMatrix<matDataType> &matSimpleA_UPPERVIEW,
             Eigen::MatrixX<matDataType> &matDifficultU,
@@ -64,7 +64,9 @@ namespace SMWSOLVER {
         //全部节点同时呼叫
         //step01 solve eq01 && eq02: matSimpleA * vecX1 = rhs, matSimpleA * matX2 =matDifficultU
         bool ifmeetError=false;
+        this->_logger->info("SWMSolver::analysisAndFactorization");
         this->mumpsSolver.analysisAndFactorization();
+        this->_logger->info("SWMSolver::analysisAndFactorization done!");
         int rows = rhs.rows();
         int cols = rhs.cols();
         int rowOfMatU = this->_matDifficultU.rows();
@@ -74,6 +76,7 @@ namespace SMWSOLVER {
         rhsX1andX2.block(0, 0, rows, cols) = rhs;
         rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU) = this->_matDifficultU;
         //哎，这里数据类型还是限制了必须为complex128t
+        this->_logger->info("SWMSolver::solve solve eq01 && eq02, total cols:{}", rhsX1andX2.cols());
         if(this->mumpsSolver.solve_hostMatrix(Eigen::Map<Eigen::MatrixXcd>(rhsX1andX2.data(), rhsX1andX2.rows(), rhsX1andX2.cols()))){
             if(this->_logger!=nullptr) {
                 this->_logger->error("ShermanMorrisonWoodury::solve step01: An error has occured, please check error code returned by MUMPS.");
@@ -86,7 +89,7 @@ namespace SMWSOLVER {
         // out is [vecX1,matX2] saved in rhsX1andX2;
         //step02 solve eq03: matSimpleA * vecX3 = matDifficultVt
     
-        this->mumpsSolver.mumpsInit(this->comm, this->isSymmetric);
+        // this->mumpsSolver.mumpsInit(this->comm, this->isSymmetric); //如果要在已经有实例的基础上call job=-1, 必须先call job=-2
         Eigen::SparseMatrix<COMPLEX128_t> eq3MatA = (Eigen::MatrixXd::Identity(colOfMatU, colOfMatU)+this->_matDifficultVt*rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU)).sparseView();
         eq3MatA.makeCompressed();
         this->mumpsSolver.sparseMatrix = eq3MatA.triangularView<Eigen::Upper>().cast<COMPLEX128_t>();
@@ -110,6 +113,7 @@ namespace SMWSOLVER {
     {
         this->mumpsSolver.analysisAndFactorization(); //step01
         this->mumpsSolver.solve_local();
+
         this->mumpsSolver.analysisAndFactorization(); //step02
         this->mumpsSolver.solve_local();
     }
@@ -143,14 +147,28 @@ namespace SMWSOLVER {
         matSimpleAUpper.makeCompressed();
         MPI_Comm comm = MPI_COMM_WORLD;
         ShermanMorrisonWoodury<COMPLEX128_t> SMWsolver(matSimpleAUpper, difficultU, difficultVt, comm);
+        _logger->info("rank {} init SMWsolver done", rank);
         Eigen::MatrixXcd rhsMat = vecNegativeGrad.cast<COMPLEX128_t>();
+        MPI_Barrier(comm);
         SMWsolver.solveHost(rhsMat); //solved deltaX saved in vecNegativeGrad
         vecUpdateDx_k = rhsMat;
     }
     void ShermanMorrisonWooduryInvOnceLocal(MPI_Comm comm)
     {
-        ShermanMorrisonWoodury<COMPLEX128_t> SMWsolver(comm); //local solver
-        SMWsolver.solveLocal(); //solved deltaX saved in vecNegativeGrad
+        static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+        int rank,size;
+        MPI_Comm_rank(comm, &rank);
+        MPI_Comm_size(comm, &size);
+        bool IsSymmetric = true;
+        MUMPSEigenSolver mumpsSolver(comm, IsSymmetric);//创建求解器实例//全部的processor都需要创建
+        mumpsSolver.analysisAndFactorization();//step 01 // eq01 eq02
+        mumpsSolver.solve_local();
+        mumpsSolver.analysisAndFactorization();//step 02 // eq03
+        mumpsSolver.solve_local();
+        // ShermanMorrisonWoodury<COMPLEX128_t> SMWsolver(comm); //local solver
+        // _logger->info("rank {} init SMWsolver done", rank);
+        // MPI_Barrier(comm);
+        // SMWsolver.solveLocal(); //solved deltaX saved in vecNegativeGrad
     }
     
 }// end namespace ShermanMorrisonWoodury
