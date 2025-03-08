@@ -198,7 +198,7 @@ void makeOctree_obj001_2W6(OctreeVFEMmpi &octree){
 }
 
 void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
-    double rangeXYZ[6]={-150, 150, -50, 50, -50, 50};//注意对称一下 funSource用到了
+    double rangeXYZ[6]={-120, 120, -120, 120, -50, 50};//注意对称一下 funSource用到了
     double rangeObj001[6]={-10, 10,-50, 50, 50, 100};
 
     auto funSource = [&rangeXYZ](double x,double y,double z)->double{
@@ -425,7 +425,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         octree.logger->info("setInvInitModel...");
         octree.setInvInitModel(XRef);//设置初始模型
         octree.logger->info("setlambda...");
-        octree.setlambda(1000.0, 1000.0, 1000.0, 1000.0);
+        octree.setlambda(1.0, 1.0, 1.0, 1.0);
         Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);
         octree.getModel(XReal);
         bool saveInvStep = true;

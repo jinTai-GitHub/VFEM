@@ -264,6 +264,7 @@ void MUMPSEigenSolver::solve_host(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved) {
             printf("    An error has occured, please check error code returned by MUMPS.\n");
         }
     }
+    assert(error==0 && "An error has occured, please check error code returned by MUMPS.");
     //MUMPS auto save to ydelta_xsloved
 }
 
@@ -300,6 +301,7 @@ bool MUMPSEigenSolver::solve_hostMatrix(Eigen::Map<Eigen::MatrixXcd> rhsMat){
         }
         ifMeetError = true;
     }
+    assert(ifMeetError==false);
     return ifMeetError;
 }
 
@@ -356,6 +358,7 @@ inline void MUMPSEigenSolver::solve(Eigen::Map<Eigen::VectorXcd> ydelta_xsloved,
             this->myid, this->id.infog[0], this->id.infog[1]);
             printf("    An error has occured, please check error code returned by MUMPS.\n");
         }
+        assert(this->id.infog[0]>=0);//求解成功才继续运行
     }
 }
 void MUMPSEigenSolver::analysisAndFactorization(){
@@ -447,6 +450,7 @@ void MUMPSEigenSolver::analysisAndFactorization(){
     }else{
         this->isFactorised = true;
     }
+    assert(this->isAnalysised && this->isFactorised);//必须分析分解成功才继续运行
     // this->id.job = 4;
     // zmumps_c(&this->id);
     // this->isAnalysised = true;
