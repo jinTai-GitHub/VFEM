@@ -20,6 +20,7 @@
 #include <list>
 #include <array>
 #include <functional> // std::function
+#include <bitset>
 
 typedef std::complex<double> COMPLEX128_t;
 

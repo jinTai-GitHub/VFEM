@@ -510,6 +510,28 @@ void smallTest(){//可以随时删除
     }
 }
 
+bool testSolver(){
+    static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+    
+    int rank,size;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, true);//创建求解器实例//全部的processor都需要创建
+    if (rank==0){
+        _logger->info("testSolver...");
+        Eigen::SparseMatrix<COMPLEX128_t> spMat(10000, 10000);
+        spMat.setIdentity();
+        mumpsSolver.sparseMatrix = spMat.triangularView<Eigen::Upper>();
+        mumpsSolver.analysisAndFactorization();//step 01 // eq01 eq02
+        _logger->info("testSolver... finished");
+    }else{
+        mumpsSolver.analysisAndFactorization();//step 01 // eq01 eq02
+    }
+    
+    return true;
+}
+
+
 
 int main(int argc, char** argv) {
     //===============================================================
@@ -531,6 +553,7 @@ int main(int argc, char** argv) {
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     if (rank==0){smallTest();}
+    testSolver();
     //===============================================================
     //info
     if (rank==0){

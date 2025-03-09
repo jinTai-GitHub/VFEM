@@ -1853,17 +1853,37 @@ void OctreeVFEMmpi::genConstraintWm()
     bool cellisLeaf, cellisModCell;
     uint64_t rowIDx=0, rowIDy=0, rowIDz=0;
     double powerX, powerY, powerZ;
-
-    auto funcAddDirectTriplet = [&](uint64_t &rowID, std::vector<Eigen::Triplet<double>> &tripletList, OcTreeCell* cellPtr, OcTreeCell* neighborCell[], int DIRECTION, double power)->void{
+    // 在函数外部声明 funCrecursion，才能实现递归调用
+    auto funCrecursion = [](auto self, uint64_t &rowID, OcTreeCell* currentCellPtr, std::vector<Eigen::Triplet<double>> &tripletList, double CurPower)->bool{
+        if (currentCellPtr->isLeaf() && currentCellPtr->modIndex>=0){
+            tripletList.push_back(Eigen::Triplet<double>(rowID, currentCellPtr->modIndex, 1*CurPower));
+            return true;
+        }
+        if (!currentCellPtr->isLeaf()){
+            int count=0;
+            std::vector<Eigen::Triplet<double>> subTripletList;
+            for(int idchid = 0; idchid<8; idchid++){
+                count += self(self, rowID, currentCellPtr->childrenPtr[idchid], subTripletList, CurPower);
+            }
+            if(count>0){
+                for (auto &triplet : subTripletList){
+                    tripletList.push_back(Eigen::Triplet<double>(triplet.row(), triplet.col(), triplet.col()/count));
+                }//把元素加到当前三元组中
+                return true;
+            }// else return false;
+        }//end if
+        return false; //case 1 不是模型单元，case 2 不包含模型单元， 退出
+    }; //end funCrecursion
+    auto funcAddDirectTriplet = [&funCrecursion](uint64_t &rowID, std::vector<Eigen::Triplet<double>> &tripletList, OcTreeCell* cellPtr, OcTreeCell* neighborCell[], int DIRECTION, double power)->void{
         bool hasNeighbor=false;
         if(neighborCell[DIRECTION]!=NULL){//该方向有相邻单元
-            cellisLeaf =neighborCell[DIRECTION]->isLeaf();
-            cellisModCell = neighborCell[DIRECTION]->modIndex>=0;
+            bool cellisLeaf =neighborCell[DIRECTION]->isLeaf();
+            bool cellisModCell = neighborCell[DIRECTION]->modIndex>=0;
             //情况1     //本单元和相邻单元都是模型单元
             if(cellisLeaf && cellisModCell){//正常情况大多是这样，内部的叶子单元
                 hasNeighbor = true;
-                tripletList.push_back(Eigen::Triplet<double>(rowID, cellPtr->modIndex, -1*powerX));
-                tripletList.push_back(Eigen::Triplet<double>(rowID, neighborCell[DIRECTION]->modIndex, 1*powerX));//
+                tripletList.push_back(Eigen::Triplet<double>(rowID, cellPtr->modIndex, -1*power));
+                tripletList.push_back(Eigen::Triplet<double>(rowID, neighborCell[DIRECTION]->modIndex, 1*power));//
             }//end neightbor type
             //情况2
             if(cellisLeaf && !cellisModCell){//叶子节点但是不是模型单元，则退出
@@ -1871,24 +1891,16 @@ void OctreeVFEMmpi::genConstraintWm()
             }//end neightbor type
             //情况3 不是叶子,不是叶子也必定不是模型单元
             if(!cellisLeaf){//不是叶子，检查它的叶子节点，重新分配权重
-                std::vector<OcTreeCell*> childsPtr;
-                for(int idchid = 0; idchid<8; idchid++){
-                    OcTreeCell* leafCell = neighborCell[DIRECTION]->childrenPtr[idchid];
-                    assert(leafCell->isLeaf());
-                    if(leafCell->modIndex>=0) childsPtr.push_back(leafCell);//如果叶子是模型单元，加入vector
-                }//end for travel childs.
-                if(childsPtr.size()>0){//有模型单元
+                OcTreeCell* curDepthCell = neighborCell[DIRECTION]; //当前同级相邻单元
+                bool containModCells = funCrecursion(funCrecursion, rowID, curDepthCell, tripletList, power);//如果里面有模型单元，返回true，加上本单元
+                if (containModCells){//如果里面有模型单元，返回true，加上本单元
                     hasNeighbor = true;
-                    tripletList.push_back(Eigen::Triplet<double>(rowID, cellPtr->modIndex, -1*powerX));//本单元
-                    for(auto childCellptr : childsPtr){
-                        tripletList.push_back(Eigen::Triplet<double>(rowID, childCellptr->modIndex, 1*powerX/childsPtr.size()));//叶子邻居
-                    }//endfor
-                }//endif
+                    tripletList.push_back(Eigen::Triplet<double>(rowID, cellPtr->modIndex, -1*power));
+                }//else 相邻单元的子节点，没有模型单元，则不添加
             }//end neightbor type
         }//end if 该方向有相邻单元
         if (hasNeighbor) rowID++;//本行有元素，行号+1
     };//endFunc
-
     for(auto cellPtr : this->modCellsPtr){
         //获取相邻**同级别**单元
         cellPtr->getNeighborCell(neighborCell, 6);
@@ -1900,21 +1912,21 @@ void OctreeVFEMmpi::genConstraintWm()
         funcAddDirectTriplet(rowIDx, tripletList_x, cellPtr, neighborCell, FaceIndex::RIGHT, powerX);
         funcAddDirectTriplet(rowIDy, tripletList_y, cellPtr, neighborCell, FaceIndex::BACK, powerY);
         funcAddDirectTriplet(rowIDz, tripletList_z, cellPtr, neighborCell, FaceIndex::TOP, powerZ);
-        // if(neighborCell[FaceIndex::BACK]!=NULL && neighborCell[FaceIndex::BACK]->modIndex>=0){
-        //     tripletList_y.push_back(Eigen::Triplet<double>(cellPtr->modIndex, cellPtr->modIndex, -1));
-        //     tripletList_y.push_back(Eigen::Triplet<double>(cellPtr->modIndex, neighborCell[FaceIndex::BACK]->modIndex, 1));
-        // }
-        // if(neighborCell[FaceIndex::TOP]!=NULL && neighborCell[FaceIndex::TOP]->modIndex>=0){
-        //     tripletList_z.push_back(Eigen::Triplet<double>(cellPtr->modIndex, cellPtr->modIndex, -1));
-        //     tripletList_z.push_back(Eigen::Triplet<double>(cellPtr->modIndex, neighborCell[FaceIndex::TOP]->modIndex, 1));
-        // }
     }//end travel cells
     //生成矩阵
     this->matWmTWm.resize(this->modelSize, this->modelSize);
-    this->matWmTWm_diff1_x.resize(this->modelSize, this->modelSize);
-    this->matWmTWm_diff1_y.resize(this->modelSize, this->modelSize);
-    this->matWmTWm_diff1_z.resize(this->modelSize, this->modelSize);
+    this->matWmTWm_diff1_x.resize(rowIDx, this->modelSize);
+    this->matWmTWm_diff1_y.resize(rowIDy, this->modelSize);
+    this->matWmTWm_diff1_z.resize(rowIDz, this->modelSize);
     this->matWmTWm.setIdentity();
+
+    // this->matWmTWm_diff1_x.resize(this->modelSize, this->modelSize);
+    // this->matWmTWm_diff1_y.resize(this->modelSize, this->modelSize);
+    // this->matWmTWm_diff1_z.resize(this->modelSize, this->modelSize);
+    // this->matWmTWm_diff1_x.setIdentity();
+    // this->matWmTWm_diff1_y.setIdentity();
+    // this->matWmTWm_diff1_z.setIdentity();
+
     this->matWmTWm_diff1_x.setZero();
     this->matWmTWm_diff1_y.setZero();
     this->matWmTWm_diff1_z.setZero();
