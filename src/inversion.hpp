@@ -258,7 +258,8 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     std::vector<Scalar> m_fx;//记录前past次迭代的目标函数值
     m_fx.reserve(fpast);
     Scalar m_gnorm; //梯度模长
-    Scalar epsilon = 1e-5; //CONV test 梯度
+    // Scalar epsilon = 1e-5; //CONV test 梯度
+    Scalar epsilon = 1e-15;
     Scalar epsilon_rel = 1e-5;//CONV test 梯度
     Scalar delta = 1e-5;//CONV test 函数值
     //start Loop
@@ -273,40 +274,44 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         _logger->info("    找更新方向 GaussNewtonInvOnce ...");
         // GaussNewtonInvOnce(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
         SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
-        //初始点的导数值, 注意每一步必须为负的，要求必须是下降方向
-        //正常情况下g^T*p < 0是必定满足的，这里需要注意是因为用解析表达式计算了
-        _logger->info("    初始点的导数值 g_step ...");
+        // 初始点的导数值, 注意每一步必须为负的，要求必须是下降方向
+        // 正常情况下g^T*p < 0是必定满足的，这里需要注意是因为用解析表达式计算了
         g_step = grad_x.adjoint().dot(updateDx_k).real(); //g_step must < 0
-
-        //寻找步长stp
+        _logger->info("    初始点 x^k 的导数值 g_step = {}", g_step);
+        // 寻找步长stp
         lsParam.reset_ls();
         stp= 1.0;
-        _logger->info("    寻找步长 search stp...");
+        _logger->info("    线搜索步长 search now fx_0: {:.6f}, stp_0:{:.6f}...", fx, stp);
         for (int idx=0; idx<lsParam.max_linesearch;idx++){
-            //检测并更新步长
+            // 检测并更新步长
+            _logger->info("    DCSRCH FLAG : {}...", lsParam.isFG_DCSRCH());
             DCSRCH(&stp, &fx, &g_step, &lsParam.ftol, &lsParam.gtol, &lsParam.xtol, lsParam.task, &lsParam.stpmin, &lsParam.stpmax, lsParam.isave, lsParam.dsave);
-            //计算新步长处的目标函数值
-            if(lsParam.isFG_DCSRCH()){
+            _logger->info("    线搜索步长 now fx_{}: {:.6f}, stp_{}: {:.6f}...", idx+1, fx, idx+1, stp);
+            _logger->info("    DCSRCH FLAG : {}...", lsParam.isFG_DCSRCH());
+            // 计算新步长stp处的目标函数值
+            if(!lsParam.isFG_DCSRCH()){
                 fx = targetPtr[0](x+stp*updateDx_k, yPred, yRes, matJacobi, grad_x);
                 g_step = grad_x.adjoint().dot(updateDx_k).real();
             }else{
                 break;
             }
-        }//end DCSRCH
-        x += stp*updateDx_k;//模型更新
-        xInvLogs.push_back(x);//记录模型参数
-        if (isSaveSteps){//让targetPtr记录反演过程中的结果
+        } // end DCSRCH
+        _logger->info("    线搜索步长完成 search done fx: {:.6f}, stp: {:.6f}...", fx, stp);
+        _logger->info("    模型更新 x += stp*updateDx_k ...");
+        x += stp*updateDx_k; // 模型更新
+        xInvLogs.push_back(x); // 记录模型参数
+        if (isSaveSteps){ // 让targetPtr记录反演过程中的结果
             _logger->info("    保存本次迭代 saveSteps...");
             targetPtr[0].saveSteps(xInvLogs, k);
         }
         m_gnorm = grad_x.norm();
         // Convergence test -- gradient
-        _logger->info("    收敛性测试 梯度 Convergence test -- gradient ...");
+        _logger->info("    收敛性测试 梯度测试 Convergence test -- gradient ...");
         if (m_gnorm <= epsilon || m_gnorm <= epsilon_rel * x.norm())
         {
             _logger->info("    收敛性测试 梯度 grad_x.norm() = {}", m_gnorm);
-            _logger->info("    收敛性测试 通过 梯度 epsilon = {}, m_gnorm <= epsilon:{}", epsilon, m_gnorm <= epsilon);
-            _logger->info("    收敛性测试 通过 梯度 epsilon_rel * x.norm() = {}, m_gnorm <= epsilon_rel * x.norm():{}", epsilon_rel * x.norm(), m_gnorm <= epsilon_rel * x.norm());
+            _logger->info("    收敛性测试 通过 梯度 epsilon = {}, condition:  m_gnorm <= epsilon:{}", epsilon, m_gnorm <= epsilon);
+            _logger->info("    收敛性测试 通过 梯度 epsilon_rel * x.norm() = {}, condition:  m_gnorm <= epsilon_rel * x.norm():{}", epsilon_rel * x.norm(), m_gnorm <= epsilon_rel * x.norm());
             return k;
         }
         // Convergence test -- objective function value
@@ -315,7 +320,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             const Scalar fxd = m_fx[k % fpast];
             if (k >= fpast && std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1))){
                 _logger->info("    收敛性测试 目标函数值 (记录过去函数值数量) fpast = {}/k={}", fpast, k);
-                _logger->info("    收敛性测试 目标函数值  (过去的值) fxd = {}, 当前的值 fx = {}", fxd, fx);
+                _logger->info("    收敛性测试 目标函数值 (过去的值) fxd = {}, 当前的值 fx = {}", fxd, fx);
                 _logger->info("    收敛性测试 目标函数值 (记录过去函数值数量) std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1)): {}", std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1)));
                 return k;
             }

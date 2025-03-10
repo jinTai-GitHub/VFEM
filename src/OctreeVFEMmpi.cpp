@@ -1828,12 +1828,14 @@ void OctreeVFEMmpi::setObsData(const Eigen::VectorXcd& yObs){
 
 void OctreeVFEMmpi::setRefModel(const Eigen::VectorXcd &xRef){
     assert(xRef.size() == this->modelSize);
-    this->xRef = xRef;
+    this->logger->info("setInvInitModel. convert xRef to ln(xRef)");
+    this->xRef_ln = xRef;
 }
 
 void OctreeVFEMmpi::setInvInitModel(const Eigen::VectorXcd &xInv){
     assert(xInv.size() == this->modelSize);
-    this->xInv = xInv;
+    this->logger->info("setInvInitModel. convert xInv to ln(xInv)");
+    this->xInv_ln = xInv;
 }
 
 void OctreeVFEMmpi::getModel(Eigen::VectorXcd & model)
@@ -1961,9 +1963,12 @@ void OctreeVFEMmpi::setlambda(double lambda_m, double lambda_diff1_x, double lam
 
 double OctreeVFEMmpi::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yPred, Eigen::VectorXcd &yRes, Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x)
 {
+    //将模型ln(X)转化为x
+    this->logger->info("convertModel ln(x) to x");
+    Eigen::VectorXcd expX = x.exp();
     // set model;
     this->logger->info("set new model");
-    this->updateSimulationModel(x);//更新到materials
+    this->updateSimulationModel(expX);//更新到materials
     this->logger->info("gatherModelInfo");
     this->gatherModelInfo();//更新模型参数到全部节点
     // simulation yPred;
@@ -1974,8 +1979,9 @@ double OctreeVFEMmpi::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yP
     this->getyPred(simulationYpred);
     // simulation yPred;
     yRes = yPred - this->yObs;
+    matJacobi = ((this->matJacobi_E + this->matJacobi_L)*expX.asDiagonal()).sparseView();// 对数化的模型需要作用到雅可比矩阵中
     // matJacobi = (this->matJacobi_E + this->matJacobi_L).sparseView();
-    matJacobi = (this->matJacobi_L).sparseView();
+    // matJacobi = (this->matJacobi_L).sparseView();
     matJacobi.makeCompressed();
     grad_x = matJacobi.transpose()*this->matWyTWy*yRes;
     double fx = (yRes.squaredNorm() 
@@ -2690,6 +2696,7 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                     tempDir_R=this->multiTarget_Dir.col(sourceCol);
                     xyzToAngle(tempDir_R);
                     // logger info
+#if false
                     this->logger->trace("{:6d}/{:6d} pt, {:6.2f} ppm(y.r), {:6.2f} ppm(y.i), {:8.3e} A/m(y.r), {:8.3e} A/m(y.i), {:8.3e} A/m(Hp.r), {:8.3e} A/m(Hp.i), ({:.1f},{:.1f},{:.1f}), ({:.1f},{:.1f},{:.1f})",
                         dataCol, this->yPred.size(),
                         this->multiTarget_Dir.col(sourceCol).dot(this->simulationPPM.col(dataCol)).real(),
@@ -2701,6 +2708,7 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                         tempDir_T(0),tempDir_T(1),tempDir_T(2),
                         tempDir_R(0),tempDir_R(1),tempDir_R(2)
                         );
+#endif
                 }
             }else{//其他线程发送数据
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, NULL, gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
@@ -2898,10 +2906,10 @@ int OctreeVFEMmpi::gaussNewtonInversion(bool &saveInvStep, const char *vtkFile)
     listMatWxTWx.push_back(this->matWmTWm_diff1_x);
     listMatWxTWx.push_back(this->matWmTWm_diff1_y);
     listMatWxTWx.push_back(this->matWmTWm_diff1_z);
-    listVec_xk_xRef.push_back(this->xRef);
-    listVec_xk_xRef.push_back(this->xRef);
-    listVec_xk_xRef.push_back(this->xRef);
-    listVec_xk_xRef.push_back(this->xRef);
+    listVec_xk_xRef.push_back(this->xRef_ln);
+    listVec_xk_xRef.push_back(this->xRef_ln);
+    listVec_xk_xRef.push_back(this->xRef_ln);
+    listVec_xk_xRef.push_back(this->xRef_ln);
     listLambda.push_back(this->lambda_m);
     listLambda.push_back(this->lambda_diff1_x);
     listLambda.push_back(this->lambda_diff1_y);
@@ -2910,6 +2918,6 @@ int OctreeVFEMmpi::gaussNewtonInversion(bool &saveInvStep, const char *vtkFile)
     int k; //迭代次数
     std::vector<Eigen::VectorXcd> xInvLogs;
     this->logger->trace("   GaussNewtonInvInClass...");
-    k = GaussNewtonInvInClass(this, fmin, this->xInv, this->yObs, this->yPred, this->yRes, this->matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda, xInvLogs, saveInvStep);
+    k = GaussNewtonInvInClass(this, fmin, this->xInv_ln, this->yObs, this->yPred, this->yRes, this->matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda, xInvLogs, saveInvStep);
     return k;
 }

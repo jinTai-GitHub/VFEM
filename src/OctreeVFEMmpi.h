@@ -135,7 +135,7 @@ class OctreeVFEMmpi: public Octree{
 
     //inversion
     Eigen::VectorXcd yObs, yPred, yRes;//runMultiPointSimulation会计算yPred;
-    Eigen::VectorXcd xRef, xInv, f_grad_x;
+    Eigen::VectorXcd xRef_ln, xInv_ln, f_grad_x;
 
     /// @brief 将 x 中的数据更新到 matMaterials[TOTAL],matMaterials[MODEL]中，并将原来的这两个矩阵放在matMaterials[pushback]中
     void updateSimulationModel(const Eigen::VectorXcd &x); //更新模型
