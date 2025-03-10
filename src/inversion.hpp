@@ -18,6 +18,7 @@
 #include "include/eigen3/Eigen/Core"
 #include "include/eigen3/Eigen/Geometry"
 #include "include/eigen3/Eigen/Sparse"
+#include "include/eigen3/unsupported/Eigen/MatrixFunctions"
 #include "LBFGS.hpp" //LBFGS库 /EHsc启用异常处理
 #include "include/libSolverMUMPS/solverMUMPS.cpp"
 #include "include/libSolverMUMPS/MUMPSEigen3.h"
@@ -276,11 +277,12 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
         // 初始点的导数值, 注意每一步必须为负的，要求必须是下降方向
         // 正常情况下g^T*p < 0是必定满足的，这里需要注意是因为用解析表达式计算了
+        updateDx_k = updateDx_k.real();
         g_step = grad_x.adjoint().dot(updateDx_k).real(); //g_step must < 0
         _logger->info("    初始点 x^k 的导数值 g_step = {}", g_step);
         // 寻找步长stp
         lsParam.reset_ls();
-        stp= 1.0;
+        stp= 5.0;
         _logger->info("    线搜索步长 search now fx_0: {:.6f}, stp_0:{:.6f}...", fx, stp);
         for (int idx=0; idx<lsParam.max_linesearch;idx++){
             // 检测并更新步长
@@ -289,7 +291,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             _logger->info("    线搜索步长 now fx_{}: {:.6f}, stp_{}: {:.6f}...", idx+1, fx, idx+1, stp);
             _logger->info("    DCSRCH FLAG : {}...", lsParam.isFG_DCSRCH());
             // 计算新步长stp处的目标函数值
-            if(!lsParam.isFG_DCSRCH()){
+            if(lsParam.isFG_DCSRCH()){
                 fx = targetPtr[0](x+stp*updateDx_k, yPred, yRes, matJacobi, grad_x);
                 g_step = grad_x.adjoint().dot(updateDx_k).real();
             }else{

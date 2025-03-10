@@ -1829,13 +1829,15 @@ void OctreeVFEMmpi::setObsData(const Eigen::VectorXcd& yObs){
 void OctreeVFEMmpi::setRefModel(const Eigen::VectorXcd &xRef){
     assert(xRef.size() == this->modelSize);
     this->logger->info("setInvInitModel. convert xRef to ln(xRef)");
-    this->xRef_ln = xRef;
+    // this->xRef_ln = xRef.array().log();
+    this->xRef_ln = this->EC2lnEC(xRef);
 }
 
 void OctreeVFEMmpi::setInvInitModel(const Eigen::VectorXcd &xInv){
     assert(xInv.size() == this->modelSize);
     this->logger->info("setInvInitModel. convert xInv to ln(xInv)");
-    this->xInv_ln = xInv;
+    this->xInv_ln = this->EC2lnEC(xInv);
+    // this->xInv_ln = xInv.array().log();
 }
 
 void OctreeVFEMmpi::getModel(Eigen::VectorXcd & model)
@@ -1964,11 +1966,12 @@ void OctreeVFEMmpi::setlambda(double lambda_m, double lambda_diff1_x, double lam
 double OctreeVFEMmpi::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yPred, Eigen::VectorXcd &yRes, Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x)
 {
     //将模型ln(X)转化为x
-    this->logger->info("convertModel ln(x) to x");
-    Eigen::VectorXcd expX = x.exp();
+    this->logger->info("convert Model ln(x) to x");
+    Eigen::VectorXcd vecEC = this->lnEC2EC(x);
+    Eigen::VectorXcd vec_EC_partial_lnEC = this->EC_partial_lnEC(vecEC);
     // set model;
     this->logger->info("set new model");
-    this->updateSimulationModel(expX);//更新到materials
+    this->updateSimulationModel(vecEC);//更新到materials
     this->logger->info("gatherModelInfo");
     this->gatherModelInfo();//更新模型参数到全部节点
     // simulation yPred;
@@ -1979,9 +1982,9 @@ double OctreeVFEMmpi::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yP
     this->getyPred(simulationYpred);
     // simulation yPred;
     yRes = yPred - this->yObs;
-    matJacobi = ((this->matJacobi_E + this->matJacobi_L)*expX.asDiagonal()).sparseView();// 对数化的模型需要作用到雅可比矩阵中
+    // matJacobi = ((this->matJacobi_E + this->matJacobi_L)*vec_EC_partial_lnEC.asDiagonal()).sparseView();// 对数化的模型需要作用到雅可比矩阵中
     // matJacobi = (this->matJacobi_E + this->matJacobi_L).sparseView();
-    // matJacobi = (this->matJacobi_L).sparseView();
+    matJacobi = (this->matJacobi_L*vec_EC_partial_lnEC.asDiagonal()).sparseView();
     matJacobi.makeCompressed();
     grad_x = matJacobi.transpose()*this->matWyTWy*yRes;
     double fx = (yRes.squaredNorm() 
@@ -2232,16 +2235,19 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
         int rank;
         MPI_Comm_rank(MPI_COMM_WORLD, &rank);
         Eigen::MatrixXcd matIE_jacobi = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose();
+#if false
         if (rank == 0){
             this->logger->trace("matIE_jacobi.shape(): {},{}",matIE_jacobi.rows(), matIE_jacobi.cols());
             this->logger->trace("sourceInfo.receiverDir.shape(): {},{}", sourceInfo.receiverDir.rows(), sourceInfo.receiverDir.cols());
             this->logger->trace("sourceInfo.receiverDir: {},{},{}", sourceInfo.receiverDir.coeff(0), sourceInfo.receiverDir.coeff(1), sourceInfo.receiverDir.coeff(2));
         }
+#endif
         sourceInfo.jacobi_L_vecT.noalias() = sourceInfo.receiverDir.transpose()*matIE_jacobi;
         Hs.noalias() = matIE_jacobi*vecDeltaSigma;
     }else{
         Hs.noalias() = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
 //记得删掉这部分 start
+#if false
         Eigen::MatrixXcd Hs_Ep(3,1);
         Hs_Ep.noalias() = (sourceInfo.matIE_partical_x*EpTotal).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
         COMPLEX128_t obsHp = sourceInfo.sourceDir.dot(sourceInfo.obsHp3d);
@@ -2254,6 +2260,7 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
         this->logger->trace("loc:{:.2f},{:.2f},{:.2f}, cells:{}, OP PPM: linear:{:.2f}, nonlinear:{:.2f}, err>5?:{}, error:{:.2f}",
         sourceInfo.receiverLoc.coeff(0), sourceInfo.receiverLoc.coeff(1),sourceInfo.receiverLoc.coeff(2),
         cellsNonZero, obsHsEpPPM.imag(), obsHsPPM.imag(), error>5.0, error);
+#endif
 //记得删掉这部分 end
     }
 }
@@ -2322,13 +2329,13 @@ void OctreeVFEMmpi::computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAd
     int rank;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Barrier(MPI_COMM_WORLD);
-    if(rank==0)this->logger->trace("evalSystemPrimaryField_MagSource...");
+    // if(rank==0)this->logger->trace("evalSystemPrimaryField_MagSource...");
     this->evalSystemPrimaryField_MagSource(sourceInfo, false);//第四耗时//优化空间少
     MPI_Barrier(MPI_COMM_WORLD);
-    if(rank==0)this->logger->trace("assembleSystemMatrx_twoPart_Brhs...");
+    // if(rank==0)this->logger->trace("assembleSystemMatrx_twoPart_Brhs...");
     this->assembleSystemMatrx_twoPart_Brhs(sourceInfo);//rhs有一定的稀疏性但是不高50%左右
     MPI_Barrier(MPI_COMM_WORLD);
-    if(rank==0)this->logger->trace("eval_IntegralEquationMatrix...");
+    // if(rank==0)this->logger->trace("eval_IntegralEquationMatrix...");
     this->eval_IntegralEquationMatrix(sourceInfo);
 }
 
@@ -2614,9 +2621,11 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
 //把多源任务动态发送到每个进程
 //统计出多少次循环能计算完
         int LOOP = this->multiSourceNum/size + (this->multiSourceNum%size==0?0:1);
+        if(rank==0) this->logger->trace("Freq {}, total loop: {:5d} for {:6d} sources states",
+            this->multi_freqsForEachSource.coeff(idFreq), LOOP, this->multiSourceNum);
         for (int loop = 0; loop < LOOP; loop++){
             MPI_Barrier(MPI_COMM_WORLD);
-            if(rank==0) this->logger->trace("loop: {0:5d}", loop);
+            if(rank==0) this->logger->trace("loop: {0:5d}/{1:5d}", loop+1, LOOP);
             //计算本节点应该执行的任务
             int idPt = loop*size + rank;
             if (idPt >= this->multiSourceNum) idPt = 0;//本节点已经计算完，重复计算一个测点0占位吧
@@ -2632,8 +2641,7 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                 }
             }//endRoot isProvideRhs
             MPI_Barrier(MPI_COMM_WORLD);
-            if(rank==0) this->logger->trace("    AEMSourceInfo sourceInfo...");
-
+            // if(rank==0) this->logger->trace("    AEMSourceInfo sourceInfo...");
             if (this->sourceInfoPtr != nullptr) {
                 delete this->sourceInfoPtr;
             }//放在每次循环前面，这样计算完成后会留下最后一次的信息。
@@ -2645,13 +2653,13 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                                     this->integralRangeForMultiPoint);
             AEMSourceInfo &sourceInfo = this->sourceInfoPtr[0];//this->sourceInfoPtr[0]是引用指针指向的对象的引用
             MPI_Barrier(MPI_COMM_WORLD);
-            if(rank==0) this->logger->trace("    computeSingleSource...");
+            // if(rank==0) this->logger->trace("    computeSingleSource...");
             this->computeSingleSource(sourceInfo, isEvalAdjoint);
             MPI_Barrier(MPI_COMM_WORLD);
-            if(rank==0) this->logger->trace("    solveWithMUMPS...");
+            // if(rank==0) this->logger->trace("    solveWithMUMPS...");
             this->solveWithMUMPS(sourceInfo, mumpsSolver);//调用求解器求
             MPI_Barrier(MPI_COMM_WORLD);
-            if(rank==0) this->logger->trace("    eval_PPM_withIEmat...");
+            // if(rank==0) this->logger->trace("    eval_PPM_withIEmat...");
             this->eval_PPM_withIEmat(sourceInfo, isEvalAdjoint);//不耗时
             #if false
                 // 因为信息全部存在了this->sourceInfoPtr, sourceInfo中，所以不需要再保存
@@ -2661,7 +2669,7 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             #endif
             //汇总数据
             MPI_Barrier(MPI_COMM_WORLD);
-            if(rank==0) this->logger->trace("    gatherData...");
+            // if(rank==0) this->logger->trace("    gatherData...");
             Eigen::VectorXcd gatherData(10);
             gatherData<<sourceInfo.obsPPM3d.coeff(0), sourceInfo.obsPPM3d.coeff(1), sourceInfo.obsPPM3d.coeff(2),
                                 sourceInfo.obsHs3d.coeff(0), sourceInfo.obsHs3d.coeff(1), sourceInfo.obsHs3d.coeff(2),
@@ -2716,17 +2724,17 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             
             if(isEvalAdjoint){
                 MPI_Barrier(MPI_COMM_WORLD);
-                if(rank==0) this->logger->trace("    solveWithMUMPSAdjoint...");
+                // if(rank==0) this->logger->trace("    solveWithMUMPSAdjoint...");
                 this->solveWithMUMPSAdjoint(sourceInfo, mumpsSolver);//调用求解器求解
                 MPI_Barrier(MPI_COMM_WORLD);
-                if(rank==0) this->logger->trace("    gatherMatrix...");
+                // if(rank==0) this->logger->trace("    gatherMatrix...");
                 // 接收数据
                 Eigen::MatrixXcd gatherMatrix;
                 gatherMatrix.resize(this->modelSize, 2);
                 gatherMatrix.col(0) = sourceInfo.jacobi_E_vecT.row(0);
                 gatherMatrix.col(1) = sourceInfo.jacobi_L_vecT.row(0);
                 MPI_Barrier(MPI_COMM_WORLD);
-                if(rank==0) this->logger->trace("    gatherMatrixALL...");
+                // if(rank==0) this->logger->trace("    gatherMatrixALL...");
                 if (rank == 0) {//主线程汇总数据
                     Eigen::MatrixXcd gatherMatrixALL(this->modelSize, 2*size);
                     MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, gatherMatrixALL.data(), this->modelSize*2, complex_type, 0, MPI_COMM_WORLD);
@@ -2920,4 +2928,34 @@ int OctreeVFEMmpi::gaussNewtonInversion(bool &saveInvStep, const char *vtkFile)
     this->logger->trace("   GaussNewtonInvInClass...");
     k = GaussNewtonInvInClass(this, fmin, this->xInv_ln, this->yObs, this->yPred, this->yRes, this->matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda, xInvLogs, saveInvStep);
     return k;
+}
+
+void OctreeVFEMmpi::setECrange(double maxSigma, double minSigma)
+{
+    assert(maxSigma > minSigma);
+    assert(maxSigma > 0);
+    assert(minSigma > 0);
+    this->maxSigma = maxSigma;
+    this->minSigma = minSigma;
+}
+Eigen::VectorXcd OctreeVFEMmpi::lnEC2EC(const Eigen::VectorXcd &xIn)
+{
+    COMPLEX128_t a = (COMPLEX128_t)this->minSigma;
+    COMPLEX128_t b = (COMPLEX128_t)this->maxSigma;
+    Eigen::ArrayXcd xInArray = xIn.array();
+    return  (xInArray - a).log() - (b - xInArray).log();
+}
+Eigen::VectorXcd OctreeVFEMmpi::EC2lnEC(const Eigen::VectorXcd &xIn)
+{
+    COMPLEX128_t a = (COMPLEX128_t)this->minSigma;
+    COMPLEX128_t b = (COMPLEX128_t)this->maxSigma;
+    Eigen::ArrayXcd xInArray = xIn.array();
+    return  (a + b*(xInArray.exp()))/(1 + xInArray.exp());
+}
+Eigen::VectorXcd OctreeVFEMmpi::EC_partial_lnEC(const Eigen::VectorXcd &xIn)
+{
+    COMPLEX128_t a = (COMPLEX128_t) this->minSigma;
+    COMPLEX128_t b = (COMPLEX128_t) this->maxSigma;
+    Eigen::ArrayXcd xInArray = xIn.array();
+    return  (b - a)*(xInArray.exp())/(  (1+xInArray.exp())*(1+xInArray.exp())  );
 }

@@ -3,7 +3,7 @@
 #include "Octree.h"
 #include "AEMInfo.h"
 #include <windows.h>
-
+#include "include/eigen3/unsupported/Eigen/MatrixFunctions"
 class OctreeVFEMmpi: public Octree{
     public:
     Eigen::Vector3d sourceDipoleLoc, sourceDipoleDir, receiverLoc, receiverDir;
@@ -196,5 +196,12 @@ class OctreeVFEMmpi: public Octree{
     std::shared_ptr<spdlog::logger> logger=nullptr;
     AEMSourceInfo *sourceInfoPtr = nullptr; //源信息
     void saveField(const char *filename);
+
+    double maxSigma = 1.0;
+    double minSigma = 1e-4;
+    void setECrange(double maxSigma, double minSigma);
+    Eigen::VectorXcd lnEC2EC(const Eigen::VectorXcd &xIn);
+    Eigen::VectorXcd EC2lnEC(const Eigen::VectorXcd &xIn);
+    Eigen::VectorXcd EC_partial_lnEC(const Eigen::VectorXcd &xIn);
 };
 #endif

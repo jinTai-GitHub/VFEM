@@ -395,16 +395,16 @@ void MUMPSEigenSolver::analysisAndFactorization(){
         this->id.irn = this->irn; //指向同一块内存，不是值复制
         this->id.jcn = this->jcn;
         this->id.a = this->a;
-        if(this->_logger != nullptr) this->_logger->trace("set data second-times...");
-        for(int i = 0; i < this->nnz; i++) {
-            this->id.a[i].r = this->a[i].r;
-            this->id.a[i].i = this->a[i].i;
-            this->id.irn[i] = this->irn[i];
-            this->id.jcn[i] = this->jcn[i];
-            assert(this->id.irn[i] <= this->id.n);
-            assert(this->id.jcn[i] <= this->id.n);
-        }
-        if(this->_logger != nullptr) this->_logger->trace("set data second-times finished");
+        // if(this->_logger != nullptr) this->_logger->trace("set data second-times...");
+        // for(int i = 0; i < this->nnz; i++) {
+        //     this->id.a[i].r = this->a[i].r;
+        //     this->id.a[i].i = this->a[i].i;
+        //     this->id.irn[i] = this->irn[i];
+        //     this->id.jcn[i] = this->jcn[i];
+        //     assert(this->id.irn[i] <= this->id.n);
+        //     assert(this->id.jcn[i] <= this->id.n);
+        // }
+        // if(this->_logger != nullptr) this->_logger->trace("set data second-times finished");
 
         if (this->n >800000 || this->nnz > 10000000){
             strcpy(this->id.ooc_tmpdir, MUMPSTempDataFile);//字符串赋值，还挺麻烦233
