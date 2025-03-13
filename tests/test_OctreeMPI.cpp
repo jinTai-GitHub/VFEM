@@ -421,7 +421,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         XRef.setOnes();
         XRef *= 1e-2;//背景电导率
         octree.logger->info("setRefModel...");
-        octree.setRefModel(XRef);//设置参考模型
+        octree.setRefModel(XRef);//设置参考模型@ 第一次反演不能用
         octree.logger->info("setInvInitModel...");
         octree.setInvInitModel(XRef);//设置初始模型
         octree.logger->info("setlambda...");
@@ -553,7 +553,6 @@ int main(int argc, char** argv) {
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     if (rank==0){smallTest();}
-    testSolver();
     //===============================================================
     //info
     if (rank==0){

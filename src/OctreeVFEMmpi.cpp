@@ -1963,8 +1963,10 @@ void OctreeVFEMmpi::setlambda(double lambda_m, double lambda_diff1_x, double lam
     this->lambda_diff1_z = lambda_diff1_z;
 }
 
-double OctreeVFEMmpi::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yPred, Eigen::VectorXcd &yRes, Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x)
+double OctreeVFEMmpi::operator()(const Eigen::VectorXcd& x,const std::vector<Eigen::VectorXcd> &xRefVec,const std::vector<double> &lambdas, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x, std::vector<double> &phiOfEachObjFunc)
 {
+    assert(lambdas.size()==4);//4个正则化因子
+    
     //将模型ln(X)转化为x
     this->logger->info("convert Model ln(x) to x");
     Eigen::VectorXcd vecEC = this->lnEC2EC(x);
@@ -1987,12 +1989,15 @@ double OctreeVFEMmpi::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yP
     matJacobi = (this->matJacobi_L*vec_EC_partial_lnEC.asDiagonal()).sparseView();
     matJacobi.makeCompressed();
     grad_x = matJacobi.transpose()*this->matWyTWy*yRes;
-    double fx = (yRes.squaredNorm() 
-            + this->lambda_m*x.squaredNorm()
-            + this->lambda_diff1_x*(this->matWmTWm_diff1_x*x).squaredNorm() 
-            + this->lambda_diff1_y*(this->matWmTWm_diff1_y*x).squaredNorm() 
-            + this->lambda_diff1_z*(this->matWmTWm_diff1_z*x).squaredNorm()
-                );
+
+    phiOfEachObjFunc.clear();
+    phiOfEachObjFunc.push_back(yRes.squaredNorm());
+    phiOfEachObjFunc.push_back(lambdas[0]*(this->matWmTWm*(x-xRefVec[0])).squaredNorm());
+    phiOfEachObjFunc.push_back(lambdas[1]*(this->matWmTWm_diff1_x*(x-xRefVec[1])).squaredNorm());
+    phiOfEachObjFunc.push_back(lambdas[2]*(this->matWmTWm_diff1_y*(x-xRefVec[2])).squaredNorm());
+    phiOfEachObjFunc.push_back(lambdas[3]*(this->matWmTWm_diff1_z*(x-xRefVec[3])).squaredNorm());
+    double fx = phiOfEachObjFunc[0] + phiOfEachObjFunc[1] + phiOfEachObjFunc[2] + phiOfEachObjFunc[3] + phiOfEachObjFunc[4];
+
     return fx;
 }
 
@@ -2149,12 +2154,12 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
         int ed = eds[gaussNum];
         for (size_t idx =st; idx<ed; idx++){
             for (size_t idy =st; idy<ed; idy++){
-                for (size_t idz =st; idz<ed; idz++){
-                    globalCoord<<cellPtr->center.x+xpts[idx]*cellPtr->halfSize.x, cellPtr->center.y+xpts[idy]*cellPtr->halfSize.y, cellPtr->center.z+xpts[idz]*cellPtr->halfSize.z;
-                    greenTensorH(globalCoord.data(), 3,
+                for (size_t idz =st; idz<ed; idz++){greenTensorH(globalCoord.data(), 3,
                                 sourceInfo.receiverLoc.data(), 3,
                                 (COMPLEX128_t*)greenTensor, 9,
                                 this->backgroundEC, sourceInfo.frequency);
+                    globalCoord<<cellPtr->center.x+xpts[idx]*cellPtr->halfSize.x, cellPtr->center.y+xpts[idy]*cellPtr->halfSize.y, cellPtr->center.z+xpts[idz]*cellPtr->halfSize.z;
+                    
                     Eigen::Map<Eigen::Matrix<COMPLEX128_t, 3, 3>> Green_JH_Trans(&greenTensor[0][0]);//映射成为3行3列的矩阵,注意列优先存储,greenTensor是行优先计算的，使用时候需要转置
                     // IE_EsMatCell = Green_JH_Trans.transpose()*matBaseNiVec[idx*len_int*len_int+idy*len_int+idz]*modifiedMat;
                     IE_EsMatCell = Green_JH_Trans.transpose()*matBaseNiVecs[matShifts[gaussNum]+(idx-st)*(ed-st)*(ed-st)+(idy-st)*(ed-st)+(idz-st)]*modifiedMat;

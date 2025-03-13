@@ -68,6 +68,4 @@ void test_LBFGS(){
     std::cout << "  iterations: " << niter << std::endl;
 }
 
-
-
 #endif

@@ -158,7 +158,7 @@ class OctreeVFEMmpi: public Octree{
     /// @param matJacobi out 雅可比矩阵，shape(ptNum*freqNum, modelNum)
     /// @param grad_x out 目标函数在x处的梯度，shape(modelNum)
     /// @return 目标函数在x处的值
-    double operator()(const Eigen::VectorXcd& x, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x);
+    double operator()(const Eigen::VectorXcd& x, const std::vector<Eigen::VectorXcd> &xRefVec, const std::vector<double> &lambdas, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x, std::vector<double> &phiOfEachObjFunc);
 
     // double operator()(const Eigen::VectorXcd& x, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x);
 
@@ -197,7 +197,7 @@ class OctreeVFEMmpi: public Octree{
     AEMSourceInfo *sourceInfoPtr = nullptr; //源信息
     void saveField(const char *filename);
 
-    double maxSigma = 1.0;
+    double maxSigma = 10.0;
     double minSigma = 1e-4;
     void setECrange(double maxSigma, double minSigma);
     Eigen::VectorXcd lnEC2EC(const Eigen::VectorXcd &xIn);

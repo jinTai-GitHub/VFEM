@@ -249,10 +249,13 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     Eigen::SparseMatrix<COMPLEX128_t> matJacobi(yObs.size(), x.size()); //雅可比矩阵
     Eigen::VectorXcd updateDx_k(x.size());//更新方向
     Eigen::VectorXcd grad_x(x.size()); //初始点f对x的导数值 grad_x = matJacobi.adjoint()*yRes;
+    std::vector<double> phiOfEachObjFunc; //记录每个目标函数的phi值
+    phiOfEachObjFunc.reserve(listLambda.size()+1);
     double g_step; //目标函数对步长stp的导数值
     //反演迭代
     lsParam lsParam;
     double stp;//线搜索步长
+    lsParam.max_linesearch =5; //线搜索最大次数
     int max_iterations = 100;
     //CONV test    
     int fpast = 2; //记录前past次迭代的目标函数值
@@ -260,30 +263,71 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     m_fx.reserve(fpast);
     Scalar m_gnorm; //梯度模长
     // Scalar epsilon = 1e-5; //CONV test 梯度
-    Scalar epsilon = 1e-15;
+    Scalar epsilon = 1e-5;
+    Scalar RMSepsilon = 1e-3;
     Scalar epsilon_rel = 1e-5;//CONV test 梯度
     Scalar delta = 1e-5;//CONV test 函数值
     //start Loop
     _logger->info("Start Inversion...");
     xInvLogs.reserve(max_iterations);
     xInvLogs.push_back(x);//初始模型参数
+    std::vector<Scalar> yResNorms, yRMSs;//记录全部迭代的残差模长和均方根误差
     for (int k=1; k<=max_iterations; k++){
         _logger->info("    Inversion Iteration: {0:4d}...",k);
         //Func函数根据x计算 f 和 yPred, yRes, matJacobi, grad_x
         _logger->info("    正演伴随正演 forward simulation...");
-        fx = targetPtr[0](x, yPred, yRes, matJacobi, grad_x);
+        if (k==1){
+            std::vector<Eigen::VectorXcd> listVec_xk_xRef_Init;
+            std::vector<double> listLambda_init;
+            for (int i=0; i<listLambda.size(); i++){
+                listVec_xk_xRef_Init.push_back(listVec_xk_xRef[i]*0.0);
+                listLambda_init.push_back(1.0);
+            }
+            _logger->info("    根据雅可比矩阵和模型约束矩阵初始化正则化因子 预计算...");
+            fx = targetPtr[0](x, listVec_xk_xRef_Init, listLambda_init, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc);
+            _logger->info("    根据雅可比矩阵和模型约束矩阵初始化正则化因子 修正 (modified regulazation factor \\lambda)...");
+            fx = phiOfEachObjFunc[0];
+            double sumOfJacoobiSquares =0.0;
+            _logger->info("    根据雅可比矩阵和模型约束矩阵初始化正则化因子 计算雅可比矩阵的F范数...");
+            for (int k = 0; k < matJacobi.outerSize(); ++k) {
+                for (Eigen::SparseMatrix<COMPLEX128_t>::InnerIterator it(matJacobi, k); it; ++it) {
+                    sumOfJacoobiSquares += (std::conj(it.value())*it.value()).real();
+                }
+            }
+            _logger->info("    根据雅可比矩阵和模型约束矩阵初始化正则化因子 计算模型算子WtW的迹的平方...");
+            for(int i=0; i<listLambda.size();i++){
+                int size = listMatWxTWx[i].rows();
+                double matTrace = 0.0;
+                for(int row = 0; row < size; row++){
+                    matTrace+= listMatWxTWx[i].coeff(row,row);
+                }
+                listLambda[i] = sumOfJacoobiSquares / (matTrace*matTrace); //Wx 的F 范数，就是WtW的迹的平方
+                _logger->info("    根据雅可比矩阵和模型约束矩阵初始化正则化因子 \\lambda_{} = {:.4e}...", i, listLambda[i]);
+                fx += listLambda[i]*phiOfEachObjFunc[i+1];
+            }
+            listVec_xk_xRef_Init.clear();
+            listLambda_init.clear();
+        }else{
+            fx = targetPtr[0](x, listVec_xk_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc);
+        }
         _logger->info("    找更新方向 GaussNewtonInvOnce ...");
-        // GaussNewtonInvOnce(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
         SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
         // 初始点的导数值, 注意每一步必须为负的，要求必须是下降方向
         // 正常情况下g^T*p < 0是必定满足的，这里需要注意是因为用解析表达式计算了
-        updateDx_k = updateDx_k.real();
-        g_step = grad_x.adjoint().dot(updateDx_k).real(); //g_step must < 0
+        // updateDx_k = updateDx_k.real();
+        updateDx_k = -updateDx_k;
+        g_step = grad_x.transpose().dot(updateDx_k).real(); //g_step must < 0
+        assert(g_step < 0);
         _logger->info("    初始点 x^k 的导数值 g_step = {}", g_step);
         // 寻找步长stp
         lsParam.reset_ls();
-        stp= 5.0;
+        stp= 1.0;
         _logger->info("    线搜索步长 search now fx_0: {:.6f}, stp_0:{:.6f}...", fx, stp);
+        // LBFGSParam<double> m_param;  // Parameters to control
+        // m_param.check_param();
+        // Line search to update x, fx and gradient
+        // LineSearch<Scalar>::LineSearch(f, m_param, m_xp, m_drt, step_max, step, fx, m_grad, dg, x);
+#if true
         for (int idx=0; idx<lsParam.max_linesearch;idx++){
             // 检测并更新步长
             _logger->info("    DCSRCH FLAG : {}...", lsParam.isFG_DCSRCH());
@@ -292,13 +336,15 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             _logger->info("    DCSRCH FLAG : {}...", lsParam.isFG_DCSRCH());
             // 计算新步长stp处的目标函数值
             if(lsParam.isFG_DCSRCH()){
-                fx = targetPtr[0](x+stp*updateDx_k, yPred, yRes, matJacobi, grad_x);
-                g_step = grad_x.adjoint().dot(updateDx_k).real();
+                fx = targetPtr[0](x+stp*updateDx_k, listVec_xk_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc);
+                updateDx_k = -updateDx_k;
+                g_step = grad_x.transpose().dot(updateDx_k).real();
             }else{
                 break;
             }
         } // end DCSRCH
-        _logger->info("    线搜索步长完成 search done fx: {:.6f}, stp: {:.6f}...", fx, stp);
+#endif
+        // _logger->info("    线搜索步长完成 search done fx: {:.6f}, stp: {:.6f}...", fx, stp);
         _logger->info("    模型更新 x += stp*updateDx_k ...");
         x += stp*updateDx_k; // 模型更新
         xInvLogs.push_back(x); // 记录模型参数
@@ -308,26 +354,40 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         }
         m_gnorm = grad_x.norm();
         // Convergence test -- gradient
-        _logger->info("    收敛性测试 梯度测试 Convergence test -- gradient ...");
-        if (m_gnorm <= epsilon || m_gnorm <= epsilon_rel * x.norm())
+        // _logger->info("    收敛性测试 梯度测试 Convergence test -- gradient ...");
+        // if (m_gnorm <= epsilon || m_gnorm <= epsilon_rel * x.norm())
+        // {
+        //     _logger->info("    收敛性测试 梯度 grad_x.norm() = {}", m_gnorm);
+        //     _logger->info("    收敛性测试 通过 梯度 epsilon = {}, condition:  m_gnorm <= epsilon:{}", epsilon, m_gnorm <= epsilon);
+        //     _logger->info("    收敛性测试 通过 梯度 epsilon_rel * x.norm() = {}, condition:  m_gnorm <= epsilon_rel * x.norm():{}", epsilon_rel * x.norm(), m_gnorm <= epsilon_rel * x.norm());
+        //     return k;
+        // }
+        // Convergence test -- objective function value
+
+        _logger->info("    收敛性测试 数据拟合差 Convergence test -- \\phi_d function value ...");
+        yResNorms.push_back(yRes.norm());
+        const Scalar yRelaRMS = (yPred.array().abs()/yObs.array().abs()).pow(2).sum()/yObs.size();
+        yRMSs.push_back(yRelaRMS);
+        _logger->info("    收敛性测试 数据拟合差 k={}, phi_d.norm() = {}", k, yResNorms[k]);
+        for (size_t i = 0; i < yRMSs.size(); i++)
         {
-            _logger->info("    收敛性测试 梯度 grad_x.norm() = {}", m_gnorm);
-            _logger->info("    收敛性测试 通过 梯度 epsilon = {}, condition:  m_gnorm <= epsilon:{}", epsilon, m_gnorm <= epsilon);
-            _logger->info("    收敛性测试 通过 梯度 epsilon_rel * x.norm() = {}, condition:  m_gnorm <= epsilon_rel * x.norm():{}", epsilon_rel * x.norm(), m_gnorm <= epsilon_rel * x.norm());
+            _logger->info("    收敛性测试 数据拟合差: k={:4d}, yResNorms={}, yRelaRMS = {}, ", k, yResNorms[k], yRMSs[k]);
+        }
+        if (yRelaRMS-1<= RMSepsilon)
+        {
+            _logger->info("    收敛性测试 通过 数据拟合差 RMSepsilon = {}, condition:  yRelaRMS-1 <= RMSepsilon:{}", epsilon, yRelaRMS-1 <= epsilon);
             return k;
         }
-        // Convergence test -- objective function value
-        _logger->info("    收敛性测试 目标函数值 Convergence test -- objective function value ...");
-        if (fpast > 0){
-            const Scalar fxd = m_fx[k % fpast];
-            if (k >= fpast && std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1))){
-                _logger->info("    收敛性测试 目标函数值 (记录过去函数值数量) fpast = {}/k={}", fpast, k);
-                _logger->info("    收敛性测试 目标函数值 (过去的值) fxd = {}, 当前的值 fx = {}", fxd, fx);
-                _logger->info("    收敛性测试 目标函数值 (记录过去函数值数量) std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1)): {}", std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1)));
-                return k;
-            }
-            m_fx[k % fpast] = fx;
-        }
+        // if (fpast > 0){ //设置的记录过去函数值的数量需要大于0，
+        //     const Scalar fxd = m_fx[k % fpast]; //过去的目标函数值
+        //     if (k >= fpast && std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1))){
+        //         _logger->info("    收敛性测试 目标函数值 (记录fxd数量/当前迭代次数) fpast = {}/k={}", fpast, k);
+        //         _logger->info("    收敛性测试 目标函数值 (过去的值) fxd = {}, 当前的值 fx = {}", fxd, fx);
+        //         _logger->info("    收敛性测试 目标函数值 (记录过去函数值数量) std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1)): {}", std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1)));
+        //         return k;
+        //     }
+        //     m_fx[k % fpast] = fx;
+        // }
     }//endInv
     return max_iterations;
 }

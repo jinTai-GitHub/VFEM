@@ -91,6 +91,7 @@ namespace SMWSOLVER {
         // out of mumpsSolver.solve_hostMatrix is [vecX1,matX2] saved in rhsX1andX2;
 
         //step02 solve eq03: matSimpleA * vecX3 = difficultVt
+        //可能是第一次反演的参考模型，也可能是第一次反演的残差，也可能是第一次反演的残差减去第二次反演的残差
         Eigen::MatrixXcd invertAbleEq3MatA = Eigen::MatrixXcd::Identity(colOfMatU, colOfMatU)+difficultVt*rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU);
         _logger->info("SWMSolver solve by Eigen eq03, matA shape: {}x{}", invertAbleEq3MatA.rows(), invertAbleEq3MatA.cols());
         Eigen::MatrixXcd rhsX3 = invertAbleEq3MatA.inverse()*difficultVt*rhsX1andX2.block(0, 0, rows, cols) ; // rhsX3 = difficultVt * vecX1
