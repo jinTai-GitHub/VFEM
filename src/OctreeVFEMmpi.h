@@ -158,7 +158,7 @@ class OctreeVFEMmpi: public Octree{
     /// @param matJacobi out 雅可比矩阵，shape(ptNum*freqNum, modelNum)
     /// @param grad_x out 目标函数在x处的梯度，shape(modelNum)
     /// @return 目标函数在x处的值
-    double operator()(const Eigen::VectorXcd& x, const std::vector<Eigen::VectorXcd> &xRefVec, const std::vector<double> &lambdas, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x, std::vector<double> &phiOfEachObjFunc);
+    double operator()(const Eigen::VectorXcd& x, const std::vector<Eigen::VectorXcd> &xRefVec, const std::vector<double> &lambdas, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x, std::vector<double> &phiOfEachObjFunc, std::vector<Eigen::VectorXcd> &grad_xOfEachObjFunc);
 
     // double operator()(const Eigen::VectorXcd& x, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x);
 

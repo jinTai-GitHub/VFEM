@@ -1963,39 +1963,55 @@ void OctreeVFEMmpi::setlambda(double lambda_m, double lambda_diff1_x, double lam
     this->lambda_diff1_z = lambda_diff1_z;
 }
 
-double OctreeVFEMmpi::operator()(const Eigen::VectorXcd& x,const std::vector<Eigen::VectorXcd> &xRefVec,const std::vector<double> &lambdas, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x, std::vector<double> &phiOfEachObjFunc)
+double OctreeVFEMmpi::operator()(const Eigen::VectorXcd& x,const std::vector<Eigen::VectorXcd> &xRefVec,const std::vector<double> &lambdas, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x, std::vector<double> &phiOfEachObjFunc, std::vector<Eigen::VectorXcd> &grad_xOfEachObjFunc)
 {
     assert(lambdas.size()==4);//4个正则化因子
     
     //将模型ln(X)转化为x
-    this->logger->info("convert Model ln(x) to x");
+    this->logger->info("convert Model ln(x) to x...");
     Eigen::VectorXcd vecEC = this->lnEC2EC(x);
     Eigen::VectorXcd vec_EC_partial_lnEC = this->EC_partial_lnEC(vecEC);
     // set model;
-    this->logger->info("set new model");
+    this->logger->info("set new model...");
     this->updateSimulationModel(vecEC);//更新到materials
-    this->logger->info("gatherModelInfo");
+    this->logger->info("gatherModelInfo to all nodes...");
     this->gatherModelInfo();//更新模型参数到全部节点
+
     // simulation yPred;
-    this->logger->info("runPredictionParallel");
+    this->logger->info("runPredictionParallel...");
     this->runPredictionParallel(true, true);//并行正演
     Eigen::Map<Eigen::MatrixXcd> simulationYpred(yPred.data(), this->multiSourceNum*this->multiFreqNum, 1);
-    // this->getSimulationHs(simulationYpred, true);
     this->getyPred(simulationYpred);
-    // simulation yPred;
-    yRes = yPred - this->yObs;
+    yRes = yPred - this->yObs; //数据残差 yRes = yPred- yObs = F(x)-yObs
+
+    ///Jacobi Matrix 
     // matJacobi = ((this->matJacobi_E + this->matJacobi_L)*vec_EC_partial_lnEC.asDiagonal()).sparseView();// 对数化的模型需要作用到雅可比矩阵中
     // matJacobi = (this->matJacobi_E + this->matJacobi_L).sparseView();
     matJacobi = (this->matJacobi_L*vec_EC_partial_lnEC.asDiagonal()).sparseView();
     matJacobi.makeCompressed();
-    grad_x = matJacobi.transpose()*this->matWyTWy*yRes;
 
+    //目标函数对模型参数的梯度
+    // grad_x = Jt @ Wyt @Wy @ yRes + \sum_{lambda} lambda_i @WmT @Wm @ (x-xRefVec[0]);
+    grad_xOfEachObjFunc.clear();
+    grad_xOfEachObjFunc.push_back(matJacobi.transpose()*this->matWyTWy*yRes);
+    grad_xOfEachObjFunc.push_back(lambdas[0]*this->matWmTWm*(x-xRefVec[0]));
+    grad_xOfEachObjFunc.push_back(lambdas[1]*this->matWmTWm_diff1_x*(x-xRefVec[1]));
+    grad_xOfEachObjFunc.push_back(lambdas[2]*this->matWmTWm_diff1_y*(x-xRefVec[2]));
+    grad_xOfEachObjFunc.push_back(lambdas[3]*this->matWmTWm_diff1_z*(x-xRefVec[3]));
+    grad_x = grad_xOfEachObjFunc[0] + grad_xOfEachObjFunc[1] + grad_xOfEachObjFunc[2] + grad_xOfEachObjFunc[3] + grad_xOfEachObjFunc[4];
+
+
+    /// 目标函数， 这个0.5是因为每个二范数前面都乘了一个1/2,方便后来的处理
+    /// fx = 0.5||yRes||^2 + 0.5\sum_{lambda} lambda_i||Wm @ (x-xRefVec[0])||^2
+    ///||Wm @ (x-xRefVec[0])||^2 = xRes^T @ Wm^T @ Wm @ xRes
+    ///因为x可能是复数，需要转置的时候做hermitian转置，厄米特转置，也就是eigen里的共轭转置.adjoint。不是.conjugate()，因为.conjugate()只是取共轭，不是转置
+    ///eigen3 cpVec.dot()会自动计算共轭后然后计算内积
     phiOfEachObjFunc.clear();
-    phiOfEachObjFunc.push_back(yRes.squaredNorm());
-    phiOfEachObjFunc.push_back(lambdas[0]*(this->matWmTWm*(x-xRefVec[0])).squaredNorm());
-    phiOfEachObjFunc.push_back(lambdas[1]*(this->matWmTWm_diff1_x*(x-xRefVec[1])).squaredNorm());
-    phiOfEachObjFunc.push_back(lambdas[2]*(this->matWmTWm_diff1_y*(x-xRefVec[2])).squaredNorm());
-    phiOfEachObjFunc.push_back(lambdas[3]*(this->matWmTWm_diff1_z*(x-xRefVec[3])).squaredNorm());
+    phiOfEachObjFunc.push_back(0.5*yRes.squaredNorm());
+    phiOfEachObjFunc.push_back(0.5*lambdas[0] * (x - xRefVec[0]).dot(this->matWmTWm         *(x - xRefVec[0])).real());//eigen3 cpVec.dot()会自动计算共轭后然后计算内积
+    phiOfEachObjFunc.push_back(0.5*lambdas[1] * (x - xRefVec[1]).dot(this->matWmTWm_diff1_x *(x - xRefVec[1])).real());//这个取实部应该不会影响值，因为复数的共轭转置和转置乘积是实数
+    phiOfEachObjFunc.push_back(0.5*lambdas[2] * (x - xRefVec[2]).dot(this->matWmTWm_diff1_y *(x - xRefVec[2])).real());
+    phiOfEachObjFunc.push_back(0.5*lambdas[3] * (x - xRefVec[3]).dot(this->matWmTWm_diff1_z *(x - xRefVec[3])).real());
     double fx = phiOfEachObjFunc[0] + phiOfEachObjFunc[1] + phiOfEachObjFunc[2] + phiOfEachObjFunc[3] + phiOfEachObjFunc[4];
 
     return fx;

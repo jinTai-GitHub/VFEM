@@ -223,7 +223,18 @@ int GaussNewtonInv(Foo &objFunc, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorX
     return max_iterations;
 }
 
-
+bool checkUpdateDx_k(Eigen::VectorXcd& updateDx_k, Eigen::VectorXcd& grad_x, double gama_dx_grad_angle_epsilon = M_PI*0.5 - 1e-3){
+    static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+    // 初始点的导数值, 注意每一步必须为负的，要求必须是下降方向// 正常情况下g^T*p < 0是必定满足的，这里需要注意是因为用解析表达式计算了
+    double g_step = grad_x.dot(updateDx_k).real(); //g_step must < 0 // eigen中 vecA.dot(b)自动共轭vecA    g_step = grad_x.Hermitian().dot(updateDx_k).real();
+    _logger->info("    初始点 x^k 的导数值(必须小于0) g_step = {}", g_step);
+    assert(g_step < 0);
+    _logger->info("    (Zoutendijk条件推论1) 线搜索的收敛性: 下降方向不能与负梯度方向趋于正交, 否则几乎是无用更新,目标值不会下降");
+    double angle_grad_MinusUpdateDx = std::acos(-1.0*grad_x.dot(updateDx_k).real() / (grad_x.norm()*updateDx_k.norm()));
+    _logger->info("    (Zoutendijk条件推论1) \\theta ={} degree, satisified? {} ", angle_grad_MinusUpdateDx/M_PI*180.0, angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
+    assert(angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
+    return true;
+}
 
 
 
@@ -246,28 +257,34 @@ int GaussNewtonInv(Foo &objFunc, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorX
 template <typename className, typename Scalar=double>
 int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorXcd& yObs, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes, Eigen::SparseMatrix<double> &matWyTWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xk_xRef, std::vector<double> listLambda, std::vector<Eigen::VectorXcd> &xInvLogs, bool & isSaveSteps){
     static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+///目标函数相关参数
     Eigen::SparseMatrix<COMPLEX128_t> matJacobi(yObs.size(), x.size()); //雅可比矩阵
     Eigen::VectorXcd updateDx_k(x.size());//更新方向
     Eigen::VectorXcd grad_x(x.size()); //初始点f对x的导数值 grad_x = matJacobi.adjoint()*yRes;
     std::vector<double> phiOfEachObjFunc; //记录每个目标函数的phi值
     phiOfEachObjFunc.reserve(listLambda.size()+1);
+    std::vector<Eigen::VectorXcd> grad_xOfEachObjFunc;//目标函数中每一项对模型参数的梯度向量
+    grad_xOfEachObjFunc.reserve(listLambda.size()+1);
     double g_step; //目标函数对步长stp的导数值
-    //反演迭代
+
+///反演迭代以及收敛控制参数
+//反演迭代
     lsParam lsParam;
     double stp;//线搜索步长
     lsParam.max_linesearch =5; //线搜索最大次数
     int max_iterations = 100;
-    //CONV test    
+//CONV test    
     int fpast = 2; //记录前past次迭代的目标函数值
     std::vector<Scalar> m_fx;//记录前past次迭代的目标函数值
     m_fx.reserve(fpast);
     Scalar m_gnorm; //梯度模长
-    // Scalar epsilon = 1e-5; //CONV test 梯度
-    Scalar epsilon = 1e-5;
+    Scalar epsilon = 1e-5;//CONV test 梯度
     Scalar RMSepsilon = 1e-3;
     Scalar epsilon_rel = 1e-5;//CONV test 梯度
     Scalar delta = 1e-5;//CONV test 函数值
-    //start Loop
+    Scalar gama_dx_grad_angle_epsilon = M_PI*0.5 - 1e-3; //下降方向与负梯度方向夹角不能趋于正交，即不能小于本阈值
+
+/// 开始反演 inversion LOOP begin
     _logger->info("Start Inversion...");
     xInvLogs.reserve(max_iterations);
     xInvLogs.push_back(x);//初始模型参数
@@ -284,7 +301,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
                 listLambda_init.push_back(1.0);
             }
             _logger->info("    根据雅可比矩阵和模型约束矩阵初始化正则化因子 预计算...");
-            fx = targetPtr[0](x, listVec_xk_xRef_Init, listLambda_init, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc);
+            fx = targetPtr[0](x, listVec_xk_xRef_Init, listLambda_init, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
             _logger->info("    根据雅可比矩阵和模型约束矩阵初始化正则化因子 修正 (modified regulazation factor \\lambda)...");
             fx = phiOfEachObjFunc[0];
             double sumOfJacoobiSquares =0.0;
@@ -308,25 +325,15 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             listVec_xk_xRef_Init.clear();
             listLambda_init.clear();
         }else{
-            fx = targetPtr[0](x, listVec_xk_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc);
+            fx = targetPtr[0](x, listVec_xk_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
         }
         _logger->info("    找更新方向 GaussNewtonInvOnce ...");
         SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
-        // 初始点的导数值, 注意每一步必须为负的，要求必须是下降方向
-        // 正常情况下g^T*p < 0是必定满足的，这里需要注意是因为用解析表达式计算了
-        // updateDx_k = updateDx_k.real();
-        updateDx_k = -updateDx_k;
-        g_step = grad_x.transpose().dot(updateDx_k).real(); //g_step must < 0
-        assert(g_step < 0);
-        _logger->info("    初始点 x^k 的导数值 g_step = {}", g_step);
+        checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);// 注意每一步必须为负的，要求必须是下降方向// 正常情况下g^T*p < 0是必定满足的
         // 寻找步长stp
         lsParam.reset_ls();
         stp= 1.0;
         _logger->info("    线搜索步长 search now fx_0: {:.6f}, stp_0:{:.6f}...", fx, stp);
-        // LBFGSParam<double> m_param;  // Parameters to control
-        // m_param.check_param();
-        // Line search to update x, fx and gradient
-        // LineSearch<Scalar>::LineSearch(f, m_param, m_xp, m_drt, step_max, step, fx, m_grad, dg, x);
 #if true
         for (int idx=0; idx<lsParam.max_linesearch;idx++){
             // 检测并更新步长
@@ -336,9 +343,9 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             _logger->info("    DCSRCH FLAG : {}...", lsParam.isFG_DCSRCH());
             // 计算新步长stp处的目标函数值
             if(lsParam.isFG_DCSRCH()){
-                fx = targetPtr[0](x+stp*updateDx_k, listVec_xk_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc);
-                updateDx_k = -updateDx_k;
-                g_step = grad_x.transpose().dot(updateDx_k).real();
+                fx = targetPtr[0](x+stp*updateDx_k, listVec_xk_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
+                checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);// 注意每一步必须为负的，要求必须是下降方向// 正常情况下g^T*p < 0是必定满足的
+                g_step = grad_x.dot(updateDx_k).real();
             }else{
                 break;
             }
@@ -353,17 +360,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             targetPtr[0].saveSteps(xInvLogs, k);
         }
         m_gnorm = grad_x.norm();
-        // Convergence test -- gradient
-        // _logger->info("    收敛性测试 梯度测试 Convergence test -- gradient ...");
-        // if (m_gnorm <= epsilon || m_gnorm <= epsilon_rel * x.norm())
-        // {
-        //     _logger->info("    收敛性测试 梯度 grad_x.norm() = {}", m_gnorm);
-        //     _logger->info("    收敛性测试 通过 梯度 epsilon = {}, condition:  m_gnorm <= epsilon:{}", epsilon, m_gnorm <= epsilon);
-        //     _logger->info("    收敛性测试 通过 梯度 epsilon_rel * x.norm() = {}, condition:  m_gnorm <= epsilon_rel * x.norm():{}", epsilon_rel * x.norm(), m_gnorm <= epsilon_rel * x.norm());
-        //     return k;
-        // }
-        // Convergence test -- objective function value
-
+/// 测试收敛性
         _logger->info("    收敛性测试 数据拟合差 Convergence test -- \\phi_d function value ...");
         yResNorms.push_back(yRes.norm());
         const Scalar yRelaRMS = (yPred.array().abs()/yObs.array().abs()).pow(2).sum()/yObs.size();
@@ -378,6 +375,25 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             _logger->info("    收敛性测试 通过 数据拟合差 RMSepsilon = {}, condition:  yRelaRMS-1 <= RMSepsilon:{}", epsilon, yRelaRMS-1 <= epsilon);
             return k;
         }
+///更新迭代参数
+//lambda 应该逐渐变小、、暂时是这样
+        for (int i=0; i<listLambda.size(); i++){
+            listLambda[i] = listLambda[i]*0.5;
+        }
+
+
+
+
+        // Convergence test -- gradient
+        // _logger->info("    收敛性测试 梯度测试 Convergence test -- gradient ...");
+        // if (m_gnorm <= epsilon || m_gnorm <= epsilon_rel * x.norm())
+        // {
+        //     _logger->info("    收敛性测试 梯度 grad_x.norm() = {}", m_gnorm);
+        //     _logger->info("    收敛性测试 通过 梯度 epsilon = {}, condition:  m_gnorm <= epsilon:{}", epsilon, m_gnorm <= epsilon);
+        //     _logger->info("    收敛性测试 通过 梯度 epsilon_rel * x.norm() = {}, condition:  m_gnorm <= epsilon_rel * x.norm():{}", epsilon_rel * x.norm(), m_gnorm <= epsilon_rel * x.norm());
+        //     return k;
+        // }
+        // Convergence test -- objective function value
         // if (fpast > 0){ //设置的记录过去函数值的数量需要大于0，
         //     const Scalar fxd = m_fx[k % fpast]; //过去的目标函数值
         //     if (k >= fpast && std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1))){
