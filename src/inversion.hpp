@@ -277,7 +277,6 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     int fpast = 2; //记录前past次迭代的目标函数值
     std::vector<Scalar> m_fx;//记录前past次迭代的目标函数值
     m_fx.reserve(fpast);
-    Scalar m_gnorm; //梯度模长
     Scalar epsilon = 1e-5;//CONV test 梯度
     Scalar RMSepsilon = 1e-3;
     Scalar epsilon_rel = 1e-5;//CONV test 梯度
@@ -359,16 +358,15 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             _logger->info("    保存本次迭代 saveSteps...");
             targetPtr[0].saveSteps(xInvLogs, k);
         }
-        m_gnorm = grad_x.norm();
 /// 测试收敛性
         _logger->info("    收敛性测试 数据拟合差 Convergence test -- \\phi_d function value ...");
-        yResNorms.push_back(yRes.norm());
+        yResNorms.push_back(  yRes.dot(yRes).real());
         const Scalar yRelaRMS = (yPred.array().abs()/yObs.array().abs()).pow(2).sum()/yObs.size();
         yRMSs.push_back(yRelaRMS);
         _logger->info("    收敛性测试 数据拟合差 k={}, phi_d.norm() = {}", k, yResNorms[k]);
         for (size_t i = 0; i < yRMSs.size(); i++)
         {
-            _logger->info("    收敛性测试 数据拟合差: k={:4d}, yResNorms={}, yRelaRMS = {}, ", k, yResNorms[k], yRMSs[k]);
+            _logger->info("    收敛性测试 数据拟合差: k:{:4d}, yResNorms: {:10.6e}, yRelaRMS: {:.4f}, ", k, yResNorms[k], yRMSs[k]);
         }
         if (yRelaRMS-1<= RMSepsilon)
         {
@@ -377,33 +375,10 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         }
 ///更新迭代参数
 //lambda 应该逐渐变小、、暂时是这样
+        _logger->info("    收敛性测试 未通过 数据拟合差 RMSepsilon = {:.4f}, condition:  yRelaRMS-1 <= RMSepsilon:{}", epsilon, yRelaRMS-1 <= epsilon);
         for (int i=0; i<listLambda.size(); i++){
             listLambda[i] = listLambda[i]*0.5;
         }
-
-
-
-
-        // Convergence test -- gradient
-        // _logger->info("    收敛性测试 梯度测试 Convergence test -- gradient ...");
-        // if (m_gnorm <= epsilon || m_gnorm <= epsilon_rel * x.norm())
-        // {
-        //     _logger->info("    收敛性测试 梯度 grad_x.norm() = {}", m_gnorm);
-        //     _logger->info("    收敛性测试 通过 梯度 epsilon = {}, condition:  m_gnorm <= epsilon:{}", epsilon, m_gnorm <= epsilon);
-        //     _logger->info("    收敛性测试 通过 梯度 epsilon_rel * x.norm() = {}, condition:  m_gnorm <= epsilon_rel * x.norm():{}", epsilon_rel * x.norm(), m_gnorm <= epsilon_rel * x.norm());
-        //     return k;
-        // }
-        // Convergence test -- objective function value
-        // if (fpast > 0){ //设置的记录过去函数值的数量需要大于0，
-        //     const Scalar fxd = m_fx[k % fpast]; //过去的目标函数值
-        //     if (k >= fpast && std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1))){
-        //         _logger->info("    收敛性测试 目标函数值 (记录fxd数量/当前迭代次数) fpast = {}/k={}", fpast, k);
-        //         _logger->info("    收敛性测试 目标函数值 (过去的值) fxd = {}, 当前的值 fx = {}", fxd, fx);
-        //         _logger->info("    收敛性测试 目标函数值 (记录过去函数值数量) std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1)): {}", std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1)));
-        //         return k;
-        //     }
-        //     m_fx[k % fpast] = fx;
-        // }
     }//endInv
     return max_iterations;
 }
