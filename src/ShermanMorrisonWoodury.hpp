@@ -19,7 +19,7 @@ namespace SMWSOLVER {
     int MPI_TASK_SOLVE_SYM = (int)2025030700;
     int MPI_TASK_SOLVE_NOTSYM = (int)2025030701;
 
-    bool ShermanMorrisonWooduryInvOnceHost(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xk_xRef, std::vector<double> listLambda)
+    bool ShermanMorrisonWooduryInvOnceHost(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx,Eigen::VectorXcd &vecX, std::vector<Eigen::VectorXcd> &vecXrefs, std::vector<double> listLambda)
     {
         bool ifmeetError=false;
         static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
@@ -31,13 +31,15 @@ namespace SMWSOLVER {
         Eigen::MatrixX<COMPLEX128_t> difficultU  = matJacobi.adjoint()*matWy.transpose(); // matJacobi.adjoint() * matWyT
         Eigen::SparseMatrix<COMPLEX128_t> matSimpleA(matJacobi.cols(), matJacobi.cols());
         matSimpleA.setZero();
-        Eigen::VectorXcd vecNegativeGrad = (-1 * matJacobi.adjoint()*matWy.transpose()*matWy* vecR).real(); //rhs //海瑟矩阵没有虚部，反演的结果也没有虚部，右端的梯度项这里似乎不需要保留虚部
+        //rhs
+        Eigen::VectorXcd vecNegativeGrad = matJacobi.adjoint()*matWy.transpose()*matWy* vecR;
         for (int i = 0; i < listLambda.size(); i++){
             assert(matJacobi.cols() == listMatWxTWx[i].cols());
             assert(matJacobi.cols() == listMatWxTWx[i].rows());
             matSimpleA += (listLambda[i] * listMatWxTWx[i]).cast<COMPLEX128_t>();
-            vecNegativeGrad -= listLambda[i] *listMatWxTWx[i]*listVec_xk_xRef[i];
+            vecNegativeGrad += listLambda[i] *listMatWxTWx[i]*(vecX-vecXrefs[i]);
         } 
+        vecNegativeGrad *= -1; //右端项 rhs 是 -\nabla_x f(x)
 
         int rank,size;
         int root=0;

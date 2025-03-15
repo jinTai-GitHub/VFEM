@@ -29,7 +29,7 @@
 #include "spdlog/spdlog.h"//日志库
 #include "spdlog/sinks/basic_file_sink.h"//文件日志
 #include "spdlog/sinks/stdout_color_sinks.h"//color need 应该是指多进程多线程之类的
-#define GLOBAL_LOGGER_JINTAI "global_logger"//定义全局日志的名字
+#define GLOBAL_LOGGER_JINTAI "baseLog"//定义全局日志的名字
 #define SPDLOG_ACTIVE_LEVEL SPDLOG_LOGGER_TRACE //打印文件名、函数名和行号
 // #define SPDLOG_ACTIVE_LEVEL SPDLOG_LEVEL_INFO  // All DEBUG/TRACE statements will be removed by the pre-processor
 

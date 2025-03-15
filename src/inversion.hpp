@@ -230,9 +230,16 @@ bool checkUpdateDx_k(Eigen::VectorXcd& updateDx_k, Eigen::VectorXcd& grad_x, dou
     _logger->info("    初始点 x^k 的导数值(必须小于0) g_step = {}", g_step);
     assert(g_step < 0);
     _logger->info("    (Zoutendijk条件推论1) 线搜索的收敛性: 下降方向不能与负梯度方向趋于正交, 否则几乎是无用更新,目标值不会下降");
-    double angle_grad_MinusUpdateDx = std::acos(-1.0*grad_x.dot(updateDx_k).real() / (grad_x.norm()*updateDx_k.norm()));
+    assert(grad_x.dot(updateDx_k).real() < 0);
+    if(grad_x.norm()<1e-20)     _logger->info("    (Zoutendijk条件推论1) gx.norm()-->0, 梯度几乎为0: {}",grad_x.norm());
+    if(updateDx_k.norm()<1e-20) _logger->info("    (Zoutendijk条件推论1) dx.norm()-->0, 方向几乎为0: {}",updateDx_k.norm());
+    double max = grad_x.norm()<updateDx_k.norm()?grad_x.norm():updateDx_k.norm();
+    double angle_grad_MinusUpdateDx = std::acos(-1.0*grad_x.dot(updateDx_k).real() / (max*1e-10+grad_x.norm()*updateDx_k.norm()));
     _logger->info("    (Zoutendijk条件推论1) \\theta ={:.3f} degree, satisified? {} ", angle_grad_MinusUpdateDx/M_PI*180.0, angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
-    assert(angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
+    if(angle_grad_MinusUpdateDx > gama_dx_grad_angle_epsilon) {
+        _logger->error("    (Zoutendijk条件推论1) 线搜索的收敛性: 下降方向与负梯度方向趋于正交, 可能是无用的搜索方向！");
+    }
+    // assert(angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
     return true;
 }
 
@@ -250,12 +257,12 @@ bool checkUpdateDx_k(Eigen::VectorXcd& updateDx_k, Eigen::VectorXcd& grad_x, dou
 /// @param yRes 残差
 /// @param matWyTWy y的权重矩阵
 /// @param listMatWxTWx x的权重矩阵
-/// @param listVec_xk_xRef x的参考值
+/// @param listVec_xRef x的参考值
 /// @param listLambda 正则化参数
 /// @param xInvLogs 反演迭代记录
 /// @return 反演迭代次数
 template <typename className, typename Scalar=double>
-int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorXcd& yObs, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes, Eigen::SparseMatrix<double> &matWyTWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xk_xRef, std::vector<double> listLambda, std::vector<Eigen::VectorXcd> &xInvLogs, bool & isSaveSteps){
+int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorXcd& yObs, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes, Eigen::SparseMatrix<double> &matWyTWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xRef, std::vector<double> listLambda, std::vector<Eigen::VectorXcd> &xInvLogs, bool & isSaveSteps){
     static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
 ///目标函数相关参数
     Eigen::SparseMatrix<COMPLEX128_t> matJacobi(yObs.size(), x.size()); //雅可比矩阵
@@ -266,7 +273,6 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     std::vector<Eigen::VectorXcd> grad_xOfEachObjFunc;//目标函数中每一项对模型参数的梯度向量
     grad_xOfEachObjFunc.reserve(listLambda.size()+1);
     double g_step; //目标函数对步长stp的导数值
-
 ///反演迭代以及收敛控制参数
 //反演迭代
     lsParam lsParam;
@@ -293,14 +299,16 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         //Func函数根据x计算 f 和 yPred, yRes, matJacobi, grad_x
         _logger->info("    正演伴随正演 forward simulation...");
         if (k==1){
-            std::vector<Eigen::VectorXcd> listVec_xk_xRef_Init;
+
+            _logger->info("    初次反演参考模型为空(避免初始模型等于参考模型导致模型拟合差失效)...");
+            std::vector<Eigen::VectorXcd> listVec_xRef_Init;
             std::vector<double> listLambda_init;
             for (int i=0; i<listLambda.size(); i++){
-                listVec_xk_xRef_Init.push_back(listVec_xk_xRef[i]*0.0);
+                listVec_xRef_Init.push_back(listVec_xRef[i]*0.0);
                 listLambda_init.push_back(1.0);
             }
             _logger->info("    根据雅可比矩阵和模型约束矩阵初始化正则化因子 预计算...");
-            fx = targetPtr[0](x, listVec_xk_xRef_Init, listLambda_init, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
+            fx = targetPtr[0](x, listVec_xRef_Init, listLambda_init, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
             _logger->info("    根据雅可比矩阵和模型约束矩阵初始化正则化因子 修正 (modified regulazation factor \\lambda)...");
             fx = phiOfEachObjFunc[0];
             double sumOfJacoobiSquares =0.0;
@@ -321,18 +329,26 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
                 _logger->info("    根据雅可比矩阵和模型约束矩阵初始化正则化因子 \\lambda_{} = {:.4e}...", i, listLambda[i]);
                 fx += listLambda[i]*phiOfEachObjFunc[i+1];
             }
-            listVec_xk_xRef_Init.clear();
+
+            _logger->info("    找更新方向 GaussNewtonInvOnce ...");
+            SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, x, listVec_xRef_Init, listLambda);
+            checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);//检查更新方向是否为下降方向
+
+            listVec_xRef_Init.clear();
             listLambda_init.clear();
         }else{
-            fx = targetPtr[0](x, listVec_xk_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
+
+            fx = targetPtr[0](x, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
+
+            _logger->info("    找更新方向 GaussNewtonInvOnce ...");
+            SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, x, listVec_xRef, listLambda);
+            checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);//检查更新方向是否为下降方向
         }
-        _logger->info("    找更新方向 GaussNewtonInvOnce ...");
-        SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda);
-        checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);// 注意每一步必须为负的，要求必须是下降方向// 正常情况下g^T*p < 0是必定满足的
+
         // 寻找步长stp
         lsParam.reset_ls();
         stp= 1.0;
-        _logger->info("    线搜索步长 search now fx_0: {:.6f}, stp_0:{:.6f}...", fx, stp);
+        _logger->info("    线搜索步长 search now fx_0: {:.6e}, stp_0:{:.6f}...", fx, stp);
 #if true
         for (int idx=0; idx<lsParam.max_linesearch;idx++){
             // 检测并更新步长
@@ -342,7 +358,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             _logger->info("    DCSRCH FLAG : {}...", lsParam.isFG_DCSRCH());
             // 计算新步长stp处的目标函数值
             if(lsParam.isFG_DCSRCH()){
-                fx = targetPtr[0](x+stp*updateDx_k, listVec_xk_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
+                fx = targetPtr[0](x+stp*updateDx_k, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
                 checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);// 注意每一步必须为负的，要求必须是下降方向// 正常情况下g^T*p < 0是必定满足的
                 g_step = grad_x.dot(updateDx_k).real();
             }else{
@@ -350,8 +366,8 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             }
         } // end DCSRCH
 #endif
-        // _logger->info("    线搜索步长完成 search done fx: {:.6f}, stp: {:.6f}...", fx, stp);
-        _logger->info("    模型更新 x += stp*updateDx_k ...");
+        _logger->info("    线搜索完成   fx: {:.6e}, stp: {:.6f}...", fx, stp);
+        _logger->info("    模型更新     x+=a*dx, stp:{}, gT@dx = {:10.5e}...",stp, g_step);
         x += stp*updateDx_k; // 模型更新
         xInvLogs.push_back(x); // 记录模型参数
         if (isSaveSteps){ // 让targetPtr记录反演过程中的结果

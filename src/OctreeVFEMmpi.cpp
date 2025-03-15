@@ -1686,17 +1686,23 @@ void OctreeVFEMmpi::updateSimulationModel(const Eigen::VectorXcd &x)
 {
     assert(x.size() == this->modelSize);
     int cellNUM = this->totalLeafCellPtr.size();
-    this->materials.push_back(this->materials[this->TOTAL]);//把前一个模型指针放到最后
-    Eigen::Map<Eigen::VectorXcd> oldTOTAL(this->materials.back(), cellNUM);
-    this->materials.push_back(this->materials[this->MODEL]);//把前一个模型指针放到最后
-    Eigen::Map<Eigen::VectorXcd> oldMod(this->materials.back(), this->modelSize);
+    Eigen::Map<Eigen::VectorXcd> model(this->materials[this->MODEL], this->modelSize);
+    Eigen::VectorXcd oldModCopy = model;
+    model = x;
+    Eigen::Map<Eigen::VectorXcd> modelTOTAL(this->materials[this->TOTAL], cellNUM);
+    Eigen::VectorXcd oldTotalCopy = modelTOTAL;
+    modelTOTAL = oldTotalCopy + this->updateModelMatrix*(model - oldModCopy);
+    // this->materials.push_back(this->materials[this->TOTAL]);//把前一个模型指针放到最后
+    // Eigen::Map<Eigen::VectorXcd> oldTOTAL(this->materials.back(), cellNUM);
+    // this->materials.push_back(this->materials[this->MODEL]);//把前一个模型指针放到最后
+    // Eigen::Map<Eigen::VectorXcd> oldMod(this->materials.back(), this->modelSize);
 
-    this->materials[this->TOTAL] = new COMPLEX128_t[cellNUM];//创建新的模型
-    this->materials[this->MODEL] = new COMPLEX128_t[this->modelSize];//创建新的模型
-    Eigen::Map<Eigen::VectorXcd> newTOTAL(this->materials[this->TOTAL], cellNUM);
-    Eigen::Map<Eigen::VectorXcd> newMod(this->materials[this->MODEL], this->modelSize);
-    newMod = x;
-    newTOTAL = oldTOTAL + this->updateModelMatrix*(newMod - oldMod);
+    // this->materials[this->TOTAL] = new COMPLEX128_t[cellNUM];//创建新的模型
+    // this->materials[this->MODEL] = new COMPLEX128_t[this->modelSize];//创建新的模型
+    // Eigen::Map<Eigen::VectorXcd> newTOTAL(this->materials[this->TOTAL], cellNUM);
+    // Eigen::Map<Eigen::VectorXcd> newMod(this->materials[this->MODEL], this->modelSize);
+    // newMod = x;
+    // newTOTAL = oldTOTAL + this->updateModelMatrix*(newMod - oldMod);
 }
 
 void OctreeVFEMmpi::saveObsData(const std::string & filename)
@@ -1994,7 +2000,7 @@ double OctreeVFEMmpi::operator()(const Eigen::VectorXcd& x,const std::vector<Eig
     //目标函数对模型参数的梯度
     // grad_x = Jt @ Wyt @Wy @ yRes + \sum_{lambda} lambda_i @WmT @Wm @ (x-xRefVec[0]);
     grad_xOfEachObjFunc.clear();
-    grad_xOfEachObjFunc.push_back(matJacobi.transpose()*this->matWyTWy*yRes);
+    grad_xOfEachObjFunc.push_back(matJacobi.adjoint()*this->matWyTWy*yRes);
     grad_xOfEachObjFunc.push_back(lambdas[0]*this->matWmTWm*(x-xRefVec[0]));
     grad_xOfEachObjFunc.push_back(lambdas[1]*this->matWmTWm_diff1_x*(x-xRefVec[1]));
     grad_xOfEachObjFunc.push_back(lambdas[2]*this->matWmTWm_diff1_y*(x-xRefVec[2]));
@@ -2846,6 +2852,11 @@ void OctreeVFEMmpi::getyPred(Eigen::Map<Eigen::MatrixXcd> yPred)
 
 void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps)
 {
+    std::vector<Eigen::VectorXcd> xInvLogs_EC;
+    for (auto xInv: xInvLogs) {
+        xInvLogs_EC.push_back(this->lnEC2EC(xInv));
+    }
+    this->saveInvModels(xInvLogs_EC, invStps);//单独输出到txt
     // 把网格的信息输出到.vtk文件里
     FILE *file = fopen(this->invVtkFile, "w");//打开文件
     //检查是否成功打开
@@ -2894,7 +2905,7 @@ void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, con
             if(leafCellPtr->modIndex==-1) {
                 fprintf(file, "%.8e\n", this->materials[this->TOTAL][leafCellPtr->totalIndex].real());
             }else{//是模型单元
-                fprintf(file, "%.8e\n", xInvLogs[idv](leafCellPtr->modIndex).real());
+                fprintf(file, "%.8e\n", xInvLogs_EC[idv](leafCellPtr->modIndex).real());
             }
         }
     }
@@ -2930,16 +2941,16 @@ int OctreeVFEMmpi::gaussNewtonInversion(bool &saveInvStep, const char *vtkFile)
     this->logger->trace("   genConstraintWm...");
     this->genConstraintWm();
     std::vector<Eigen::SparseMatrix<double>> listMatWxTWx; 
-    std::vector<Eigen::VectorXcd> listVec_xk_xRef;
+    std::vector<Eigen::VectorXcd> listVec_xRef;
     std::vector<double> listLambda;
     listMatWxTWx.push_back(this->matWmTWm);
     listMatWxTWx.push_back(this->matWmTWm_diff1_x);
     listMatWxTWx.push_back(this->matWmTWm_diff1_y);
     listMatWxTWx.push_back(this->matWmTWm_diff1_z);
-    listVec_xk_xRef.push_back(this->xRef_ln);
-    listVec_xk_xRef.push_back(this->xRef_ln);
-    listVec_xk_xRef.push_back(this->xRef_ln);
-    listVec_xk_xRef.push_back(this->xRef_ln);
+    listVec_xRef.push_back(this->xRef_ln);
+    listVec_xRef.push_back(this->xRef_ln);
+    listVec_xRef.push_back(this->xRef_ln);
+    listVec_xRef.push_back(this->xRef_ln);
     listLambda.push_back(this->lambda_m);
     listLambda.push_back(this->lambda_diff1_x);
     listLambda.push_back(this->lambda_diff1_y);
@@ -2948,7 +2959,7 @@ int OctreeVFEMmpi::gaussNewtonInversion(bool &saveInvStep, const char *vtkFile)
     int k; //迭代次数
     std::vector<Eigen::VectorXcd> xInvLogs;
     this->logger->trace("   GaussNewtonInvInClass...");
-    k = GaussNewtonInvInClass(this, fmin, this->xInv_ln, this->yObs, this->yPred, this->yRes, this->matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda, xInvLogs, saveInvStep);
+    k = GaussNewtonInvInClass(this, fmin, this->xInv_ln, this->yObs, this->yPred, this->yRes, this->matWyTWy, listMatWxTWx, listVec_xRef, listLambda, xInvLogs, saveInvStep);
     return k;
 }
 
