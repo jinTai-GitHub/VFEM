@@ -1815,6 +1815,7 @@ void OctreeVFEMmpi::readObsData(const std::string &filename)
             this->multiTarget_Dir.col(idData) << std::stod(items[dShift+12]), std::stod(items[dShift+13]), std::stod(items[dShift+14]);
         }
         //测点各个频率的数据是全部都有的
+        // yObs 是 Hs 的实部和虚部，共2列
         this->yObs.coeffRef(idData) = {std::stod(items[dShift+15]), std::stod(items[dShift+16])};
         idData++;
     }
@@ -2642,11 +2643,11 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
 //把多源任务动态发送到每个进程
 //统计出多少次循环能计算完
         int LOOP = this->multiSourceNum/size + (this->multiSourceNum%size==0?0:1);
-        if(rank==0) this->logger->trace("Freq {}, total loop: {:5d} for {:6d} sources states",
+        if(rank==0) this->logger->trace("runPredictionParallel Freq {}, total loop: {:5d} for {:6d} sources states",
             this->multi_freqsForEachSource.coeff(idFreq), LOOP, this->multiSourceNum);
         for (int loop = 0; loop < LOOP; loop++){
             MPI_Barrier(MPI_COMM_WORLD);
-            if(rank==0) this->logger->trace("loop: {0:5d}/{1:5d}", loop+1, LOOP);
+            if(rank==0) this->logger->trace("runPredictionParallel Freq:{}, loop: {:5d}/{:5d}",this->multi_freqsForEachSource.coeff(idFreq), loop+1, LOOP);
             //计算本节点应该执行的任务
             int idPt = loop*size + rank;
             if (idPt >= this->multiSourceNum) idPt = 0;//本节点已经计算完，重复计算一个测点0占位吧
@@ -2695,7 +2696,7 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             gatherData<<sourceInfo.obsPPM3d.coeff(0), sourceInfo.obsPPM3d.coeff(1), sourceInfo.obsPPM3d.coeff(2),
                                 sourceInfo.obsHs3d.coeff(0), sourceInfo.obsHs3d.coeff(1), sourceInfo.obsHs3d.coeff(2),
                                 sourceInfo.obsHp3d.coeff(0), sourceInfo.obsHp3d.coeff(1), sourceInfo.obsHp3d.coeff(2),
-                                sourceInfo.receiverDir.dot(sourceInfo.obsHs3d);
+                                sourceInfo.receiverDir.dot(sourceInfo.obsHs3d);///yObs 是观测二次场
             if (rank == 0) {//主线程汇总数据
                 Eigen::MatrixXcd gatherDataALL(10, size);
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, gatherDataALL.data(), gatherData.size(), complex_type, 0, MPI_COMM_WORLD);

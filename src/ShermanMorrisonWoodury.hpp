@@ -24,9 +24,9 @@ namespace SMWSOLVER {
         bool ifmeetError=false;
         static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
         _logger->info("ShermanMorrisonWooduryInvOnceHost start", matJacobi.rows(), matJacobi.cols());
-        _logger->info("     matJacobi.shape = {}, {}", matJacobi.rows(), matJacobi.cols());
-        _logger->info("     matJacobi.NonZeros = {}", matJacobi.nonZeros());
-        _logger->info("     matWy.shape = {}, {}", matWy.rows(), matWy.cols());
+        _logger->info("SWMSolver     Jacobi.shape    = {}, {}", matJacobi.rows(), matJacobi.cols());
+        _logger->info("SWMSolver     Jacobi.NonZeros = {}", matJacobi.nonZeros());
+        _logger->info("SWMSolver     matWy.shape     = {}, {}", matWy.rows(), matWy.cols());
         Eigen::MatrixX<COMPLEX128_t> difficultVt  = matWy*matJacobi; // matWy * matJacobi
         Eigen::MatrixX<COMPLEX128_t> difficultU  = matJacobi.adjoint()*matWy.transpose(); // matJacobi.adjoint() * matWyT
         Eigen::SparseMatrix<COMPLEX128_t> matSimpleA(matJacobi.cols(), matJacobi.cols());
@@ -45,7 +45,7 @@ namespace SMWSOLVER {
         MPI_Comm_rank(comm, &rank);
         MPI_Comm_size(comm, &size);
         int task = SMWSOLVER::MPI_TASK_SOLVE_SYM; //先这样设置吧，以后再改
-        _logger->info("rank {} call ShermanMorrisonWooduryInvOnceLocal task {}...", rank, task);
+        _logger->info("SWMSolver rank {}: call SWMInvOnceLocal task {}...", rank, task);
         MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);//通知其他节点去 NewtonInvOnce_MPI_local
 
         matSimpleA.setIdentity();

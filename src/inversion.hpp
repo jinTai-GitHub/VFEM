@@ -231,7 +231,7 @@ bool checkUpdateDx_k(Eigen::VectorXcd& updateDx_k, Eigen::VectorXcd& grad_x, dou
     assert(g_step < 0);
     _logger->info("    (Zoutendijk条件推论1) 线搜索的收敛性: 下降方向不能与负梯度方向趋于正交, 否则几乎是无用更新,目标值不会下降");
     double angle_grad_MinusUpdateDx = std::acos(-1.0*grad_x.dot(updateDx_k).real() / (grad_x.norm()*updateDx_k.norm()));
-    _logger->info("    (Zoutendijk条件推论1) \\theta ={} degree, satisified? {} ", angle_grad_MinusUpdateDx/M_PI*180.0, angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
+    _logger->info("    (Zoutendijk条件推论1) \\theta ={:.3f} degree, satisified? {} ", angle_grad_MinusUpdateDx/M_PI*180.0, angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
     assert(angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
     return true;
 }
@@ -363,10 +363,10 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         yResNorms.push_back(  yRes.dot(yRes).real());
         const Scalar yRelaRMS = (yPred.array().abs()/yObs.array().abs()).pow(2).sum()/yObs.size();
         yRMSs.push_back(yRelaRMS);
-        _logger->info("    收敛性测试 数据拟合差 k={}, phi_d.norm() = {}", k, yResNorms[k]);
+        _logger->info("    收敛性测试 数据拟合差 k={}, phi_d.norm() = {}", k, yResNorms.back());// k是从1开始的，所以要减1，或者用back()
         for (size_t i = 0; i < yRMSs.size(); i++)
         {
-            _logger->info("    收敛性测试 数据拟合差: k:{:4d}, yResNorms: {:10.6e}, yRelaRMS: {:.4f}, ", k, yResNorms[k], yRMSs[k]);
+            _logger->info("    收敛性测试 数据拟合差: k:{:4d}, yResNorms: {:10.6e}, yRelaRMS: {:.4f}, ", i, yResNorms[i], yRMSs[i]);
         }
         if (yRelaRMS-1<= RMSepsilon)
         {
