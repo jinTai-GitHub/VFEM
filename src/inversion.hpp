@@ -1,6 +1,7 @@
 #ifndef inversion_hpp
 #define inversion_hpp
 #include "ShermanMorrisonWoodury.hpp" //同路径下的ShermanMorrisonWoodury.hpp
+#include "LinearSearch.hpp" //同路径下的LinearSearch.hpp
 #include "base.h"
 #include "TimeCount.hpp"//时间统计
 #include "spdlog/spdlog.h"//日志库
@@ -170,7 +171,7 @@ int GaussNewtonInv(Foo &objFunc, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorX
     Eigen::SparseMatrix<COMPLEX128_t> matJacobi(yObs.size(), x.size()); //雅可比矩阵
     Eigen::VectorXcd updateDx_k(x.size());//更新方向
     Eigen::VectorXcd grad_x(x.size()); //初始点f对x的导数值 grad_x = matJacobi.adjoint()*yRes;
-    double g_step; //目标函数对步长stp的导数值
+    double g_step; //目标函数对步长step的导数值
     //反演迭代
     lsParam lsParam;
     double stp;//线搜索步长
@@ -276,7 +277,6 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
 ///反演迭代以及收敛控制参数
 //反演迭代
     lsParam lsParam;
-    double stp;//线搜索步长
     lsParam.max_linesearch =5; //线搜索最大次数
     int max_iterations = 100;
 //CONV test    
@@ -347,28 +347,44 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
 
         // 寻找步长stp
         lsParam.reset_ls();
-        stp= 1.0;
-        _logger->info("    线搜索步长 search now fx_0: {:.6e}, stp_0:{:.6f}...", fx, stp);
-#if true
-        for (int idx=0; idx<lsParam.max_linesearch;idx++){
-            // 检测并更新步长
-            _logger->info("    DCSRCH FLAG : {}...", lsParam.isFG_DCSRCH());
-            DCSRCH(&stp, &fx, &g_step, &lsParam.ftol, &lsParam.gtol, &lsParam.xtol, lsParam.task, &lsParam.stpmin, &lsParam.stpmax, lsParam.isave, lsParam.dsave);
-            _logger->info("    线搜索步长 now fx_{}: {:.6f}, stp_{}: {:.6f}...", idx+1, fx, idx+1, stp);
-            _logger->info("    DCSRCH FLAG : {}...", lsParam.isFG_DCSRCH());
-            // 计算新步长stp处的目标函数值
-            if(lsParam.isFG_DCSRCH()){
-                fx = targetPtr[0](x+stp*updateDx_k, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
-                checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);// 注意每一步必须为负的，要求必须是下降方向// 正常情况下g^T*p < 0是必定满足的
-                g_step = grad_x.dot(updateDx_k).real();
-            }else{
-                break;
-            }
-        } // end DCSRCH
+        
+#if false
+        double step= 1.0;
+        _logger->info("    线搜索步长 search now fx_0: {:.6e}, step_0:{:.6f}...", fx, step);
+        // for (int idx=0; idx<lsParam.max_linesearch;idx++){
+        //     // 检测并更新步长
+        //     _logger->info("    DCSRCH FLAG : {}...", lsParam.isFG_DCSRCH());
+        //     DCSRCH(&step, &fx, &g_step, &lsParam.ftol, &lsParam.gtol, &lsParam.xtol, lsParam.task, &lsParam.stpmin, &lsParam.stpmax, lsParam.isave, lsParam.dsave);
+        //     _logger->info("    线搜索步长 now fx_{}: {:.6f}, step_{}: {:.6f}...", idx+1, fx, idx+1, step);
+        //     _logger->info("    DCSRCH FLAG : {}...", lsParam.isFG_DCSRCH());
+        //     // 计算新步长step处的目标函数值
+        //     if(lsParam.isFG_DCSRCH()){
+        //         fx = targetPtr[0](x+step*updateDx_k, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
+        //         checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);// 注意每一步必须为负的，要求必须是下降方向// 正常情况下g^T*p < 0是必定满足的
+        //         g_step = grad_x.dot(updateDx_k).real();
+        //     }else{
+        //         break;
+        //     }
+        // } // end DCSRCH
+#else
+        auto objFunc = [&](Eigen::VectorXcd &xpInOut, Eigen::VectorXcd &gradInOut, const Eigen::VectorXcd &drtIn, double &dgOut)->double{
+            double fx = targetPtr[0](xpInOut, listVec_xRef, listLambda, yPred, yRes, matJacobi, gradInOut, phiOfEachObjFunc, grad_xOfEachObjFunc);
+            dgOut = gradInOut.dot(drtIn).real();
+            return fx;
+        };
+        GSpp::lsParam<double> linearSearchParam = GSpp::lsParam();// 默认 LINESEARCH_BACKTRACKING_STRONG_WOLFE
+        linearSearchParam.max_linesearch =5;
+        linearSearchParam.ftol = 1e-6;
+        linearSearchParam.wolfe = 0.9;
+        double step_max = 1e20;
+        double step=1.0;
+        double grad_scaler;
+        _logger->info("    线搜索步长 search now fx_0: {:.6e}, step_0:{:.6f}...", fx, step);
+        GSpp::LineSearchNocedalWright<COMPLEX128_t>::LineSearch(objFunc, linearSearchParam, x, updateDx_k, step_max, step, fx,  grad_x,  g_step,  x, _logger);
 #endif
-        _logger->info("    线搜索完成   fx: {:.6e}, stp: {:.6f}...", fx, stp);
-        _logger->info("    模型更新     x+=a*dx, stp:{}, gT@dx = {:10.5e}...",stp, g_step);
-        x += stp*updateDx_k; // 模型更新
+        _logger->info("    线搜索完成   fx: {:.6e}, step: {:.6f}...", fx, step);
+        _logger->info("    模型更新     x+=a*dx, step:{}, gT@dx = {:10.5e}...",step, g_step);
+        x.noalias() = x + step * updateDx_k; // 模型更新
         xInvLogs.push_back(x); // 记录模型参数
         if (isSaveSteps){ // 让targetPtr记录反演过程中的结果
             _logger->info("    保存本次迭代 saveSteps...");
