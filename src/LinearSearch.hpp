@@ -293,9 +293,10 @@ public:
             // If reaching here, then the sufficient decrease condition is satisfied
 
             // Test the curvature condition
-            if (std::abs(dg) <= test_curv) //强worlf 条件
+            if (std::abs(dg) <= test_curv) {//强worlf 条件
                 _logger->info("LinSearch: find xp satisfy strong Wolfe condition: iter:{}, step:{}, fx:{:.4e}, dg:{:.4e}", iter, step, fx, dg);
                 return;  // Case (4)
+            }
 
             step_hi = step_lo; // 这里 step_hi 是上一步的值(here)，或者一个更大的值，不满足amijo准则 case (1),(2)
             fx_hi = fx_lo;

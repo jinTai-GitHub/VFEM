@@ -378,7 +378,6 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         linearSearchParam.wolfe = 0.9;
         double step_max = 1e20;
         double step=1.0;
-        double grad_scaler;
         _logger->info("    线搜索步长 search now fx_0: {:.6e}, step_0:{:.6f}...", fx, step);
         GSpp::LineSearchNocedalWright<COMPLEX128_t>::LineSearch(objFunc, linearSearchParam, x, updateDx_k, step_max, step, fx,  grad_x,  g_step,  x, _logger);
 #endif
