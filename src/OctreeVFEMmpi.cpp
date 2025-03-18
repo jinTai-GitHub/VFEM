@@ -1993,8 +1993,8 @@ double OctreeVFEMmpi::operator()(const Eigen::VectorXcd& x,const std::vector<Eig
 
     ///Jacobi Matrix 
     // matJacobi = ((this->matJacobi_E + this->matJacobi_L)*vec_EC_partial_lnEC.asDiagonal()).sparseView();// 对数化的模型需要作用到雅可比矩阵中
-    // matJacobi = (this->matJacobi_E + this->matJacobi_L).sparseView();
-    matJacobi = (this->matJacobi_L*vec_EC_partial_lnEC.asDiagonal()).sparseView();
+    matJacobi = ((this->matJacobi_E + this->matJacobi_L)*vec_EC_partial_lnEC.asDiagonal()).sparseView();
+    // matJacobi = (this->matJacobi_L*vec_EC_partial_lnEC.asDiagonal()).sparseView();
     matJacobi.makeCompressed();
 
     //目标函数对模型参数的梯度
@@ -2014,7 +2014,7 @@ double OctreeVFEMmpi::operator()(const Eigen::VectorXcd& x,const std::vector<Eig
     ///因为x可能是复数，需要转置的时候做hermitian转置，厄米特转置，也就是eigen里的共轭转置.adjoint。不是.conjugate()，因为.conjugate()只是取共轭，不是转置
     ///eigen3 cpVec.dot()会自动计算共轭后然后计算内积
     phiOfEachObjFunc.clear();
-    phiOfEachObjFunc.push_back(0.5*yRes.squaredNorm());
+    phiOfEachObjFunc.push_back(0.5*yRes.dot(this->matWyTWy*yRes).real());
     phiOfEachObjFunc.push_back(0.5*lambdas[0] * (x - xRefVec[0]).dot(this->matWmTWm         *(x - xRefVec[0])).real());//eigen3 cpVec.dot()会自动计算共轭后然后计算内积
     phiOfEachObjFunc.push_back(0.5*lambdas[1] * (x - xRefVec[1]).dot(this->matWmTWm_diff1_x *(x - xRefVec[1])).real());//这个取实部应该不会影响值，因为复数的共轭转置和转置乘积是实数
     phiOfEachObjFunc.push_back(0.5*lambdas[2] * (x - xRefVec[2]).dot(this->matWmTWm_diff1_y *(x - xRefVec[2])).real());
@@ -2853,6 +2853,7 @@ void OctreeVFEMmpi::getyPred(Eigen::Map<Eigen::MatrixXcd> yPred)
 void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps)
 {
     std::vector<Eigen::VectorXcd> xInvLogs_EC;
+    assert(xInvLogs.size() ==(invStps+1) && "x0 to x_invStps");
     for (auto xInv: xInvLogs) {
         xInvLogs_EC.push_back(this->lnEC2EC(xInv));
     }
@@ -2897,8 +2898,8 @@ void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, con
     for(auto leafCellPtr : this->totalLeafCellPtr){
         fprintf(file, "%.8e\n", leafCellPtr->metrial.real());//输出标量数据
     }
-    for (int idv=0; idv<invStps; idv++) {
-        fprintf(file, "SCALARS cell_xInv_%d double 1\n", idv);//标量数据，名称，类型，每点数据数量
+    for (int idv=0; idv<xInvLogs_EC.size(); idv++) {
+        fprintf(file, "SCALARS cell_xInv_%2d double 1\n", idv);//标量数据，名称，类型，每点数据数量
         fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
         for(auto leafCellPtr : this->totalLeafCellPtr){
             //不是模型单元
@@ -2911,12 +2912,14 @@ void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, con
     }
     // 关闭文件
     fclose(file);
+    this->logger->info("Saved inversion models to: {}", this->invVtkFile);
 }
 
 void OctreeVFEMmpi::saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps)
 {
-    Eigen::MatrixXcd xInvLogsReal(this->modelSize, invStps);
-    for (int idv=0; idv<invStps; idv++) {
+    Eigen::MatrixXcd xInvLogsReal(this->modelSize, invStps+1);
+    assert(xInvLogs.size() == xInvLogsReal.cols());
+    for (int idv=0; idv<xInvLogsReal.cols(); idv++) {
         xInvLogsReal.col(idv) = xInvLogs[idv].real();
     }
     std::string filename(this->invVtkFile);
@@ -2925,9 +2928,9 @@ void OctreeVFEMmpi::saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs,
     if (file.is_open()) {
         file << xInvLogsReal;
         file.close();
-        std::cout << "Saved inversion models to: " << filename << std::endl;
+        this->logger->info("Saved inversion models to: {}", filename);
     } else {
-        std::cerr << "Unable to open file: " << filename << std::endl;
+        this->logger->error("Failed to save inversion models to: {}", filename);
     }
 
 }   

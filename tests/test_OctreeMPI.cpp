@@ -217,7 +217,7 @@ void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
     auto funObj002_cellsEC = [&rangeObj001](double x,double y,double z)->double{
         if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5])
         {   
-            return 1.0;
+            return 0.1;
         }else if(z>0){
             return 0.01;
         }else{
@@ -323,10 +323,10 @@ void setTotalSource_obj001_inversion(OctreeVFEMmpi &octree){
     uint64_t nPt = 1;
     uint64_t nFreqs = 1;
     bool runLoop = true;
-    if (runLoop){
-        nPt=21*21;
-        nFreqs=2;
-    }
+    bool Freq_More = false;
+    if (runLoop) nPt=21*21;
+    if (Freq_More) nFreqs=2;
+       
     double *multiSource_Loc = new double[3*nPt]{0.0};
     double *multiSource_Dir = new double[3*nPt]{0.0};
     double *multiTarget_Loc = new double[3*nPt]{0.0};
@@ -369,11 +369,14 @@ void setTotalSource_obj001_inversion(OctreeVFEMmpi &octree){
     
     double *multi_momentForEachSource = new double[nFreqs]{1.0};
     double *multi_freqsForEachSource = new double[nFreqs]{900.0};
-    if (runLoop){
+    if (Freq_More){
         multi_freqsForEachSource[0] = 900.0;
         multi_freqsForEachSource[1] = 10000.0;
         multi_momentForEachSource[0] = 1.0;
         multi_momentForEachSource[1] = 1.0;
+    }else{
+        multi_freqsForEachSource[0] = 900.0;
+        multi_momentForEachSource[0] = 1.0;
     }
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
@@ -412,7 +415,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         //读取数据（包括源位置频率）
         octree.logger->info("readObsData and sourceInfo...");
         octree.readObsData("./outs/obj002_multi_obsData.csv");
-        double xyFootPrint=300.0;
+        double xyFootPrint=200.0;
         octree.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 0, 300);//设置积分区间
         octree.setBackgroundEC(1e-6);//设置背景电导率
         //测点信息同步到全部节点
@@ -423,7 +426,10 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         octree.logger->info("setRefModel...");
         octree.setRefModel(XRef);//设置参考模型@ 第一次反演不能用
         octree.logger->info("setInvInitModel...");
-        octree.setInvInitModel(XRef);//设置初始模型
+        Eigen::MatrixXcd XInit(octree.modelSize, 1);
+        XInit.setOnes();
+        XInit *= 0.02;//初始电导率
+        octree.setInvInitModel(XInit);//设置初始模型
         octree.logger->info("setlambda...");
         octree.setlambda(1.0, 1.0, 1.0, 1.0);
         Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);
@@ -541,7 +547,8 @@ int main(int argc, char** argv) {
     auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
     // 创建一个日志记录器，将文件输出目标和控制台输出目标都传递给它
     auto my_logger = std::make_shared<spdlog::logger>(GLOBAL_LOGGER_JINTAI, spdlog::sinks_init_list{file_sink, console_sink});
-    my_logger->set_pattern("[%n] [%Y-%m-%d %H:%M:%S.%e] [%l] [%t]  %v");
+    // my_logger->set_pattern("[%n] [%Y-%m-%d %H:%M:%S.%e] [%L] [%t]  %v"); // %l 是日志类型， %L是日志级别缩写
+    my_logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%5!l] [%t]  %v"); //%5!l 长度5截断
     my_logger->set_level(spdlog::level::trace);
     spdlog::flush_every(std::chrono::seconds(1)); // 定期刷新日志缓冲区
     my_logger->flush_on(spdlog::level::trace); 
@@ -552,7 +559,10 @@ int main(int argc, char** argv) {
     MPI_Init(NULL, NULL);
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
-    if (rank==0){smallTest();}
+    if (rank==0){
+        smallTest();
+        testMPI_inversion();
+    }
     //===============================================================
     //info
     if (rank==0){
@@ -561,14 +571,6 @@ int main(int argc, char** argv) {
         my_logger->info("================================================================");
         my_logger->info("手动设置IE高斯积分点数? MANUAL_GAUSS_INTEGRAL_PTNUM: {}", MANUAL_GAUSS_INTEGRAL_PTNUM?MANUAL_GAUSS_INTEGRAL_PTNUM:false);
         my_logger->info("模型单元只设置非空气？ MODEL_IS_ONLY_NOT_AIR: {}", MODEL_IS_ONLY_NOT_AIR);
-        Eigen::Matrix2Xcd model = Eigen::Matrix2Xcd::Zero(2, 2);
-        model(0, 0) = 1.0+1.0i;
-        model(0, 1) = 1.0+3.0i;
-        model(1, 1) = 1.0-2.0i;
-        model(1, 0) = 1.0-4.0i;
-        my_logger->info("model: {},{},{},{}", model.coeff(0,0).imag(), model.coeff(0,1).imag(), model.coeff(1,0).imag(), model.coeff(1,1).imag());
-        model.transposeInPlace();
-        my_logger->info("model: {},{},{},{}", model.coeff(0,0).imag(), model.coeff(0,1).imag(), model.coeff(1,0).imag(), model.coeff(1,1).imag());
     }//end if (rank==0)
     //===============================================================
     bool mpiDebug=false;
