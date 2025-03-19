@@ -345,7 +345,7 @@ public:
             // If we still stay in the loop, it means we can expand the current step
             _logger->info("LinSearch: Bracketing Phase. 增大步长. expand step. iter:{}, step:{}->{}", iter, step, step*expansion);
             step *= expansion;
-            expansion = (expansion>100)? expansion*2:expansion;
+            expansion = (expansion<10)? expansion*2:expansion;
         }
 
         // STEP 2: Zoom Phase  在步长的区间（step_lo, step_hi）使用插值法来找到最合适的步长

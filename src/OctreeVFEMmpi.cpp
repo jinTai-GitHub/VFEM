@@ -1993,8 +1993,8 @@ double OctreeVFEMmpi::operator()(const Eigen::VectorXcd& x,const std::vector<Eig
 
     ///Jacobi Matrix 
     // matJacobi = ((this->matJacobi_E + this->matJacobi_L)*vec_EC_partial_lnEC.asDiagonal()).sparseView();// 对数化的模型需要作用到雅可比矩阵中
-    matJacobi = ((this->matJacobi_E + this->matJacobi_L)*vec_EC_partial_lnEC.asDiagonal()).sparseView();
-    // matJacobi = (this->matJacobi_L*vec_EC_partial_lnEC.asDiagonal()).sparseView();
+    // matJacobi = ((this->matJacobi_E + this->matJacobi_L)*vec_EC_partial_lnEC.asDiagonal()).sparseView();
+    matJacobi = (this->matJacobi_L*vec_EC_partial_lnEC.asDiagonal()).sparseView();
     matJacobi.makeCompressed();
 
     //目标函数对模型参数的梯度

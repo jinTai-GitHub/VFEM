@@ -228,18 +228,27 @@ double checkUpdateDx_k(Eigen::VectorXcd& updateDx_k, Eigen::VectorXcd& grad_x, d
     static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     // 初始点的导数值, 注意每一步必须为负的，要求必须是下降方向// 正常情况下g^T*p < 0是必定满足的，这里需要注意是因为用解析表达式计算了
     double g_step = grad_x.dot(updateDx_k).real(); //g_step must < 0 // eigen中 vecA.dot(b)自动共轭vecA    g_step = grad_x.Hermitian().dot(updateDx_k).real();
-    _logger->info("    初始点 x^k 的导数值(必须小于0) g_step = {}", g_step);
+    _logger->info("初始点 x^k 的导数值(必须小于0) g_step = {}", g_step);
     assert(g_step < 0);
-    _logger->info("    (Zoutendijk条件推论1) 线搜索的收敛性: 下降方向不能与负梯度方向趋于正交, 否则几乎是无用更新,目标值不会下降");
+    _logger->info("(Zoutendijk条件推论1) 线搜索的收敛性: 下降方向不能与负梯度方向趋于正交, 否则几乎是无用更新,目标值不会下降");
     assert(grad_x.dot(updateDx_k).real() < 0);
-    if(grad_x.norm()<1e-20)     _logger->info("    (Zoutendijk条件推论1) gx.norm()-->0, 梯度几乎为0: {}",grad_x.norm());
-    if(updateDx_k.norm()<1e-20) _logger->info("    (Zoutendijk条件推论1) dx.norm()-->0, 方向几乎为0: {}",updateDx_k.norm());
-    double max = grad_x.norm()<updateDx_k.norm()?grad_x.norm():updateDx_k.norm();
-    double angle_grad_MinusUpdateDx = std::acos(-1.0*grad_x.dot(updateDx_k).real() / (max*1e-10+grad_x.norm()*updateDx_k.norm()));
-    _logger->info("    (Zoutendijk条件推论1) \\theta ={:.3f} degree, satisified? {} ", angle_grad_MinusUpdateDx/M_PI*180.0, angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
-    if(angle_grad_MinusUpdateDx > gama_dx_grad_angle_epsilon) {
-        _logger->error("    (Zoutendijk条件推论1) 线搜索的收敛性: 下降方向与负梯度方向趋于正交, 可能是无用的搜索方向！");
+
+    double angle_grad_MinusUpdateDx = std::acos(-1.0*grad_x.dot(updateDx_k).real() / (grad_x.norm()*updateDx_k.norm()));
+    if(grad_x.norm()<1e-20)     _logger->info("(Zoutendijk条件推论1) gx.norm()-->0 (<1e-20), 梯度几乎为0?: {}",grad_x.norm());
+    if(updateDx_k.norm()<1e-20) _logger->info("(Zoutendijk条件推论1) dx.norm()-->0 (<1e-20), 方向几乎为0?: {}",updateDx_k.norm());
+    if (std::isnan(angle_grad_MinusUpdateDx)) _logger->error("(Zoutendijk条件推论1) angle_grad_MinusUpdateDx is nan, may be grad_x.norm() or updateDx_k.norm() is zero");
+    if (std::isinf(angle_grad_MinusUpdateDx)) _logger->error("(Zoutendijk条件推论1) angle_grad_MinusUpdateDx is inf, may be grad_x.norm()*updateDx_k.norm() is too small");
+
+    if (std::isnan(angle_grad_MinusUpdateDx) || std::isinf(angle_grad_MinusUpdateDx)) {
+        double max = grad_x.norm()<updateDx_k.norm()?grad_x.norm():updateDx_k.norm();
+        angle_grad_MinusUpdateDx = std::acos(-1.0*grad_x.dot(updateDx_k).real() / (max*1e-10+grad_x.norm()*updateDx_k.norm()));
+        _logger->info("(Zoutendijk条件推论1) \\theta ={:.3f} degree, satisified? {} ", angle_grad_MinusUpdateDx/M_PI*180.0, angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
+    }else{
+        _logger->info("(Zoutendijk条件推论1) \\theta ={:.3f} degree, satisified? {} ", angle_grad_MinusUpdateDx/M_PI*180.0, angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
     }
+
+    if(angle_grad_MinusUpdateDx > gama_dx_grad_angle_epsilon) _logger->error("(Zoutendijk条件推论1) 线搜索的收敛性: 下降方向与负梯度方向趋于正交, 可能是无用的搜索方向！");
+
     // assert(angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
     return g_step;
 }
@@ -404,8 +413,10 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
 ///更新迭代参数
 //lambda 应该逐渐变小、、暂时是这样
         _logger->info("收敛性测试 未通过 数据拟合差 RMSepsilon = {:.4e}, condition:  |yRelaRMS| <= RMSepsilon:{}", RMSepsilon, std::abs(yRelaRMS) <= RMSepsilon);
-        for (int i=0; i<listLambda.size(); i++){
-            listLambda[i] = listLambda[i]*0.2;
+        if (k<10){//不要让模型权重一直降低，会导致海瑟矩阵太难求解了
+            for (int i=0; i<listLambda.size(); i++){
+                listLambda[i] = listLambda[i]*0.3;
+            }
         }
     }//endInv
     return max_iterations;

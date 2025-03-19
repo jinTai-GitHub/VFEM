@@ -428,7 +428,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         octree.logger->info("setInvInitModel...");
         Eigen::MatrixXcd XInit(octree.modelSize, 1);
         XInit.setOnes();
-        XInit *= 0.02;//初始电导率
+        XInit *= 0.01;//初始电导率
         octree.setInvInitModel(XInit);//设置初始模型
         octree.logger->info("setlambda...");
         octree.setlambda(1.0, 1.0, 1.0, 1.0);

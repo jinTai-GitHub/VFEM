@@ -39,7 +39,7 @@ namespace SMWSOLVER {
             matSimpleA += (listLambda[i] * listMatWxTWx[i]).cast<COMPLEX128_t>();
             vecNegativeGrad += listLambda[i] *listMatWxTWx[i]*(vecX-vecXrefs[i]);
         } 
-        vecNegativeGrad *= -1; //右端项 rhs 是 -\nabla_x f(x)
+        vecNegativeGrad = -1*vecNegativeGrad.array(); //右端项 rhs 是 -\nabla_x f(x)
 
         int rank,size;
         int root=0;
