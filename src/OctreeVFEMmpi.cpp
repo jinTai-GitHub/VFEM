@@ -2899,7 +2899,7 @@ void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, con
         fprintf(file, "%.8e\n", leafCellPtr->metrial.real());//输出标量数据
     }
     for (int idv=0; idv<xInvLogs_EC.size(); idv++) {
-        fprintf(file, "SCALARS cell_xInv_%2d double 1\n", idv);//标量数据，名称，类型，每点数据数量
+        fprintf(file, "SCALARS cell_xInv_%02d double 1\n", idv);//标量数据，名称，类型，每点数据数量
         fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
         for(auto leafCellPtr : this->totalLeafCellPtr){
             //不是模型单元

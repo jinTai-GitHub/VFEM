@@ -343,7 +343,7 @@ public:
             }
 
             // If we still stay in the loop, it means we can expand the current step
-            _logger->info("LinSearch: Bracketing Phase. 增大步长. expand step. iter:{}, step:{}->{}", iter, step, expansion);
+            _logger->info("LinSearch: Bracketing Phase. 增大步长. expand step. iter:{}, step:{}->{}", iter, step, step*expansion);
             step *= expansion;
             expansion = (expansion>100)? expansion*2:expansion;
         }
