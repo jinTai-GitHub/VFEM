@@ -246,14 +246,49 @@ double checkUpdateDx_k(Eigen::VectorXcd& updateDx_k, Eigen::VectorXcd& grad_x, d
     }else{
         _logger->info("(Zoutendijk条件推论1) \\theta ={:.3f} degree, satisified? {} ", angle_grad_MinusUpdateDx/M_PI*180.0, angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
     }
-
     if(angle_grad_MinusUpdateDx > gama_dx_grad_angle_epsilon) _logger->error("(Zoutendijk条件推论1) 线搜索的收敛性: 下降方向与负梯度方向趋于正交, 可能是无用的搜索方向！");
-
     // assert(angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
     return g_step;
 }
 
+void evalInitLambda(std::vector<double> &listLambda, Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd& x, Eigen::VectorXcd& yRes, Eigen::SparseMatrix<double> &matWyTWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::shared_ptr<spdlog::logger> &_logger){
+    double sumOfJacoobiSquares =0.0;
+    _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 计算雅可比矩阵的F范数...");
+#define INIT_LAMBDA_WITH_JACOBI_F_NORM true
+#if INIT_LAMBDA_WITH_JACOBI_F_NORM
+    for (int k = 0; k < matJacobi.outerSize(); ++k) {
+        for (Eigen::SparseMatrix<COMPLEX128_t>::InnerIterator it(matJacobi, k); it; ++it) {
+            sumOfJacoobiSquares += (std::conj(it.value())*it.value()).real();
+        }
+    }
+    sumOfJacoobiSquares = std::sqrt(sumOfJacoobiSquares);
+#else
+    sumOfJacoobiSquares = (matJacobi.adjoint()*matWyTWy*yRes).norm();
+    _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 分子:{}...", sumOfJacoobiSquares);
+#endif
 
+    _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 计算模型算子WtW的迹的平方...");
+    for(int i=0; i<listLambda.size();i++){
+        int size = listMatWxTWx[i].rows();
+        double matTrace = 0.0;
+#if INIT_LAMBDA_WITH_JACOBI_F_NORM
+        for(int row = 0; row < size; row++){
+            matTrace+= listMatWxTWx[i].coeff(row,row);
+        }
+        //法方程左端项目一致 //Wx 的F 范数，就是WtW的迹的根号// 10是为了使反演前几次迭代模型权重更大
+        listLambda[i] = 10.0*sumOfJacoobiSquares/std::sqrt(matTrace); 
+        _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 分母{}:{}...", i, std::sqrt(matTrace));
+#else
+        // 如果初始模型没有什么变化率，这一项基本为0！加入一点随机扰动，避免初始模型过于光滑导致初始正则化因子过大
+        Eigen::MatrixXd randMat = Eigen::MatrixXd::Random(x.size(),1)*0.01+1.0;
+        Eigen::VectorXcd modifiedX = x.array()*randMat.array();
+        matTrace = (listMatWxTWx[i]*modifiedX).norm();
+        _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 分母{}:{}...", i, matTrace);
+        listLambda[i] = std::pow(sumOfJacoobiSquares / matTrace, 1.0); //法方程右端项目一致
+#endif
+        _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 \\lambda_{} = {:.4e}...", i, listLambda[i]);
+    }
+}
 
 
 /// @brief 
@@ -307,6 +342,8 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         _logger->info("Inversion Iteration: {0:4d}...",k);
 //Func函数根据x计算 f 和 yPred, yRes, matJacobi, grad_x
         _logger->info("正演伴随正演 forward simulation...");
+
+        
         if (k==1){
             _logger->info("初次反演参考模型为空(避免初始模型等于参考模型导致模型拟合差失效)...");
             std::vector<Eigen::VectorXcd> listVec_xRef_Init;
@@ -318,43 +355,13 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 预计算...");
             fx = targetPtr[0](x, listVec_xRef_Init, listLambda_init, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
             _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 修正 (modified regulazation factor \\lambda)...");
+            evalInitLambda(listLambda, matJacobi, x, yRes, matWyTWy, listMatWxTWx, _logger);
+
             fx = phiOfEachObjFunc[0];
-            double sumOfJacoobiSquares =0.0;
-            _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 计算雅可比矩阵的F范数...");
-#define INIT_LAMBDA_WITH_JACOBI_F_NORM true
-#if INIT_LAMBDA_WITH_JACOBI_F_NORM
-            for (int k = 0; k < matJacobi.outerSize(); ++k) {
-                for (Eigen::SparseMatrix<COMPLEX128_t>::InnerIterator it(matJacobi, k); it; ++it) {
-                    sumOfJacoobiSquares += (std::conj(it.value())*it.value()).real();
-                }
-            }
-            sumOfJacoobiSquares = std::sqrt(sumOfJacoobiSquares);
-#else
-            sumOfJacoobiSquares = (matJacobi.adjoint()*matWyTWy*yRes).norm();
-            _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 分子:{}...", sumOfJacoobiSquares);
-            // sumOfJacoobiSquares = yRes.norm();
-#endif
-            _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 计算模型算子WtW的迹的平方...");
-            for(int i=0; i<listLambda.size();i++){
-                int size = listMatWxTWx[i].rows();
-                double matTrace = 0.0;
-#if INIT_LAMBDA_WITH_JACOBI_F_NORM
-                for(int row = 0; row < size; row++){
-                    matTrace+= listMatWxTWx[i].coeff(row,row);
-                }
-                //法方程左端项目一致 //Wx 的F 范数，就是WtW的迹的根号// 10是为了使反演前几次迭代模型权重更大
-                listLambda[i] = 10.0*sumOfJacoobiSquares/std::sqrt(matTrace); 
-                _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 分母{}:{}...", i, std::sqrt(matTrace));
-#else
-                // 如果初始模型没有什么变化率，这一项基本为0！加入一点随机扰动，避免初始模型过于光滑导致初始正则化因子过大
-                Eigen::MatrixXd randMat = Eigen::MatrixXd::Random(x.size(),1)*0.01+1.0;
-                Eigen::VectorXcd modifiedX = x.array()*randMat.array();
-                matTrace = (listMatWxTWx[i]*modifiedX).norm();
-                _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 分母{}:{}...", i, matTrace);
-                listLambda[i] = std::pow(sumOfJacoobiSquares / matTrace, 1.0); //法方程右端项目一致
-#endif
-                _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 \\lambda_{} = {:.4e}...", i, listLambda[i]);
+            grad_x = grad_xOfEachObjFunc[0];
+            for (int i=1; i<listLambda.size(); i++){
                 fx += listLambda[i]*phiOfEachObjFunc[i+1];
+                grad_x += listLambda[i]*grad_xOfEachObjFunc[i+1];
             }
             _logger->info("找更新方向 ShermanMorrisonWooduryInvOnceHost ...");
             SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, x, listVec_xRef_Init, listLambda);
@@ -368,6 +375,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             _logger->info("找更新方向 ShermanMorrisonWoodury : xnorm = {:.10e}, dir.Norm = {:.10e}...", x.norm(), updateDx_k.norm());
             g_step = checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);//检查更新方向是否为下降方向(g_step<0)
         }
+
         /// 线搜索
         auto objFunc = [&](Eigen::VectorXcd &xpInOut, Eigen::VectorXcd &gradInOut, const Eigen::VectorXcd &drtIn, double &dgOut)->double{
             double fx = targetPtr[0](xpInOut, listVec_xRef, listLambda, yPred, yRes, matJacobi, gradInOut, phiOfEachObjFunc, grad_xOfEachObjFunc);

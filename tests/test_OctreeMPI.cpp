@@ -432,7 +432,6 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         octree.setInvInitModel(XInit);//设置初始模型
         octree.logger->info("setECrange...");
         octree.setECrange(10.0, 1e-3);//设置电导率变化范围
-
 #if true
         octree.logger->info("测试 EC log range 是否正常...");
         octree.logger->info("EC max:{}, min:{}", octree.maxSigma, octree.minSigma);
