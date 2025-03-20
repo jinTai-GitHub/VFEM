@@ -198,7 +198,7 @@ void makeOctree_obj001_2W6(OctreeVFEMmpi &octree){
 }
 
 void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
-    double rangeXYZ[6]={-110, 110, -110, 110, -50, 50};//注意对称一下 funSource用到了
+    double rangeXYZ[6]={-160, 160, -160, 160, -50, 50};//注意对称一下 funSource用到了
     double rangeObj001[6]={-10, 10,-50, 50, 50, 100};
 
     auto funSource = [&rangeXYZ](double x,double y,double z)->double{
@@ -210,14 +210,14 @@ void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
         return 1.0;};
 
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, funSource);
-    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)9, 0.1, rangeObj001, 6, funObj002);
+    // octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)9, 0.1, rangeObj001, 6, funObj002);
     int64_t maxDepth=20; int64_t minDepth=4;
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
     auto funObj002_cellsEC = [&rangeObj001](double x,double y,double z)->double{
         if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5])
         {   
-            return 0.1;
+            return 0.01;
         }else if(z>0){
             return 0.01;
         }else{
@@ -381,7 +381,7 @@ void setTotalSource_obj001_inversion(OctreeVFEMmpi &octree){
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
     octree.setBackgroundEC(1e-6);
-    octree.setIntegralRangeForMultiPoint(-600, 600, -600, 600, 0, 400);//x_min, x_max, y_min, y_max, z_min, z_max
+    octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 300);//x_min, x_max, y_min, y_max, z_min, z_max
     delete[] multiTarget_Dir;
     delete[] multiSource_IsMagDipole;
     delete[] multiSource_Dir;
@@ -415,8 +415,8 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         //读取数据（包括源位置频率）
         octree.logger->info("readObsData and sourceInfo...");
         octree.readObsData("./outs/obj002_multi_obsData.csv");
-        double xyFootPrint=200.0;
-        octree.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 20, 300);//设置积分区间
+        double xyFootPrint=300.0;
+        octree.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 0, 300);//设置积分区间
         octree.setBackgroundEC(1e-6);//设置背景电导率
         //测点信息同步到全部节点
         octree.gatherSimulationInfo();
@@ -428,7 +428,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         octree.logger->info("setInvInitModel...");
         Eigen::MatrixXcd XInit(octree.modelSize, 1);
         XInit.setOnes();
-        XInit *= 0.01;//初始电导率
+        XInit *= 0.011;//初始电导率
         octree.setInvInitModel(XInit);//设置初始模型
         octree.logger->info("setECrange...");
         octree.setECrange(10.0, 1e-3);//设置电导率变化范围
@@ -580,7 +580,7 @@ int main(int argc, char** argv) {
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     if (rank==0){
         smallTest();
-        testMPI_inversion();
+        // testMPI_inversion();
     }
     //===============================================================
     //info

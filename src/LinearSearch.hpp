@@ -217,7 +217,7 @@ public:
     /// \param x        Out: The new point moved to.
     ///
     template <typename Foo>
-    static void GSppLineSearch(Foo& f, const lsParam<Scalar>& param,
+    static bool GSppLineSearch(Foo& f, const lsParam<Scalar>& param,
                            const Vector& xp, const Vector& drt, const Scalar& step_max,
                            Scalar& step, Scalar& expansion, Scalar& fx, Vector& grad, Scalar& dg, Vector& x, std::shared_ptr<spdlog::logger> _logger)
     {
@@ -305,7 +305,7 @@ public:
             if (std::abs(dg) <= test_curv) {//强worlf 条件
                 _logger->info("LinSearch: find x satisfy strong Wolfe condition: iter:{}, step:{}, xNorm:{:.6e}, fx:{:.4e}, dg:{:.4e}", iter, step, x.norm(), fx, dg);
                 _logger->info("LinSearch: Bracketing Phase Exit. move to new point. iter:{}, step:{}, x.Norm:{:.6e} ==>{:.6e}", iter, step, xp.norm(), x.norm());
-                return;  // Case (4)
+                return true;  // Case (4)
             }
 
             step_hi = step_lo; // 这里 step_hi 是上一步的值(here)，或者一个更大的值，不满足amijo准则 case (1),(2)
@@ -339,13 +339,13 @@ public:
                 x.swap(x_lo);// 达到了最大线收索次数，直接返回当前步长，不进入zoom phase了
                 grad.swap(grad_lo);
                 _logger->info("LinSearch: Bracketing Phase Exit. move to new point. iter:{}, step:{}, x.Norm:{:.6e} ==>{:.6e}", iter, step, xp.norm(), x.norm());
-                return;
+                return false;
             }
 
             // If we still stay in the loop, it means we can expand the current step
-            _logger->info("LinSearch: Bracketing Phase. 增大步长. expand step. iter:{}, step:{}->{}", iter, step, step*expansion);
+            // _logger->info("LinSearch: Bracketing Phase. 增大步长. expand step. iter:{}, step:{}->{}", iter, step, step*expansion);
             step *= expansion;
-            expansion = (expansion<10)? expansion*2:expansion;
+            // expansion = (expansion<10)? expansion*2:expansion;
         }
 
         // STEP 2: Zoom Phase  在步长的区间（step_lo, step_hi）使用插值法来找到最合适的步长
@@ -392,7 +392,7 @@ public:
                 if (std::abs(dg) <= test_curv) {//满足curvature condition
                     _logger->info("LinSearch: Zoom Phase: find x satisfy strong Wolfe condition: iter:{}, step:{}, fx:{:.4e}, dg:{:.4e}", iter, step, fx, dg);
                     _logger->info("LinSearch: Zoom phase Exit. move to new point. iter:{}, step:{}, x.Norm:{:.6e} ==>{:.6e}", iter, step, xp.norm(), x.norm());
-                    return; //直接返回，x,fx已经保存了
+                    return true; //直接返回，x,fx已经保存了
                 }
 
                 if (dg * (step_hi - step_lo) >= Scalar(0))
@@ -444,7 +444,7 @@ public:
                 x.swap(x_lo);
                 grad.swap(grad_lo);
                 _logger->info("LinSearch: Zoom phase Exit. move to new point. iter:{}, step:{}, x.Norm:{:.6e} ==>{:.6e}", iter, step, xp.norm(), x.norm());
-                return;
+                return false;
             }
         }
     }

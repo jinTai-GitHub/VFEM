@@ -1362,7 +1362,12 @@ void OctreeVFEMmpi::updateMaterialsMatrix()
     double yDistance = (footPrint(2)+footPrint(3))>0? footPrint(3): -footPrint(2);
     double zDistance = (footPrint(4)+footPrint(5))>0? footPrint(5): -footPrint(4);
     double maxDistance2 = xDistance*xDistance + yDistance*yDistance + zDistance*zDistance;
-    double groundDepth  = footPrint(4);
+#if true
+    double groundDepth  = 20;
+#else
+    double groundDepth  = 0;
+#endif
+
     //检测单元分类
     for (auto cellPtr : this->totalLeafCellPtr){
         cellSigmaArr[countTotal] = cellPtr->metrial;
