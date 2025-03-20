@@ -333,50 +333,44 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     Scalar delta = 1e-5;//CONV test 函数值
     Scalar gama_dx_grad_angle_epsilon = M_PI*0.5 - 1e-3; //下降方向与负梯度方向夹角不能趋于正交，即不能小于本阈值
 
-/// 开始反演 inversion LOOP begin
-    _logger->info("Start Inversion...");
     xInvLogs.reserve(max_iterations);
     xInvLogs.push_back(x);//初始模型参数
     std::vector<Scalar> yResNorms, yRMSs;//记录全部迭代的残差模长和均方根误差
+
+/// 开始反演 inversion LOOP begin
+    _logger->info("Start Inversion...");
+
+/// k=1 part1
+    _logger->info("初次反演参考模型为空(避免初始模型等于参考模型导致模型拟合差失效)...");
+    std::vector<Eigen::VectorXcd> listVec_xRef_Init;
+    std::vector<double> listLambda_init;
+    for (int i=0; i<listLambda.size(); i++){
+        listVec_xRef_Init.push_back(listVec_xRef[i]*0.0);
+        listLambda_init.push_back(1.0);
+    }
+    _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 预计算...");
+    fx = targetPtr[0](x, listVec_xRef_Init, listLambda_init, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
+    _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 修正 (modified regulazation factor \\lambda)...");
+    evalInitLambda(listLambda, matJacobi, x, yRes, matWyTWy, listMatWxTWx, _logger);
+    fx = phiOfEachObjFunc[0];
+    grad_x = grad_xOfEachObjFunc[0];
+    for (int i=1; i<listLambda.size(); i++){
+        fx += listLambda[i]*phiOfEachObjFunc[i+1];
+        grad_x += listLambda[i]*grad_xOfEachObjFunc[i+1];
+    }
+//k=1 part2 and k>1 all
     for (int k=1; k<=max_iterations; k++){
         _logger->info("Inversion Iteration: {0:4d}...",k);
 //Func函数根据x计算 f 和 yPred, yRes, matJacobi, grad_x
         _logger->info("正演伴随正演 forward simulation...");
-
-        
-        if (k==1){
-            _logger->info("初次反演参考模型为空(避免初始模型等于参考模型导致模型拟合差失效)...");
-            std::vector<Eigen::VectorXcd> listVec_xRef_Init;
-            std::vector<double> listLambda_init;
-            for (int i=0; i<listLambda.size(); i++){
-                listVec_xRef_Init.push_back(listVec_xRef[i]*0.0);
-                listLambda_init.push_back(1.0);
-            }
-            _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 预计算...");
-            fx = targetPtr[0](x, listVec_xRef_Init, listLambda_init, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
-            _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 修正 (modified regulazation factor \\lambda)...");
-            evalInitLambda(listLambda, matJacobi, x, yRes, matWyTWy, listMatWxTWx, _logger);
-
-            fx = phiOfEachObjFunc[0];
-            grad_x = grad_xOfEachObjFunc[0];
-            for (int i=1; i<listLambda.size(); i++){
-                fx += listLambda[i]*phiOfEachObjFunc[i+1];
-                grad_x += listLambda[i]*grad_xOfEachObjFunc[i+1];
-            }
-            _logger->info("找更新方向 ShermanMorrisonWooduryInvOnceHost ...");
-            SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, x, listVec_xRef_Init, listLambda);
-            g_step = checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);//检查更新方向是否为下降方向(g_step<0)
-            listVec_xRef_Init.clear();
-            listLambda_init.clear();
-        }else{
-            fx = targetPtr[0](x, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
-            _logger->info("找更新方向 ShermanMorrisonWooduryInvOnceHost ...");
-            SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, x, listVec_xRef, listLambda);
-            _logger->info("找更新方向 ShermanMorrisonWoodury : xnorm = {:.10e}, dir.Norm = {:.10e}...", x.norm(), updateDx_k.norm());
-            g_step = checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);//检查更新方向是否为下降方向(g_step<0)
-        }
-
-        /// 线搜索
+        if (k>1) fx = targetPtr[0](x, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
+/// 寻找更新方向
+        _logger->info("找更新方向 ShermanMorrisonWooduryInvOnceHost ...");
+        SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, x,
+            (k==1)?listVec_xRef_Init:listVec_xRef, listLambda);
+        _logger->info("找更新方向 ShermanMorrisonWoodury : xnorm = {:.10e}, dir.Norm = {:.10e}...", x.norm(), updateDx_k.norm());
+        g_step = checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);//检查更新方向是否为下降方向(g_step<0)
+/// 线搜索 步长
         auto objFunc = [&](Eigen::VectorXcd &xpInOut, Eigen::VectorXcd &gradInOut, const Eigen::VectorXcd &drtIn, double &dgOut)->double{
             double fx = targetPtr[0](xpInOut, listVec_xRef, listLambda, yPred, yRes, matJacobi, gradInOut, phiOfEachObjFunc, grad_xOfEachObjFunc);
             dgOut = gradInOut.dot(drtIn).real();
@@ -392,7 +386,6 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         Eigen::VectorXcd xOut;
         _logger->info("线搜索步长 search now fx_0: {:.6e}, step_0:{:.6f}...", fx, step);
         GSpp::LineSearchNocedalWright<COMPLEX128_t>::GSppLineSearch(objFunc, linearSearchParam, x, updateDx_k, step_max, step, step_expand, fx,  grad_x,  g_step,  xOut, _logger);
-
 /// 模型更新
         _logger->info("线搜索完成   fx: {:.6e}, step: {:.6f}...", fx, step);
         _logger->info("模型更新     x+=a*dx, step:{}, gT@dx = {:10.5e}...",step, g_step);
@@ -426,7 +419,13 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
                 listLambda[i] = listLambda[i]*0.3;
             }
         }
-    }//endInv
+
+// 清除变量
+        if (k==1) {
+            listVec_xRef_Init.clear();
+            listLambda_init.clear();
+        }
+    }//endInv LOOP for (int k = 0; k < max_iterations; k++)
     return max_iterations;
 }
 
