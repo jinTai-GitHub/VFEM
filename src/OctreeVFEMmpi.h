@@ -198,7 +198,7 @@ class OctreeVFEMmpi: public Octree{
     void saveField(const char *filename);
 
     double maxSigma = 10.0;
-    double minSigma = 1e-4;
+    double minSigma = 1e-3;
     void setECrange(double maxSigma, double minSigma);
     Eigen::VectorXcd lnEC2EC(const Eigen::VectorXcd &xIn);
     Eigen::VectorXcd EC2lnEC(const Eigen::VectorXcd &xIn);

@@ -416,7 +416,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         octree.logger->info("readObsData and sourceInfo...");
         octree.readObsData("./outs/obj002_multi_obsData.csv");
         double xyFootPrint=200.0;
-        octree.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 0, 300);//设置积分区间
+        octree.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 20, 300);//设置积分区间
         octree.setBackgroundEC(1e-6);//设置背景电导率
         //测点信息同步到全部节点
         octree.gatherSimulationInfo();
@@ -430,6 +430,26 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         XInit.setOnes();
         XInit *= 0.01;//初始电导率
         octree.setInvInitModel(XInit);//设置初始模型
+        octree.logger->info("setECrange...");
+        octree.setECrange(10.0, 1e-3);//设置电导率变化范围
+
+#if true
+        octree.logger->info("测试 EC log range 是否正常...");
+        octree.logger->info("EC max:{}, min:{}", octree.maxSigma, octree.minSigma);
+        Eigen::VectorXcd tInEC(5);
+        tInEC << 2e-3, 1e-2, 1e-1, 1e0, 9;
+        octree.logger->info("ECvec real: {},{},{},{},{}", tInEC[0].real(), tInEC[1].real(), tInEC[2].real(), tInEC[3].real(), tInEC[4].real());
+        octree.logger->info("ECvec imag: {},{},{},{},{}", tInEC[0].imag(), tInEC[1].imag(), tInEC[2].imag(), tInEC[3].imag(), tInEC[4].imag());
+        Eigen::VectorXcd tEClog = octree.EC2lnEC(tInEC);
+        octree.logger->info("EClog real: {},{},{},{},{}", tEClog[0].real(), tEClog[1].real(), tEClog[2].real(), tEClog[3].real(), tEClog[4].real());
+        octree.logger->info("EClog imag: {},{},{},{},{}", tEClog[0].imag(), tEClog[1].imag(), tEClog[2].imag(), tEClog[3].imag(), tEClog[4].imag());
+        Eigen::VectorXcd tEC2 = octree.lnEC2EC(tEClog);
+        octree.logger->info("EC2ve real: {},{},{},{},{}", tEC2[0].real(), tEC2[1].real(), tEC2[2].real(), tEC2[3].real(), tEC2[4].real());
+        octree.logger->info("EC2ve imag: {},{},{},{},{}", tEC2[0].imag(), tEC2[1].imag(), tEC2[2].imag(), tEC2[3].imag(), tEC2[4].imag());
+        Eigen::VectorXcd tECplnEC = octree.EC_partial_lnEC(tEClog);
+        octree.logger->info("pEC real: {},{},{},{},{}", tECplnEC[0].real(), tECplnEC[1].real(), tECplnEC[2].real(), tECplnEC[3].real(), tECplnEC[4].real());
+        octree.logger->info("pEC imag: {},{},{},{},{}", tECplnEC[0].imag(), tECplnEC[1].imag(), tECplnEC[2].imag(), tECplnEC[3].imag(), tECplnEC[4].imag());
+#endif
         octree.logger->info("setlambda...");
         octree.setlambda(1.0, 1.0, 1.0, 1.0);
         Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);

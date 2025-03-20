@@ -1362,10 +1362,11 @@ void OctreeVFEMmpi::updateMaterialsMatrix()
     double yDistance = (footPrint(2)+footPrint(3))>0? footPrint(3): -footPrint(2);
     double zDistance = (footPrint(4)+footPrint(5))>0? footPrint(5): -footPrint(4);
     double maxDistance2 = xDistance*xDistance + yDistance*yDistance + zDistance*zDistance;
+    double groundDepth  = footPrint(4);
     //检测单元分类
     for (auto cellPtr : this->totalLeafCellPtr){
         cellSigmaArr[countTotal] = cellPtr->metrial;
-        if(this->isModCell(cellPtr, maxDistance2)){//模型单元
+        if(this->isModCell(cellPtr, maxDistance2) && cellPtr->center.z > groundDepth ){       //模型单元
             tripletList_Model2Total.push_back(Eigen::Triplet<double>(countTotal, this->modelSize, 1.0));
             this->index_cellToMod[countTotal] = this->modelSize;
             this->index_modToCell[this->modelSize] = countTotal;
@@ -1977,7 +1978,7 @@ double OctreeVFEMmpi::operator()(const Eigen::VectorXcd& x,const std::vector<Eig
     //将模型ln(X)转化为x
     this->logger->info("convert Model ln(x) to x...");
     Eigen::VectorXcd vecEC = this->lnEC2EC(x);
-    Eigen::VectorXcd vec_EC_partial_lnEC = this->EC_partial_lnEC(vecEC);
+    Eigen::VectorXcd vec_EC_partial_lnEC = this->EC_partial_lnEC(x);
     // set model;
     this->logger->info("set new model...");
     this->updateSimulationModel(vecEC);//更新到materials
@@ -2974,24 +2975,24 @@ void OctreeVFEMmpi::setECrange(double maxSigma, double minSigma)
     this->maxSigma = maxSigma;
     this->minSigma = minSigma;
 }
-Eigen::VectorXcd OctreeVFEMmpi::lnEC2EC(const Eigen::VectorXcd &xIn)
+Eigen::VectorXcd OctreeVFEMmpi::EC2lnEC(const Eigen::VectorXcd &xIn)
 {
     COMPLEX128_t a = (COMPLEX128_t)this->minSigma;
     COMPLEX128_t b = (COMPLEX128_t)this->maxSigma;
     Eigen::ArrayXcd xInArray = xIn.array();
     return  (xInArray - a).log() - (b - xInArray).log();
 }
-Eigen::VectorXcd OctreeVFEMmpi::EC2lnEC(const Eigen::VectorXcd &xIn)
+Eigen::VectorXcd OctreeVFEMmpi::lnEC2EC(const Eigen::VectorXcd &xIn)
 {
     COMPLEX128_t a = (COMPLEX128_t)this->minSigma;
     COMPLEX128_t b = (COMPLEX128_t)this->maxSigma;
     Eigen::ArrayXcd xInArray = xIn.array();
     return  (a + b*(xInArray.exp()))/(1 + xInArray.exp());
 }
-Eigen::VectorXcd OctreeVFEMmpi::EC_partial_lnEC(const Eigen::VectorXcd &xIn)
+Eigen::VectorXcd OctreeVFEMmpi::EC_partial_lnEC(const Eigen::VectorXcd &lnEC_in)
 {
     COMPLEX128_t a = (COMPLEX128_t) this->minSigma;
     COMPLEX128_t b = (COMPLEX128_t) this->maxSigma;
-    Eigen::ArrayXcd xInArray = xIn.array();
+    Eigen::ArrayXcd xInArray = lnEC_in.array();
     return  (b - a)*(xInArray.exp())/(  (1+xInArray.exp())*(1+xInArray.exp())  );
 }
