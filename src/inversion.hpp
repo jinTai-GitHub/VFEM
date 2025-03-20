@@ -340,7 +340,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
 /// 开始反演 inversion LOOP begin
     _logger->info("Start Inversion...");
 
-/// k=1 part1
+/// k=1 part1 第一次反演的时候需要先计算初始正则化因子权重
     _logger->info("初次反演参考模型为空(避免初始模型等于参考模型导致模型拟合差失效)...");
     std::vector<Eigen::VectorXcd> listVec_xRef_Init;
     std::vector<double> listLambda_init;
