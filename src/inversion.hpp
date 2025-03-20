@@ -358,7 +358,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         fx += listLambda[i]*phiOfEachObjFunc[i+1];
         grad_x += listLambda[i]*grad_xOfEachObjFunc[i+1];
     }
-//k=1 part2 and k>1 all
+//k=1 part2 and k>1 all 反演迭代 LOOP for k
     for (int k=1; k<=max_iterations; k++){
         _logger->info("Inversion Iteration: {0:4d}...",k);
 //Func函数根据x计算 f 和 yPred, yRes, matJacobi, grad_x
