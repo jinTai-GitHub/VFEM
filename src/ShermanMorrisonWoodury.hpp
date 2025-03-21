@@ -49,8 +49,6 @@ namespace SMWSOLVER {
         int task = SMWSOLVER::MPI_TASK_SOLVE_SYM; //先这样设置吧，以后再改
         _logger->info("SWMSolver rank {}: call SWMInvOnceLocal task {}...", rank, task);
         MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);//通知其他节点去 NewtonInvOnce_MPI_local
-
-        matSimpleA.setIdentity();
         Eigen::SparseMatrix<COMPLEX128_t> matSimpleAUpper = matSimpleA.triangularView<Eigen::Upper>();
         matSimpleAUpper.makeCompressed();
         bool IsSymmetric=true; 
@@ -155,6 +153,95 @@ namespace SMWSOLVER {
         // }
     }
     
+
+    bool TRUST_REGION_SWMsolver(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx,Eigen::VectorXcd &vecX, std::vector<Eigen::VectorXcd> &vecXrefs, std::vector<double> listLambda, double xi=1.0)
+    {
+        static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+        bool ifmeetError=false;
+        int rank,size;
+        int root=0;
+        MPI_Comm comm = MPI_COMM_WORLD;
+        MPI_Comm_rank(comm, &rank);
+        MPI_Comm_size(comm, &size);
+        int task = SMWSOLVER::MPI_TASK_SOLVE_SYM; //先这样设置吧，以后再改
+
+        _logger->info("TRUST_REGION_SWMsolver     xi={:.6e}", xi);
+        Eigen::MatrixX<COMPLEX128_t> difficultVt  = matWy*matJacobi; // matWy * matJacobi
+        Eigen::MatrixX<COMPLEX128_t> difficultU  = matJacobi.adjoint()*matWy.transpose(); // matJacobi.adjoint() * matWyT
+        Eigen::SparseMatrix<COMPLEX128_t> matSimpleAOrigin(matJacobi.cols(), matJacobi.cols());
+        //rhs
+        Eigen::VectorXcd vecNegativeGrad = matJacobi.adjoint()*matWy.transpose()*matWy* vecR;
+        for (int i = 0; i < listLambda.size(); i++){
+            assert(matJacobi.cols() == listMatWxTWx[i].cols());
+            assert(matJacobi.cols() == listMatWxTWx[i].rows());
+            matSimpleAOrigin += (listLambda[i] * listMatWxTWx[i]).cast<COMPLEX128_t>();
+            vecNegativeGrad += listLambda[i] *listMatWxTWx[i]*(vecX-vecXrefs[i]);
+        } 
+        vecNegativeGrad = -1*vecNegativeGrad.array(); //右端项 rhs 是 -\nabla_x f(x)
+
+        /// trust region WtW for \delta_x
+        Eigen::SparseMatrix<COMPLEX128_t> matIdentity_for_xi(matJacobi.cols(), matJacobi.cols());
+        matIdentity_for_xi.setIdentity();
+
+        /// 准备迭代中的数据
+        Eigen::MatrixXcd rhsMat = vecNegativeGrad.cast<COMPLEX128_t>();
+        int rows = rhsMat.rows();
+        int cols = rhsMat.cols();
+        int rowOfMatU = difficultU.rows();
+        int colOfMatU = difficultU.cols();
+        assert(rows == rowOfMatU);// matDifficultU的行数必须等于rhs的行数
+        Eigen::MatrixXcd rhsX1andX2(rows, cols+ difficultU.cols());
+        rhsX1andX2.block(0, 0, rows, cols) = rhsMat;
+        rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU) = difficultU;
+        bool IsSymmetric=true; 
+        int groupsNum = rhsX1andX2.cols() / size + (rhsX1andX2.cols() % size == 0 ? 0 : 1);
+        Eigen::SparseMatrix<COMPLEX128_t> matSimpleA;
+
+        //对步长的约束
+        matSimpleA = matSimpleAOrigin+ matIdentity_for_xi*xi;
+        matSimpleA.makeCompressed();
+        _logger->info("TRUST_REGION_SWMsolver rank {}: call SWMInvOnceLocal task {}...", rank, task);
+        MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);//通知其他节点去 NewtonInvOnce_MPI_local
+        Eigen::SparseMatrix<COMPLEX128_t> matSimpleAUpper = matSimpleA.triangularView<Eigen::Upper>();
+        matSimpleAUpper.makeCompressed();
+        
+        MUMPSEigenSolver mumpsSolver(comm, IsSymmetric);//创建求解器实例//全部的processor都需要创建
+        mumpsSolver.sparseMatrix = matSimpleAUpper;
+        
+        //solved deltaX saved in vecNegativeGrad
+        //step01 solve eq01 && eq02: matSimpleA * vecX1 = rhs, matSimpleA * matX2 =matDifficultU
+        _logger->info("TRUST_REGION_SWMsolver analysisAndFactorization eq01 & eq02");
+        mumpsSolver.analysisAndFactorization();//step 01 // eq01 eq02
+        _logger->info("TRUST_REGION_SWMsolver analysisAndFactorization eq01 & eq02 done!");
+        
+        MPI_Bcast(&groupsNum, 1, MPI_INT, root, comm);//通知其他节点总共有多少次求解
+        for (int i = 0; i < groupsNum; i++) {
+            int nCols = (i<(groupsNum-1)) ? size : rhsX1andX2.cols() - i * size;
+            _logger->info("TRUST_REGION_SWMsolver solve eq01 & eq02,   total cols:{}, groupsNum:{}/{}, cols:{}", rhsX1andX2.cols(), i+1,  groupsNum, nCols);
+            if(mumpsSolver.solve_hostMatrix(Eigen::Map<Eigen::MatrixXcd>(rhsX1andX2.data()+i*size*rhsX1andX2.rows(), rhsX1andX2.rows(), nCols))){
+                if(_logger!=nullptr) {
+                    _logger->error("ShermanMorrisonWoodury::solve step01: An error has occured, please check error code returned by MUMPS.");
+                }else{
+                    printf("ShermanMorrisonWoodury::solve step01: An error has occured, please check error code returned by MUMPS.");
+                }
+                ifmeetError=true;
+                return ifmeetError;
+            };
+        }//end solveGroup
+        _logger->info("TRUST_REGION_SWMsolver solve eq01 & eq02,   finished total cols:{}", rhsX1andX2.cols());
+        // out of mumpsSolver.solve_hostMatrix is [vecX1,matX2] saved in rhsX1andX2;
+
+        //step02 solve eq03: matSimpleA * vecX3 = difficultVt
+        //可能是第一次反演的参考模型，也可能是第一次反演的残差，也可能是第一次反演的残差减去第二次反演的残差
+        Eigen::MatrixXcd invertAbleEq3MatA = Eigen::MatrixXcd::Identity(colOfMatU, colOfMatU)+difficultVt*rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU);
+        _logger->info("TRUST_REGION_SWMsolver solve by Eigen eq03, matA shape: {}x{}", invertAbleEq3MatA.rows(), invertAbleEq3MatA.cols());
+        Eigen::MatrixXcd rhsX3 = invertAbleEq3MatA.inverse()*difficultVt*rhsX1andX2.block(0, 0, rows, cols) ; // rhsX3 = difficultVt * vecX1
+        _logger->info("TRUST_REGION_SWMsolver solve by Eigen eq03, finished");
+
+        vecUpdateDx_k = rhsX1andX2.block(0, 0, rows, cols) - rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU)*rhsX3;
+
+        return ifmeetError;
+    }
 }// end namespace ShermanMorrisonWoodury
 
 #endif //ShermanMorrisonWoodury_hpp

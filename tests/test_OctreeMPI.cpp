@@ -34,7 +34,7 @@ double sourceDiv_obj001(double x, double y, double z) {
 COMPLEX128_t cellEC_obj001(double x, double y, double z) {
     if(x>-10 && x<10 && y>-100 && y<100 && z>50 && z<125)
     {   
-        return 1.0;
+        return 0.01;
     }else if(z>0){
         return 0.01;
     }else{
@@ -159,8 +159,8 @@ void makeOctree_beautiful_fault(OctreeVFEMmpi &octree){
 }
 
 void makeOctree_obj001_1W7(OctreeVFEMmpi &octree){
-    double halfXYZ = 1.25*std::pow(2,10);
-    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
+    // double halfXYZ = 1.25*std::pow(2,10);
+    // vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
@@ -170,7 +170,7 @@ void makeOctree_obj001_1W7(OctreeVFEMmpi &octree){
         return 1.0;};
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, funSource);
     double rangeObj001[6]={-10, 10,-100,100, 50, 125};
-    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1.0, rangeObj001, 6, obj001);
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeObj001, 6, obj001);
 
     octree.subdivideByECcheck(1e-2, maxDepth, 2);
     octree.subdivideBalanced();
@@ -428,7 +428,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         octree.logger->info("setInvInitModel...");
         Eigen::MatrixXcd XInit(octree.modelSize, 1);
         XInit.setOnes();
-        XInit *= 0.011;//初始电导率
+        XInit *= 0.015;//初始电导率
         octree.setInvInitModel(XInit);//设置初始模型
         octree.logger->info("setECrange...");
         octree.setECrange(10.0, 1e-3);//设置电导率变化范围
@@ -620,6 +620,7 @@ int main(int argc, char** argv) {
     // char *outGrid = "./outs/makeOctree_beautiful.vtk";
     char* outGrid = "./outs/testOctree.vtk";
     makeOctree_obj002_inv(octree);
+    // makeOctree_obj001_1W7(octree);
     if (rank == 0) { // output octree
         octree.toVTKFile(outGrid);
         octree.logger->info("outGrid is:{}", outGrid);

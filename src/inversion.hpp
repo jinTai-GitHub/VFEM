@@ -365,6 +365,22 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         _logger->info("正演伴随正演 forward simulation...");
         if (k>1) fx = targetPtr[0](x, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
 /// 寻找更新方向
+#define USE_TRUST_REGION false
+#if USE_TRUST_REGION
+        _logger->info("找更新方向 trust region ...");
+        double alpha_0 = 0.1, alpha_1 = 0.9;
+        double phi_x = fx;
+        double xi = listLambda[0];
+        _logger->info("trust region set xi_0 = lambda_0 ={:.6e}...", xi);
+        Eigen::VectorXcd dx_trial(x.size());
+        //step 4 calculate delta_x
+        SMWSOLVER::TRUST_REGION_SWMsolver(matJacobi, yRes, dx_trial, matWyTWy, listMatWxTWx, x,
+            (k==1)?listVec_xRef_Init:listVec_xRef, listLambda, xi);
+        //step 5 evaluate x_trial
+        Eigen::VectorXcd x_trial = x + dx_trial;
+        //step 6 evaluate test1 & test2
+        /// 公式有问题，先放着！！
+#else
         _logger->info("找更新方向 ShermanMorrisonWooduryInvOnceHost ...");
         SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, x,
             (k==1)?listVec_xRef_Init:listVec_xRef, listLambda); // k==1 时，x-xRef=0, 所以第一次不用xRef
@@ -386,6 +402,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         Eigen::VectorXcd xOut;
         _logger->info("线搜索步长 search now fx_0: {:.6e}, step_0:{:.6f}...", fx, step);
         bool linSearchFlag = GSpp::LineSearchNocedalWright<COMPLEX128_t>::GSppLineSearch(objFunc, linearSearchParam, x, updateDx_k, step_max, step, step_expand, fx,  grad_x,  g_step,  xOut, _logger);
+#endif
 /// 模型更新
 
         if(linSearchFlag){
@@ -397,6 +414,11 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             _logger->info("线搜索失败 step=1");
             x =x+ 1.0*updateDx_k;
             // 正演重置一下参数到x
+            _logger->info("线搜索失败 lambda 翻倍");
+            for(int i=0; i<listLambda.size(); i++){
+                _logger->info("线搜索失败 lambda 翻倍: lambda_{:2d}: {:.6e}==>{:.6e}", i, listLambda[i], listLambda[i]*2.0);
+                listLambda[i] *=2.0; 
+            }
             fx = targetPtr[0](x, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
         }
         _logger->info("模型更新  check02   x.norm={:.10e}, dx.norm={:.10e}, step={}", x.norm(), updateDx_k.norm(), step);
@@ -413,7 +435,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         yRMSs.push_back(yRelaRMS);
         for (size_t i = 0; i < yRMSs.size(); i++)
         {
-            _logger->info("收敛性测试 数据拟合差list: k:{:4d}, fx:{:.10e}, yResNorms: {:.10e}, yRelaRMS: {:.6f}, ", i, fxHistory[i], yResNorms[i], yRMSs[i]);
+            _logger->info("收敛性测试 数据拟合差list: k:{:4d}, fx:{:.10e}, 0.5*|yRes|_2: {:.10e}, yRelaRMS: {:.6f}, ", i, fxHistory[i], yResNorms[i], yRMSs[i]);
         }
         if (std::abs(yRelaRMS)<= RMSepsilon)
         {

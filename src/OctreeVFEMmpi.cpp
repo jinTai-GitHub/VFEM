@@ -798,12 +798,17 @@ void OctreeVFEMmpi::pushBackTriplet(OcTreeCell *cellPtr, std::vector<Eigen::Trip
 
 void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwoComponents)
 {
+    int rank, size, logState = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
     assert(this->totalLeafCellPtr.size()>0);
     uint64_t sysRhsSize = this->zipSize;
     if(this->matSystem!=nullptr){
         delete this->matSystem;
         delete[] this->rhs;
     }
+
+
     //释放内存
     if(isEvalTwoComponents){
         this->matSystem_K.resize(sysRhsSize,sysRhsSize);
@@ -813,10 +818,13 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
         this->matSystem_M_NotModel.data().squeeze();
         this->matSystem_M_NotModel_RHS.data().squeeze();
     }
+
+
     this->matSystem_M_Model.resize(sysRhsSize,sysRhsSize);
     this->matSystem_M_Model_RHS.resize(sysRhsSize,sysRhsSize);
     this->matSystem_M_Model.data().squeeze();
     this->matSystem_M_Model_RHS.data().squeeze();
+
 
     //prepare parameters
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_matK;//adjoint
@@ -831,11 +839,10 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
     triplet_matM_notModel_RHS.reserve(reserveSize);
     triplet_matM_Model_RHS.reserve(reserveSize);
 
-    int rank, size;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    MPI_Comm_size(MPI_COMM_WORLD, &size);
-    std::vector<OcTreeCell *> *processCellVec_ptr;//处理单元列表的引用
+    if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart logState={}",logState++);
 
+    std::vector<OcTreeCell *> *processCellVec_ptr;//处理单元列表的引用
+    if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart logState={}",logState++);
     for(auto cellPtr: this->modCellsPtr){//模型单元
         this->pushBackTriplet(cellPtr, triplet_matK, triplet_matM_Model, triplet_matM_Model_RHS, isEvalTwoComponents);
     }
@@ -844,6 +851,8 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
             this->pushBackTriplet(cellPtr, triplet_matK, triplet_matM_Model, triplet_matM_Model_RHS, isEvalTwoComponents);
         }
     }
+
+    if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart logState={}",logState++);
 
     //矩阵设置元素
     if (isEvalTwoComponents){//非模型项目
@@ -859,12 +868,15 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
         triplet_matM_notModel.clear();
         triplet_matM_notModel_RHS.clear();
     }
+    if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart logState={}",logState++);
+
     this->matSystem_M_Model.setFromTriplets(triplet_matM_Model.begin(), triplet_matM_Model.end());
     this->matSystem_M_Model_RHS.setFromTriplets(triplet_matM_Model_RHS.begin(), triplet_matM_Model_RHS.end());
     this->matSystem_M_Model.makeCompressed();
     this->matSystem_M_Model_RHS.makeCompressed();
     triplet_matM_Model.clear();
     triplet_matM_Model_RHS.clear();
+
 }
 
 void OctreeVFEMmpi::assembleSystemMatrx_twoPart_Amat(double &Frequency)
@@ -2635,21 +2647,24 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
     MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
     MPI_Type_commit(&complex_type);
     // std::ofstream file("./logs/logs.log", std::ios::out);
-    if(rank==0) this->logger->trace("=====____NEW_SIMULATION____========");
+    if(rank==0) this->logger->trace("NEW_SIMULATION checkConstrain...");
     this->checkConstrain();
+    if(rank==0) this->logger->trace("checkConstrain finished, assembleSystemMatrx_twoPart...");
     this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
+    if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart finished, start Loop...");
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
+        if(rank==0) this->logger->trace("Loop for frequency... which frequency?");
+        if(rank==0) this->logger->trace("Loop for frequency: {}", this->multi_freqsForEachSource.coeff(idFreq));
         MPI_Barrier(MPI_COMM_WORLD);
-        if(rank==0) this->logger->trace("=====____FREQ_START___======");
         MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
         mumpsSolver._logger = this->logger;//给实例添加logger
         MPI_Barrier(MPI_COMM_WORLD);
-        if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart_Amat");
+        if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart_Amat...");
         if (rank==0) mumpsSolver.isProvideRhs.reserve(size);//host 增加参数来控制每个进程是否提供RHS
         this->assembleSystemMatrx_twoPart_Amat(mumpsSolver, this->multi_freqsForEachSource.coeff(idFreq));
         if(rank==0) this->logger->trace("mumpsSolver.sparseMatrix nonZeros: {}",mumpsSolver.sparseMatrix.nonZeros());
         MPI_Barrier(MPI_COMM_WORLD);
-        if(rank==0) this->logger->trace("analysisAndFactorization");
+        if(rank==0) this->logger->trace("analysisAndFactorization...");
 //发送到每个进程，执行分解
         mumpsSolver.analysisAndFactorization();
 //把多源任务动态发送到每个进程
