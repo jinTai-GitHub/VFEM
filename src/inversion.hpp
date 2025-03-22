@@ -349,7 +349,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         listLambda_init.push_back(1.0);
     }
     _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 预计算...");
-    fx = targetPtr[0](x, listVec_xRef_Init, listLambda_init, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
+    fx = targetPtr[0](x, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
     _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 修正 (modified regulazation factor \\lambda)...");
     evalInitLambda(listLambda, matJacobi, x, yRes, matWyTWy, listMatWxTWx, _logger);
     fx = phiOfEachObjFunc[0];
@@ -375,7 +375,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         Eigen::VectorXcd dx_trial(x.size());
         //step 4 calculate delta_x
         SMWSOLVER::TRUST_REGION_SWMsolver(matJacobi, yRes, dx_trial, matWyTWy, listMatWxTWx, x,
-            (k==1)?listVec_xRef_Init:listVec_xRef, listLambda, xi);
+            (k==1)?listVec_xRef:listVec_xRef, listLambda, xi);
         //step 5 evaluate x_trial
         Eigen::VectorXcd x_trial = x + dx_trial;
         //step 6 evaluate test1 & test2
@@ -383,7 +383,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
 #else
         _logger->info("找更新方向 ShermanMorrisonWooduryInvOnceHost ...");
         SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, x,
-            (k==1)?listVec_xRef_Init:listVec_xRef, listLambda); // k==1 时，x-xRef=0, 所以第一次不用xRef
+            (k==1)?listVec_xRef:listVec_xRef, listLambda); // k==1 时，x-xRef=0, 所以第一次不用xRef
         _logger->info("找更新方向 ShermanMorrisonWoodury : xnorm = {:.10e}, dir.Norm = {:.10e}...", x.norm(), updateDx_k.norm());
         g_step = checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);//检查更新方向是否为下降方向(g_step<0)
 /// 线搜索 步长
