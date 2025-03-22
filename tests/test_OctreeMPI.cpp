@@ -210,14 +210,14 @@ void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
         return 1.0;};
 
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, funSource);
-    // octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)9, 0.1, rangeObj001, 6, funObj002);
+    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)9, 0.1, rangeObj001, 6, funObj002);
     int64_t maxDepth=20; int64_t minDepth=4;
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
     auto funObj002_cellsEC = [&rangeObj001](double x,double y,double z)->double{
         if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5])
         {   
-            return 0.01;
+            return 0.1;
         }else if(z>0){
             return 0.01;
         }else{
@@ -428,7 +428,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         octree.logger->info("setInvInitModel...");
         Eigen::MatrixXcd XInit(octree.modelSize, 1);
         XInit.setOnes();
-        XInit *= 0.015;//初始电导率
+        XInit *= 0.01;//初始电导率
         octree.setInvInitModel(XInit);//设置初始模型
         octree.logger->info("setECrange...");
         octree.setECrange(10.0, 1e-3);//设置电导率变化范围

@@ -2657,6 +2657,9 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
         if(rank==0) this->logger->trace("Loop for frequency: {}", this->multi_freqsForEachSource.coeff(idFreq));
         MPI_Barrier(MPI_COMM_WORLD);
         MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
+        MPI_Barrier(MPI_COMM_WORLD);
+        if(rank==0) this->logger->trace("generated a MUMPS instance finished.");
+        MPI_Barrier(MPI_COMM_WORLD);
         mumpsSolver._logger = this->logger;//给实例添加logger
         MPI_Barrier(MPI_COMM_WORLD);
         if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart_Amat...");
