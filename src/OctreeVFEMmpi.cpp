@@ -768,6 +768,7 @@ void OctreeVFEMmpi::pushBackTriplet(OcTreeCell *cellPtr, std::vector<Eigen::Trip
     uint64_t matSize;
     uint64_t sysRow,sysCol;
     cellEC  = this->materials[this->TOTAL][cellPtr->totalIndex];
+    assert(cellEC.real()<1e50);
     cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);
     matSize = cellMatFT.cols();
     coeff_mEC = mu*cellEC;//单元信息
@@ -807,7 +808,8 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
         delete this->matSystem;
         delete[] this->rhs;
     }
-
+    if(rank==0) this->logger->trace("Delete matSystem and rhs");
+    MPI_Barrier(MPI_COMM_WORLD);
 
     //释放内存
     if(isEvalTwoComponents){
@@ -818,13 +820,17 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
         this->matSystem_M_NotModel.data().squeeze();
         this->matSystem_M_NotModel_RHS.data().squeeze();
     }
-
+    if(rank==0) this->logger->trace("Delete matSystem K and M ,M_NOTMODEL");
+    MPI_Barrier(MPI_COMM_WORLD);
 
     this->matSystem_M_Model.resize(sysRhsSize,sysRhsSize);
     this->matSystem_M_Model_RHS.resize(sysRhsSize,sysRhsSize);
     this->matSystem_M_Model.data().squeeze();
     this->matSystem_M_Model_RHS.data().squeeze();
+    
 
+    if(rank==0) this->logger->trace("Delete matSystem M_Model and M_Model_RHS");
+    MPI_Barrier(MPI_COMM_WORLD);
 
     //prepare parameters
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_matK;//adjoint
@@ -839,20 +845,27 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
     triplet_matM_notModel_RHS.reserve(reserveSize);
     triplet_matM_Model_RHS.reserve(reserveSize);
 
-    if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart logState={}",logState++);
+    if(rank==0) this->logger->trace("Init triplets......");
+    MPI_Barrier(MPI_COMM_WORLD);
 
     std::vector<OcTreeCell *> *processCellVec_ptr;//处理单元列表的引用
-    if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart logState={}",logState++);
+    if(rank==0) this->logger->trace(" travel cells pushBackTriplet for modCellsPtr .....");
+    MPI_Barrier(MPI_COMM_WORLD);
     for(auto cellPtr: this->modCellsPtr){//模型单元
         this->pushBackTriplet(cellPtr, triplet_matK, triplet_matM_Model, triplet_matM_Model_RHS, isEvalTwoComponents);
-    }
+    }//triplet_matK这里也会装填，但是只在  isEvalTwoComponents 时才会最终装填到matSystem_K中，否则是不会启用的。
+    //如果只更新一部分(isEvalTwoComponents==false)的话 ，那么这里虽然也会装填，但是triplet_matK中的数据不会更新，如果更新就出问题了
+
+    if(rank==0) this->logger->trace(" travel cells pushBackTriplet for nonModCellsPtr .....");
+    MPI_Barrier(MPI_COMM_WORLD);
     if(isEvalTwoComponents){//处理全部单元，就在基础上增加非模型单元
         for(auto cellPtr: this->nonModCellsPtr){
-            this->pushBackTriplet(cellPtr, triplet_matK, triplet_matM_Model, triplet_matM_Model_RHS, isEvalTwoComponents);
+            this->pushBackTriplet(cellPtr, triplet_matK, triplet_matM_notModel, triplet_matM_notModel_RHS, isEvalTwoComponents);
         }
     }
 
-    if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart logState={}",logState++);
+    if(rank==0) this->logger->trace("SET matrix from triplets NotModel.....");
+    MPI_Barrier(MPI_COMM_WORLD);
 
     //矩阵设置元素
     if (isEvalTwoComponents){//非模型项目
@@ -868,14 +881,25 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
         triplet_matM_notModel.clear();
         triplet_matM_notModel_RHS.clear();
     }
-    if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart logState={}",logState++);
 
+    if(rank==0) this->logger->trace("SET matrix from triplets nonModel items .....");
+    MPI_Barrier(MPI_COMM_WORLD);
     this->matSystem_M_Model.setFromTriplets(triplet_matM_Model.begin(), triplet_matM_Model.end());
+    if(rank==0) this->logger->trace("SET matrix from triplets triplet_matM_Model.....");
+    MPI_Barrier(MPI_COMM_WORLD);
     this->matSystem_M_Model_RHS.setFromTriplets(triplet_matM_Model_RHS.begin(), triplet_matM_Model_RHS.end());
+    if(rank==0) this->logger->trace("SET matrix from triplets triplet_matM_Model_RHS.....");
+    MPI_Barrier(MPI_COMM_WORLD);
+
     this->matSystem_M_Model.makeCompressed();
     this->matSystem_M_Model_RHS.makeCompressed();
+    if(rank==0) this->logger->trace("SET matrix makeCompressed.....");
+    MPI_Barrier(MPI_COMM_WORLD);
+
     triplet_matM_Model.clear();
     triplet_matM_Model_RHS.clear();
+    if(rank==0) this->logger->trace("Finished FUNCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC");
+    MPI_Barrier(MPI_COMM_WORLD);
 
 }
 
@@ -1710,6 +1734,7 @@ void OctreeVFEMmpi::updateSimulationModel(const Eigen::VectorXcd &x)
     Eigen::Map<Eigen::VectorXcd> modelTOTAL(this->materials[this->TOTAL], cellNUM);
     Eigen::VectorXcd oldTotalCopy = modelTOTAL;
     modelTOTAL = oldTotalCopy + this->updateModelMatrix*(model - oldModCopy);
+
     // this->materials.push_back(this->materials[this->TOTAL]);//把前一个模型指针放到最后
     // Eigen::Map<Eigen::VectorXcd> oldTOTAL(this->materials.back(), cellNUM);
     // this->materials.push_back(this->materials[this->MODEL]);//把前一个模型指针放到最后
@@ -1853,14 +1878,14 @@ void OctreeVFEMmpi::setObsData(const Eigen::VectorXcd& yObs){
 
 void OctreeVFEMmpi::setRefModel(const Eigen::VectorXcd &xRef){
     assert(xRef.size() == this->modelSize);
-    this->logger->info("setInvInitModel. convert xRef to ln(xRef)");
+    this->logger->info("setRefModel. convert xRef to ln(xRef) with x in  max:{}, min:{}", this->maxSigma, this->minSigma);
     // this->xRef_ln = xRef.array().log();
     this->xRef_ln = this->EC2lnEC(xRef);
 }
 
 void OctreeVFEMmpi::setInvInitModel(const Eigen::VectorXcd &xInv){
     assert(xInv.size() == this->modelSize);
-    this->logger->info("setInvInitModel. convert xInv to ln(xInv)");
+    this->logger->info("setInvInitModel. convert xInv to ln(xInv) with x in  max:{}, min:{}", this->maxSigma, this->minSigma);
     this->xInv_ln = this->EC2lnEC(xInv);
     // this->xInv_ln = xInv.array().log();
 }
@@ -2648,9 +2673,12 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
     MPI_Type_commit(&complex_type);
     // std::ofstream file("./logs/logs.log", std::ios::out);
     if(rank==0) this->logger->trace("NEW_SIMULATION checkConstrain...");
+    MPI_Barrier(MPI_COMM_WORLD);
     this->checkConstrain();
     if(rank==0) this->logger->trace("checkConstrain finished, assembleSystemMatrx_twoPart...");
+    MPI_Barrier(MPI_COMM_WORLD);
     this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
+    MPI_Barrier(MPI_COMM_WORLD);
     if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart finished, start Loop...");
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
         if(rank==0) this->logger->trace("Loop for frequency... which frequency?");
@@ -2997,6 +3025,7 @@ void OctreeVFEMmpi::setECrange(double maxSigma, double minSigma)
     assert(minSigma > 0);
     this->maxSigma = maxSigma;
     this->minSigma = minSigma;
+    this->logger->info("Set EC range: minSigma = {}, maxSigma = {}", this->minSigma, this->maxSigma);
 }
 Eigen::VectorXcd OctreeVFEMmpi::EC2lnEC(const Eigen::VectorXcd &xIn)
 {

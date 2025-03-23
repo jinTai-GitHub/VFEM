@@ -199,9 +199,10 @@ void makeOctree_obj001_2W6(OctreeVFEMmpi &octree){
 
 void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
     double rangeXYZ[6]={-160, 160, -160, 160, -50, 50};//注意对称一下 funSource用到了
-    double rangeObj001[6]={-10, 10,-50, 50, 50, 100};
+    double rangeObj001[6]={-20, 20,-50, 50, 50, 100};
+    double rangeSource[6]={-120, 120, -120, 120, -100, 0};
 
-    auto funSource = [&rangeXYZ](double x,double y,double z)->double{
+    auto funGround = [&rangeXYZ](double x,double y,double z)->double{
         // if (std::sqrt(x*x+y*y)<std::sqrt(rangeXYZ[0]*rangeXYZ[0]+rangeXYZ[2]*rangeXYZ[2]) && z>0 && z<5) return -1.0;
         if (z>-5 && z<5) return -1.0;
         return 1.0;};
@@ -209,15 +210,21 @@ void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
         if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5] ) return -1.0;
         return 1.0;};
 
-    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, funSource);
-    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)9, 0.01, rangeObj001, 6, funObj002);
+    auto funSource = [&rangeXYZ](double x,double y,double z)->double{
+        if (z>-25 && z<-15) return -1.0;
+        return 1.0;};
+
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, funGround);
+    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 1e-6, rangeSource, 6, funSource);
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.1, rangeObj001, 6, funObj002);
+
     int64_t maxDepth=20; int64_t minDepth=4;
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
     auto funObj002_cellsEC = [&rangeObj001](double x,double y,double z)->double{
         if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5])
         {   
-            return 0.01;
+            return 0.1;
         }else if(z>0){
             return 0.01;
         }else{
@@ -420,6 +427,10 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         octree.setBackgroundEC(1e-6);//设置背景电导率
         //测点信息同步到全部节点
         octree.gatherSimulationInfo();
+
+//设置初始模型
+        octree.logger->info("setECrange...");
+        octree.setECrange(0.5, 1e-3);//设置电导率变化范围（）必须首先，初始模型和参考模型会根据这两个值改变
         Eigen::MatrixXcd XRef(octree.modelSize, 1);
         XRef.setOnes();
         XRef *= 1e-2;//背景电导率
@@ -430,8 +441,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         XInit.setOnes();
         XInit *= 0.02;//初始电导率
         octree.setInvInitModel(XInit);//设置初始模型
-        octree.logger->info("setECrange...");
-        octree.setECrange(10.0, 1e-3);//设置电导率变化范围
+
 #if true
         octree.logger->info("测试 EC log range 是否正常...");
         octree.logger->info("EC max:{}, min:{}", octree.maxSigma, octree.minSigma);

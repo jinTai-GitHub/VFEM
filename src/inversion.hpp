@@ -447,7 +447,21 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         _logger->info("收敛性测试 未通过 数据拟合差 RMSepsilon = {:.4e}, condition:  |yRelaRMS| <= RMSepsilon:{}", RMSepsilon, std::abs(yRelaRMS) <= RMSepsilon);
         if (k<10){//不要让模型权重一直降低，会导致海瑟矩阵太难求解了
             for (int i=0; i<listLambda.size(); i++){
-                listLambda[i] = listLambda[i]*0.3;
+                _logger->info("模型权重降低:k={}, lambda_{:2d}: {:.6e}==>{:.6e}",k, i, listLambda[i], listLambda[i]*0.2);
+                listLambda[i] = listLambda[i]*0.1;
+            }
+        }
+
+//如果最近两次数据拟合相对误差都很小，更新参考模型为当前模型
+        if (k>2 && std::abs(1.0 -yRMSs.back()/yRMSs[k-2]) <1e-3){
+            // _logger->info("最近两次数据拟合变化很小 ={:.6e},更新参考模型为当前模型", std::abs(1.0 -yRMSs.back()/yRMSs[k-1]));
+            // for (int i=0; i<listVec_xRef.size(); i++){
+            //     listVec_xRef[i] = x;
+            // }
+            _logger->info("最近两次数据拟合变化很小 ={:.6e},再减少模型权重", std::abs(1.0 -yRMSs.back()/yRMSs[k-2]));
+            for (int i=0; i<listLambda.size(); i++){
+                _logger->info("模型权重降低:k={}, lambda_{:2d}: {:.6e}==>{:.6e}",k, i, listLambda[i], listLambda[i]*0.2);
+                listLambda[i] = listLambda[i]*0.1;
             }
         }
 
