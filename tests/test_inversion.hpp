@@ -76,7 +76,7 @@ public:
         this->filename = filename;
         this->logger = logger;
     };
-    double operator()(const Eigen::VectorXcd& x, const std::vector<Eigen::VectorXcd> &xRefVec,const std::vector<double> &lambdas, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x, std::vector<double> &phiOfEachObjFunc, std::vector<Eigen::VectorXcd> &grad_xOfEachObjFunc){
+    double operator()(const Eigen::VectorXcd& x, const std::vector<Eigen::VectorXcd> &xRefVec,const std::vector<double> &lambdas, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x, Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<double> &phiOfEachObjFunc, std::vector<Eigen::VectorXcd> &grad_xOfEachObjFunc){
         // yi =  xi^3
         // f = ||y-yObs||^2 + lambda *0.5 *||Wx(x-xRef)||^2
         // grad_x = \nabla_x f = 2 * J^T *(y - yObs) + lambda*WxT*Wx*(x-xRef)

@@ -86,29 +86,29 @@ void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::Vec
 /// @param matJacobi 雅可比矩阵
 /// @param vecR  数据残差 r = M(x)-d, 仿真数据-观测数据
 /// @param vecUpdateDx_k （输出）模型更新方向，与步长相乘为模型更新量
-/// @param matWyTWy 数据噪声矩阵WyTWy，权重矩阵, 直接在这里乘，免得重复计算
+/// @param matWy 数据噪声矩阵 matWy，权重矩阵, 直接在这里乘，免得重复计算
 /// @param listMatWxTWx 模型约束矩阵WxTWx，直接在这里乘，免得重复计算，权重矩阵
 /// @param listVec_xk_xRef 模型向量与参考模型向量之差， 模型最小项的话就用x_k, 有参考就输入x_k-x_ref
 /// @param listLambda 模型约束项每个的lambda
-void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWyTWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xk_xRef, std::vector<double> listLambda)
+void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xk_xRef, std::vector<double> listLambda)
 {
     static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     _logger->info("matJacobi.shape = {}, {}", matJacobi.rows(), matJacobi.cols());
     _logger->info("matJacobi.NonZeros = {}", matJacobi.nonZeros());
-    _logger->info("matWyTWy.shape = {}, {}", matWyTWy.rows(), matWyTWy.cols());
+    _logger->info("matWy.shape = {}, {}", matWy.rows(), matWy.cols());
     _logger->info("matHessien is evaluating...");
     // Eigen::SparseMatrix<COMPLEX128_t> matHessien;
     // matHessien.resize(matJacobi.cols(), matJacobi.cols());
     // matHessien.setZero();
     evalTimeInfoChrono("matJacobi.t*matJacobi");
     Eigen::MatrixXcd matJacobi_Dense = matJacobi.toDense();
-    Eigen::MatrixXcd matHessien_Dense = matJacobi_Dense.adjoint()*matWyTWy*matJacobi_Dense;
+    Eigen::MatrixXcd matHessien_Dense = matJacobi_Dense.adjoint()*matWy.transpose()*matWy*matJacobi_Dense;
     Eigen::SparseMatrix<COMPLEX128_t> matHessien= matHessien_Dense.sparseView();
-    // Eigen::SparseMatrix<COMPLEX128_t> matHessien = matJacobi.adjoint()*matWyTWy*matJacobi;
+    // Eigen::SparseMatrix<COMPLEX128_t> matHessien = matJacobi.adjoint()*matWy.transpose()*matWy*matJacobi;
     _logger->info("matHessien eval time cost = {:6.3f} s", evalTimeInfoChrono("matJacobi.t*matJacobi")/1e6);
     _logger->info("JtJ.NonZeros = {}", matHessien.nonZeros());
     _logger->info("vecNegativeGrad is evaluating...");
-    Eigen::VectorXcd vecNegativeGrad = (-1 * matJacobi.adjoint()*matWyTWy* vecR).real(); //海瑟矩阵没有虚部，反演的结果也没有虚部，右端的梯度项这里似乎不需要保留虚部，
+    Eigen::VectorXcd vecNegativeGrad = (-1 * matJacobi.adjoint()*matWy.transpose()*matWy* vecR).real(); //海瑟矩阵没有虚部，反演的结果也没有虚部，右端的梯度项这里似乎不需要保留虚部，
     //有输入约束，加入
     // for (int i = 0; i < listLambda.size(); i++){
     //     _logger->info("listMatWxTWx[{:d}].shape() =  {}, {}", i, listMatWxTWx[i].rows(), listMatWxTWx[i].cols());
@@ -251,41 +251,27 @@ double checkUpdateDx_k(Eigen::VectorXcd& updateDx_k, Eigen::VectorXcd& grad_x, d
     return g_step;
 }
 
-void evalInitLambda(std::vector<double> &listLambda, Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd& x, Eigen::VectorXcd& yRes, Eigen::SparseMatrix<double> &matWyTWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::shared_ptr<spdlog::logger> &_logger){
+void evalInitLambda(std::vector<double> &listLambda, Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd& x, Eigen::VectorXcd& yRes, Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::shared_ptr<spdlog::logger> &_logger){
     double sumOfJacoobiSquares =0.0;
     _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 计算雅可比矩阵的F范数...");
-#define INIT_LAMBDA_WITH_JACOBI_F_NORM true
-#if INIT_LAMBDA_WITH_JACOBI_F_NORM
+    Eigen::SparseMatrix<COMPLEX128_t> matCJ = matWy*matJacobi;
     for (int k = 0; k < matJacobi.outerSize(); ++k) {
-        for (Eigen::SparseMatrix<COMPLEX128_t>::InnerIterator it(matJacobi, k); it; ++it) {
+        for (Eigen::SparseMatrix<COMPLEX128_t>::InnerIterator it(matCJ, k); it; ++it) {
             sumOfJacoobiSquares += (std::conj(it.value())*it.value()).real();
         }
     }
     sumOfJacoobiSquares = std::sqrt(sumOfJacoobiSquares);
-#else
-    sumOfJacoobiSquares = (matJacobi.adjoint()*matWyTWy*yRes).norm();
-    _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 分子:{}...", sumOfJacoobiSquares);
-#endif
-
+    _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 C*Jacobi 的 F范数:{:.6e}", sumOfJacoobiSquares);
+    _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 C*Jacobi 的 F范数:{:.6e}___way2", matCJ.norm());
     _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 计算模型算子WtW的迹的平方...");
     for(int i=0; i<listLambda.size();i++){
         int size = listMatWxTWx[i].rows();
         double matTrace = 0.0;
-#if INIT_LAMBDA_WITH_JACOBI_F_NORM
         for(int row = 0; row < size; row++){
             matTrace+= listMatWxTWx[i].coeff(row,row);
         }
         //法方程左端项目一致 //Wx 的F 范数，就是WtW的迹的根号// 10是为了使反演前几次迭代模型权重更大
-        listLambda[i] = 10*sumOfJacoobiSquares/std::sqrt(matTrace); 
-        _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 分母{}:{}...", i, std::sqrt(matTrace));
-#else
-        // 如果初始模型没有什么变化率，这一项基本为0！加入一点随机扰动，避免初始模型过于光滑导致初始正则化因子过大
-        Eigen::MatrixXd randMat = Eigen::MatrixXd::Random(x.size(),1)*0.01+1.0;
-        Eigen::VectorXcd modifiedX = x.array()*randMat.array();
-        matTrace = (listMatWxTWx[i]*modifiedX).norm();
-        _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 分母{}:{}...", i, matTrace);
-        listLambda[i] = std::pow(sumOfJacoobiSquares / matTrace, 1.0); //法方程右端项目一致
-#endif
+        listLambda[i] = 1.0*sumOfJacoobiSquares/std::sqrt(matTrace); 
         _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 \\lambda_{} = {:.4e}...", i, listLambda[i]);
     }
 }
@@ -300,14 +286,14 @@ void evalInitLambda(std::vector<double> &listLambda, Eigen::SparseMatrix<COMPLEX
 /// @param yObs y观测值
 /// @param yPred y在x模型处的预测值
 /// @param yRes 残差
-/// @param matWyTWy y的权重矩阵
+/// @param matWy y的权重矩阵
 /// @param listMatWxTWx x的权重矩阵
 /// @param listVec_xRef x的参考值
 /// @param listLambda 正则化参数
 /// @param xInvLogs 反演迭代记录
 /// @return 反演迭代次数
 template <typename className, typename Scalar=double>
-int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorXcd& yObs, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes, Eigen::SparseMatrix<double> &matWyTWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xRef, std::vector<double> listLambda, std::vector<Eigen::VectorXcd> &xInvLogs, bool & isSaveSteps){
+int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorXcd& yObs, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes, Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<Eigen::VectorXcd> &listVec_xRef, std::vector<double> listLambda, std::vector<Eigen::VectorXcd> &xInvLogs, bool & isSaveSteps){
     static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
 ///目标函数相关参数
     Eigen::SparseMatrix<COMPLEX128_t> matJacobi(yObs.size(), x.size()); //雅可比矩阵
@@ -328,7 +314,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     std::vector<Scalar> m_fx;//记录前past次迭代的目标函数值
     m_fx.reserve(fpast);
     Scalar epsilon = 1e-5;//CONV test 梯度
-    Scalar RMSepsilon = 1e-6;
+    Scalar RMSepsilon = 1e-15;
     Scalar epsilon_rel = 1e-5;//CONV test 梯度
     Scalar delta = 1e-5;//CONV test 函数值
     Scalar gama_dx_grad_angle_epsilon = M_PI*0.5 - 1e-3; //下降方向与负梯度方向夹角不能趋于正交，即不能小于本阈值
@@ -349,9 +335,9 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         listLambda_init.push_back(1.0);
     }
     _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 预计算...");
-    fx = targetPtr[0](x, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
+    fx = targetPtr[0](x, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, matWy, listMatWxTWx, phiOfEachObjFunc, grad_xOfEachObjFunc);
     _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 修正 (modified regulazation factor \\lambda)...");
-    evalInitLambda(listLambda, matJacobi, x, yRes, matWyTWy, listMatWxTWx, _logger);
+    evalInitLambda(listLambda, matJacobi, x, yRes, matWy, listMatWxTWx, _logger);
     fx = phiOfEachObjFunc[0];
     grad_x = grad_xOfEachObjFunc[0];
     for (int i=1; i<listLambda.size(); i++){
@@ -363,7 +349,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         _logger->info("Inversion Iteration: {0:4d}...",k);
 //Func函数根据x计算 f 和 yPred, yRes, matJacobi, grad_x
         _logger->info("正演伴随正演 forward simulation...");
-        if (k>1) fx = targetPtr[0](x, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
+        if (k>1) fx = targetPtr[0](x, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, matWy, listMatWxTWx, phiOfEachObjFunc, grad_xOfEachObjFunc);
 /// 寻找更新方向
 #define USE_TRUST_REGION false
 #if USE_TRUST_REGION
@@ -374,7 +360,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         _logger->info("trust region set xi_0 = lambda_0 ={:.6e}...", xi);
         Eigen::VectorXcd dx_trial(x.size());
         //step 4 calculate delta_x
-        SMWSOLVER::TRUST_REGION_SWMsolver(matJacobi, yRes, dx_trial, matWyTWy, listMatWxTWx, x,
+        SMWSOLVER::TRUST_REGION_SWMsolver(matJacobi, yRes, dx_trial, matWy, listMatWxTWx, x,
             (k==1)?listVec_xRef:listVec_xRef, listLambda, xi);
         //step 5 evaluate x_trial
         Eigen::VectorXcd x_trial = x + dx_trial;
@@ -382,18 +368,18 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         /// 公式有问题，先放着！！
 #else
         _logger->info("找更新方向 ShermanMorrisonWooduryInvOnceHost ...");
-        SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWyTWy, listMatWxTWx, x,
+        SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWy, listMatWxTWx, x,
             (k==1)?listVec_xRef:listVec_xRef, listLambda); // k==1 时，x-xRef=0, 所以第一次不用xRef
         _logger->info("找更新方向 ShermanMorrisonWoodury : xnorm = {:.10e}, dir.Norm = {:.10e}...", x.norm(), updateDx_k.norm());
         g_step = checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);//检查更新方向是否为下降方向(g_step<0)
 /// 线搜索 步长
         auto objFunc = [&](Eigen::VectorXcd &xpInOut, Eigen::VectorXcd &gradInOut, const Eigen::VectorXcd &drtIn, double &dgOut)->double{
-            double fx = targetPtr[0](xpInOut, listVec_xRef, listLambda, yPred, yRes, matJacobi, gradInOut, phiOfEachObjFunc, grad_xOfEachObjFunc);
+            double fx = targetPtr[0](xpInOut, listVec_xRef, listLambda, yPred, yRes, matJacobi, gradInOut, matWy, listMatWxTWx, phiOfEachObjFunc, grad_xOfEachObjFunc);
             dgOut = gradInOut.dot(drtIn).real();
             return fx;
         };
         GSpp::lsParam<double> linearSearchParam = GSpp::lsParam();// 默认 LINESEARCH_BACKTRACKING_STRONG_WOLFE
-        linearSearchParam.max_linesearch =5;
+        linearSearchParam.max_linesearch =10;
         linearSearchParam.ftol = 1e-6;
         linearSearchParam.wolfe = 0.9;
         double step_max = 1e20;
@@ -401,27 +387,29 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         double step_expand = 2.0;
         Eigen::VectorXcd xOut;
         _logger->info("线搜索步长 search now fx_0: {:.6e}, step_0:{:.6f}...", fx, step);
-        bool linSearchFlag = GSpp::LineSearchNocedalWright<COMPLEX128_t>::GSppLineSearch(objFunc, linearSearchParam, x, updateDx_k, step_max, step, step_expand, fx,  grad_x,  g_step,  xOut, _logger);
+
+        bool linSearchFlag= linSearchFlag = GSpp::LineSearchNocedalWright<COMPLEX128_t>::GSppLineSearch(objFunc, linearSearchParam, x, updateDx_k, step_max, step, step_expand, fx,  grad_x,  g_step,  xOut, _logger);
 #endif
 /// 模型更新
-
         if(linSearchFlag){
             _logger->info("线搜索完成   fx: {:.6e}, step: {:.6f}...", fx, step);
             _logger->info("模型更新     x+=a*dx, step:{}, gT@dx = {:10.5e}...",step, g_step);
             _logger->info("模型更新  check01   x.norm={:.10e}, dx.norm={:.10e}, step={}", x.norm(), updateDx_k.norm(), step);
             x = xOut; // 模型更新
+            _logger->info("模型更新  check02   x.norm={:.10e}, dx.norm={:.10e}, step={}", x.norm(), updateDx_k.norm(), step);
         }else{
-            _logger->info("线搜索失败 step=1");
-            x =x+ 1.0*updateDx_k;
+            _logger->info("线搜索失败 step=0.0");
+            x = x;
             // 正演重置一下参数到x
-            _logger->info("线搜索失败 lambda 翻倍");
+            _logger->info("线搜索失败 lambda *=20.0f");
             for(int i=0; i<listLambda.size(); i++){
                 _logger->info("线搜索失败 lambda 翻倍: lambda_{:2d}: {:.6e}==>{:.6e}", i, listLambda[i], listLambda[i]*2.0);
-                listLambda[i] *=2.0; 
+                listLambda[i] *= 20.0; 
             }
-            fx = targetPtr[0](x, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, phiOfEachObjFunc, grad_xOfEachObjFunc);
+            _logger->info("模型不更新 加权重重新计算准备下一次迭代...");
+            fx = targetPtr[0](x, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, matWy, listMatWxTWx, phiOfEachObjFunc, grad_xOfEachObjFunc);
+            _logger->info("模型不更新 加权重重新计算准备下一次迭代  x.norm={:.10e}, fx={:.10e}", x.norm(), fx);
         }
-        _logger->info("模型更新  check02   x.norm={:.10e}, dx.norm={:.10e}, step={}", x.norm(), updateDx_k.norm(), step);
         xInvLogs.push_back(x); // 记录模型参数
         if (isSaveSteps){ // 让targetPtr记录反演过程中的结果
             _logger->info("保存本次迭代 saveSteps...");
@@ -435,7 +423,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         yRMSs.push_back(yRelaRMS);
         for (size_t i = 0; i < yRMSs.size(); i++)
         {
-            _logger->info("收敛性测试 数据拟合差list: k:{:4d}, fx:{:.10e}, 0.5*|yRes|_2: {:.10e}, yRelaRMS: {:.6f}, ", i, fxHistory[i], yResNorms[i], yRMSs[i]);
+            _logger->info("收敛性测试 数据拟合差list: k:{:4d}, fx:{:.10e}, 0.5*|yRes|_2: {:.10e}, yRelaRMS: {:.6e}, ", i, fxHistory[i], yResNorms[i], yRMSs[i]);
         }
         if (std::abs(yRelaRMS)<= RMSepsilon)
         {
@@ -447,7 +435,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         _logger->info("收敛性测试 未通过 数据拟合差 RMSepsilon = {:.4e}, condition:  |yRelaRMS| <= RMSepsilon:{}", RMSepsilon, std::abs(yRelaRMS) <= RMSepsilon);
         if (k<10){//不要让模型权重一直降低，会导致海瑟矩阵太难求解了
             for (int i=0; i<listLambda.size(); i++){
-                _logger->info("模型权重降低:k={}, lambda_{:2d}: {:.6e}==>{:.6e}",k, i, listLambda[i], listLambda[i]*0.2);
+                _logger->info("模型权重降低:k={}, lambda_{:2d}: {:.6e}==>{:.6e}",k, i, listLambda[i], listLambda[i]*0.1);
                 listLambda[i] = listLambda[i]*0.1;
             }
         }
@@ -460,7 +448,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             // }
             _logger->info("最近两次数据拟合变化很小 ={:.6e},再减少模型权重", std::abs(1.0 -yRMSs.back()/yRMSs[k-2]));
             for (int i=0; i<listLambda.size(); i++){
-                _logger->info("模型权重降低:k={}, lambda_{:2d}: {:.6e}==>{:.6e}",k, i, listLambda[i], listLambda[i]*0.2);
+                _logger->info("模型权重降低:k={}, lambda_{:2d}: {:.6e}==>{:.6e}",k, i, listLambda[i], listLambda[i]*0.1);
                 listLambda[i] = listLambda[i]*0.1;
             }
         }

@@ -134,9 +134,11 @@ class OctreeVFEMmpi: public Octree{
     void saveSimulationRes(const std::string& filename);
 
     //inversion
-    Eigen::VectorXcd yObs, yPred, yRes;//runMultiPointSimulation会计算yPred;
+    Eigen::VectorXcd yObs,yPred, yRes;//runMultiPointSimulation会计算yPred; yObs是观测值的平均值 yMu，
+    Eigen::VectorXd  yObsSigma; //yObs_stdDev (标准差) ySigma
     Eigen::VectorXcd xRef_ln, xInv_ln, f_grad_x;
-
+    std::string saveObsDataFilename;
+    void setObsDataFilename(const std::string& filename);
     /// @brief 将 x 中的数据更新到 matMaterials[TOTAL],matMaterials[MODEL]中，并将原来的这两个矩阵放在matMaterials[pushback]中
     void updateSimulationModel(const Eigen::VectorXcd &x); //更新模型
     void saveObsData(const std::string& filename);
@@ -145,22 +147,14 @@ class OctreeVFEMmpi: public Octree{
     void setRefModel(const Eigen::VectorXcd& xRef);
     void setInvInitModel(const Eigen::VectorXcd& xInv);
     void getModel(Eigen::VectorXcd& model);
-    Eigen::SparseMatrix<double> matWmTWm_diff1_x, matWmTWm_diff1_y, matWmTWm_diff1_z, matWyTWy, matWmTWm;
+    Eigen::SparseMatrix<double> matWmTWm_diff1_x, matWmTWm_diff1_y, matWmTWm_diff1_z, matWy, matWmTWm;
     double lambda_m=1.0, lambda_diff1_x=1.0, lambda_diff1_y=1.0, lambda_diff1_z=1.0;
     /// @brief 生成模型一阶差分约束算子
     void genConstraintWm();
     void genDataConstraintWy();
     void setlambda(double lambda_m, double lambda_diff1_x, double lambda_diff1_y, double lambda_diff1_z);
-    /// @brief 高斯牛顿反演 f(x) = gaussNewtonObjFunc(x, yPred, yRes, matJacobi, grad_x)
-    /// @param x in 模型参数，size(modelNum); out 反演结果模型
-    /// @param yPred out 模型x预测数据 shape(ptNum*freqNum)
-    /// @param yRes out 残差 yRes= yPred-yObs(函数内部给出), shape(ptNum*freqNum)
-    /// @param matJacobi out 雅可比矩阵，shape(ptNum*freqNum, modelNum)
-    /// @param grad_x out 目标函数在x处的梯度，shape(modelNum)
-    /// @return 目标函数在x处的值
-    double operator()(const Eigen::VectorXcd& x, const std::vector<Eigen::VectorXcd> &xRefVec, const std::vector<double> &lambdas, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x, std::vector<double> &phiOfEachObjFunc, std::vector<Eigen::VectorXcd> &grad_xOfEachObjFunc);
 
-    // double operator()(const Eigen::VectorXcd& x, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x);
+    double operator()(const Eigen::VectorXcd& x, const std::vector<Eigen::VectorXcd> &xRefVec, const std::vector<double> &lambdas, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x, Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<double> &phiOfEachObjFunc, std::vector<Eigen::VectorXcd> &grad_xOfEachObjFunc);
 
     void evalSystemPrimaryField_MagSource(bool evalMagneticField);
     int mpiInit_state = false;

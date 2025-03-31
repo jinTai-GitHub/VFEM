@@ -92,14 +92,15 @@ namespace SMWSOLVER {
 
         //step02 solve eq03: matSimpleA * vecX3 = difficultVt
         //可能是第一次反演的参考模型，也可能是第一次反演的残差，也可能是第一次反演的残差减去第二次反演的残差
+#define SOLVE_EQ03_BY_MUMPS false
+#if !SOLVE_EQ03_BY_MUMPS 
         Eigen::MatrixXcd invertAbleEq3MatA = Eigen::MatrixXcd::Identity(colOfMatU, colOfMatU)+difficultVt*rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU);
         _logger->info("SWMSolver solve by Eigen eq03, matA shape: {}x{}", invertAbleEq3MatA.rows(), invertAbleEq3MatA.cols());
         Eigen::MatrixXcd rhsX3 = invertAbleEq3MatA.inverse()*difficultVt*rhsX1andX2.block(0, 0, rows, cols) ; // rhsX3 = difficultVt * vecX1
         _logger->info("SWMSolver solve by Eigen eq03, finished");
-#if false
+#else //SOLVE_BY_MUMPS
         Eigen::SparseMatrix<COMPLEX128_t> eq3MatA = (Eigen::MatrixXcd::Identity(colOfMatU, colOfMatU)+difficultVt*rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU)).sparseView();
         eq3MatA.makeCompressed();
-        // mumpsSolver.sparseMatrix = eq3MatA.triangularView<Eigen::Upper>().cast<COMPLEX128_t>();
         mumpsSolver.sparseMatrix = eq3MatA;
         IsSymmetric = false;
         mumpsSolver.mumpsInit(comm, IsSymmetric); //如果要在已经有实例的基础上call job=-1, 必须先call job=-2
@@ -144,13 +145,15 @@ namespace SMWSOLVER {
         for (int i = 0; i < groupNum; i++) {
             mumpsSolver.solve_local();
         }
-        // IsSymmetric = false;
-        // mumpsSolver.mumpsInit(comm, IsSymmetric);//重启求解器实例
-        // mumpsSolver.analysisAndFactorization();//step 02 // eq03
-        // MPI_Bcast(&groupNum, 1, MPI_INT, root, comm);//获取求解次数
-        // for (int i = 0; i < groupNum; i++) {
-        //     mumpsSolver.solve_local();
-        // }
+#if SOLVE_EQ03_BY_MUMPS
+        IsSymmetric = false;
+        mumpsSolver.mumpsInit(comm, IsSymmetric);//重启求解器实例
+        mumpsSolver.analysisAndFactorization();//step 02 // eq03
+        MPI_Bcast(&groupNum, 1, MPI_INT, root, comm);//获取求解次数
+        for (int i = 0; i < groupNum; i++) {
+            mumpsSolver.solve_local();
+        }
+#endif
     }
     
 

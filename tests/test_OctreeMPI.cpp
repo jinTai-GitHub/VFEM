@@ -198,31 +198,38 @@ void makeOctree_obj001_2W6(OctreeVFEMmpi &octree){
 }
 
 void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
-    double rangeXYZ[6]={-160, 160, -160, 160, -50, 50};//注意对称一下 funSource用到了
-    double rangeObj001[6]={-20, 20,-50, 50, 50, 100};
-    double rangeSource[6]={-120, 120, -120, 120, -100, 0};
+    double rangeXYZ[6]={-360, 360, -360, 360, -50, 50};//注意对称一下 funSource用到了
+    double rangeObj001[6]={-50, 0, -50, 50, 50, 100};
+    double rangeObj002[6]={-50, 50, -50, 50, 50, 100};
+    double rangeSource[6]={-320, 320, -320, 320, -100, 0};
 
     auto funGround = [&rangeXYZ](double x,double y,double z)->double{
         // if (std::sqrt(x*x+y*y)<std::sqrt(rangeXYZ[0]*rangeXYZ[0]+rangeXYZ[2]*rangeXYZ[2]) && z>0 && z<5) return -1.0;
         if (z>-5 && z<5) return -1.0;
         return 1.0;};
-    auto funObj002 = [&rangeObj001](double x,double y,double z)->double{
+    auto funObj001 = [&rangeObj001](double x,double y,double z)->double{
         if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5] ) return -1.0;
+        return 1.0;};
+    auto funObj002 = [&rangeObj002](double x,double y,double z)->double{
+        if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj002[4]  && z<rangeObj002[5] ) return -1.0;
         return 1.0;};
 
     auto funSource = [&rangeXYZ](double x,double y,double z)->double{
         if (z>-25 && z<-15) return -1.0;
         return 1.0;};
 
-    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, funGround);
+    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 0.01, rangeXYZ, 6, funGround);
     octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 1e-6, rangeSource, 6, funSource);
-    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.1, rangeObj001, 6, funObj002);
+    // octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.005, rangeObj001, 6, funObj001);
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.1, rangeObj002, 6, funObj002);
 
     int64_t maxDepth=20; int64_t minDepth=4;
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
-    auto funObj002_cellsEC = [&rangeObj001](double x,double y,double z)->double{
-        if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5])
+    auto funObj002_cellsEC = [&rangeObj001, &rangeObj002](double x,double y,double z)->double{
+        if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj002[4]  && z<rangeObj002[5]){
+            return 0.1;
+        }else if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5])
         {   
             return 0.1;
         }else if(z>0){
@@ -330,7 +337,7 @@ void setTotalSource_obj001_inversion(OctreeVFEMmpi &octree){
     uint64_t nPt = 1;
     uint64_t nFreqs = 1;
     bool runLoop = true;
-    bool Freq_More = false;
+    bool Freq_More = true;
     if (runLoop) nPt=21*21;
     if (Freq_More) nFreqs=2;
        
@@ -342,8 +349,8 @@ void setTotalSource_obj001_inversion(OctreeVFEMmpi &octree){
 
     double x,y;
     for(uint64_t i=0; i<nPt; i++){
-        y = ((int)(i/21))*10-100;
-        x = ((int)(i%21))*10-100;
+        y = ((int)(i/21))*30-300;
+        x = ((int)(i%21))*30-300;
 
         multiSource_Loc[3*i+0] = 0.0;//x
         multiSource_Loc[3*i+1] = 0.0;//y
@@ -378,7 +385,7 @@ void setTotalSource_obj001_inversion(OctreeVFEMmpi &octree){
     double *multi_freqsForEachSource = new double[nFreqs]{900.0};
     if (Freq_More){
         multi_freqsForEachSource[0] = 900.0;
-        multi_freqsForEachSource[1] = 10000.0;
+        multi_freqsForEachSource[1] = 100.0;
         multi_momentForEachSource[0] = 1.0;
         multi_momentForEachSource[1] = 1.0;
     }else{
@@ -432,6 +439,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         octree.logger->info("setECrange...");
         octree.setECrange(0.5, 1e-3);//设置电导率变化范围（）必须首先，初始模型和参考模型会根据这两个值改变
         Eigen::MatrixXcd XRef(octree.modelSize, 1);
+        octree.setObsDataFilename("./outs/reConstructedData/reconData.csv");
         XRef.setOnes();
         XRef *= 1e-2;//背景电导率
         octree.logger->info("setRefModel...");
@@ -543,6 +551,17 @@ void smallTest(){//可以随时删除
             }
         }
     }
+
+    // try{
+    //     _logger->error("meet error...");
+    //     throw std::runtime_error("test error");
+    //     _logger->error("meet error...");
+    // } catch (const std::runtime_error& e) {
+    //     _logger->error("catched std::runtime_error...");
+    // }catch (...){
+    //     _logger->error("catched default error...");
+    // }
+
 }
 
 bool testSolver(){
@@ -569,6 +588,7 @@ bool testSolver(){
 
 
 int main(int argc, char** argv) {
+    
     //===============================================================
     // spd logger 创建一个文件输出目标 #include "spdlog/sinks/basic_file_sink.h"
     auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>("logs/mpiOctree-log.log", true);
@@ -588,6 +608,8 @@ int main(int argc, char** argv) {
     MPI_Init(NULL, NULL);
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
+    // 设置 MPI 错误处理程序为抛出异常
+    MPI_Comm_set_errhandler(MPI_COMM_WORLD, MPI::ERRORS_THROW_EXCEPTIONS);
     if (rank==0){
         smallTest();
         // testMPI_inversion();

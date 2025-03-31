@@ -333,13 +333,13 @@ public:
             if (iter >= param.max_linesearch)
             {
                 // throw std::runtime_error("the line search routine reached the maximum number of iterations");
-                _logger->info("LinSearch: Bracketing Phase Exit. 达到最大迭代次数. Reached max_iter:{}, step:{}, fx:{:.4e}, dg:{:.4e}", iter, step, fx, dg);
+                _logger->warn("LinSearch: Bracketing Phase Exit. 达到最大迭代次数. Reached max_iter:{}, step:{}, fx:{:.4e}, dg:{:.4e}", iter, step, fx, dg);
                 // At this point we can guarantee that {step, fx, dg}=={step, fx, dg}_lo
                 // But we need to move {x, grad}_lo back before returning
                 x.swap(x_lo);// 达到了最大线收索次数，直接返回当前步长，不进入zoom phase了
                 grad.swap(grad_lo);
                 _logger->info("LinSearch: Bracketing Phase Exit. move to new point. iter:{}, step:{}, x.Norm:{:.6e} ==>{:.6e}", iter, step, xp.norm(), x.norm());
-                return false;
+                return true;
             }
 
             // If we still stay in the loop, it means we can expand the current step
@@ -377,8 +377,9 @@ public:
             if (fx - fx_init > step * test_decr || fx >= fx_lo)
             {//新的点仍然不满足 amijo 准则，新的值赋值给step_hi
                 if (step == step_hi){
-                    throw std::runtime_error("the line search routine failed, possibly due to insufficient numeric precision");
-                    _logger->info("LinSearch: Zoom Phase: the line search routine failed, possibly due to insufficient numeric precision");
+                    _logger->error("LinSearch: Zoom Phase: the line search routine failed, possibly due to insufficient numeric precision");
+                    // throw std::runtime_error("the line search routine failed, possibly due to insufficient numeric precision");
+                    return false;
                 }   
                 _logger->info("LinSearch: Zoom Phase. 不满足Armijo? {}. fx:{:.4e}, fx_init:{:.4e}, step:{}, test_decr:{:.4e} ",fx - fx_init > step * test_decr, fx, fx_init, step, test_decr);
                 _logger->info("LinSearch: Zoom Phase. fx >= fx_lo? {}. fx:{:.4e}, fx_lo:{:.4e}, step:{}",fx >= fx_lo, fx, fx_lo, step);
@@ -404,8 +405,9 @@ public:
                 }
 
                 if (step == step_lo){
-                    _logger->info("LinSearch: Zoom Phase: the line search routine failed, possibly due to insufficient numeric precision");
-                    throw std::runtime_error("LinSearch: Zoom Phase: the line search routine failed, possibly due to insufficient numeric precision");
+                    _logger->error("LinSearch: Zoom Phase: the line search routine failed, possibly due to insufficient numeric precision");
+                    // throw std::runtime_error("LinSearch: Zoom Phase: the line search routine failed, possibly due to insufficient numeric precision");
+                    return false;
                 }
                     
                 
@@ -432,19 +434,20 @@ public:
             {
                 // throw std::runtime_error("the line search routine reached the maximum number of iterations");
                 if (step_lo <= Scalar(0)){
-                    _logger->info("LinSearch: Zoom Phase: the line search routine failed, unable to sufficiently decrease the function value");
-                    throw std::runtime_error("the line search routine failed, unable to sufficiently decrease the function value");
+                    _logger->error("LinSearch: Zoom Phase: the line search routine failed, unable to sufficiently decrease the function value. step_lo:{:.4e}<=0", step_lo);
+                    // throw std::runtime_error("the line search routine failed, unable to sufficiently decrease the function value");
+                    return false;
                 }
                 // Return everything with _lo
                 step = step_lo;
                 fx = fx_lo;
                 dg = dg_lo;
-                _logger->info("LinSearch: Zoom phase Exit. 达到最大迭代次数. Reached max_iter:{}, step:{}, fx:{:.4e}, dg:{:.4e}", iter, step, fx, dg);
+                _logger->warn("LinSearch: Zoom phase Exit. 达到最大迭代次数. Reached max_iter:{}, step:{}, fx:{:.4e}, dg:{:.4e}", iter, step, fx, dg);
                 // Move {x, grad}_lo back
                 x.swap(x_lo);
                 grad.swap(grad_lo);
                 _logger->info("LinSearch: Zoom phase Exit. move to new point. iter:{}, step:{}, x.Norm:{:.6e} ==>{:.6e}", iter, step, xp.norm(), x.norm());
-                return false;
+                return true;
             }
         }
     }

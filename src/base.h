@@ -47,4 +47,7 @@ typedef std::complex<double> COMPLEX128_t;
 #define MODEL_IS_ONLY_NOT_AIR false
 
 #define ALWAYSE_USE_HPZ_TO_NOMALIZE  false
+
+#define LOCK_GROUND_METERIAL false //是否锁定地面材质
+
 #endif // base_h
