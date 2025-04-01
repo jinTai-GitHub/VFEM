@@ -252,17 +252,11 @@ double checkUpdateDx_k(Eigen::VectorXcd& updateDx_k, Eigen::VectorXcd& grad_x, d
 }
 
 void evalInitLambda(std::vector<double> &listLambda, Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd& x, Eigen::VectorXcd& yRes, Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::shared_ptr<spdlog::logger> &_logger){
-    double sumOfJacoobiSquares =0.0;
+    
     _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 计算雅可比矩阵的F范数...");
     Eigen::SparseMatrix<COMPLEX128_t> matCJ = matWy*matJacobi;
-    for (int k = 0; k < matJacobi.outerSize(); ++k) {
-        for (Eigen::SparseMatrix<COMPLEX128_t>::InnerIterator it(matCJ, k); it; ++it) {
-            sumOfJacoobiSquares += (std::conj(it.value())*it.value()).real();
-        }
-    }
-    sumOfJacoobiSquares = std::sqrt(sumOfJacoobiSquares);
-    _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 C*Jacobi 的 F范数:{:.6e}", sumOfJacoobiSquares);
-    _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 C*Jacobi 的 F范数:{:.6e}___way2", matCJ.norm());
+    double matWyJ_Fnorm =matCJ.norm();
+    _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 C*Jacobi 的 F范数:{:.6e}", matWyJ_Fnorm);
     _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 计算模型算子WtW的迹的平方...");
     for(int i=0; i<listLambda.size();i++){
         int size = listMatWxTWx[i].rows();
@@ -271,7 +265,7 @@ void evalInitLambda(std::vector<double> &listLambda, Eigen::SparseMatrix<COMPLEX
             matTrace+= listMatWxTWx[i].coeff(row,row);
         }
         //法方程左端项目一致 //Wx 的F 范数，就是WtW的迹的根号// 10是为了使反演前几次迭代模型权重更大
-        listLambda[i] = 1.0*sumOfJacoobiSquares/std::sqrt(matTrace); 
+        listLambda[i] = 1.0*matWyJ_Fnorm/std::sqrt(matTrace); 
         _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 \\lambda_{} = {:.4e}...", i, listLambda[i]);
     }
 }
@@ -418,7 +412,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
 /// 测试收敛性
         fxHistory.push_back(fx);
         _logger->info("收敛性测试 数据拟合差 Convergence test -- \\phi_d function value ...");
-        yResNorms.push_back(  0.5*yRes.dot(yRes).real());
+        yResNorms.push_back(phiOfEachObjFunc[0]);
         const Scalar yRelaRMS = (yPred.array().abs()/yObs.array().abs()-1).pow(2).sum()/yObs.size();
         yRMSs.push_back(yRelaRMS);
         for (size_t i = 0; i < yRMSs.size(); i++)
