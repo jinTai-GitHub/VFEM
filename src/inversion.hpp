@@ -401,11 +401,11 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             _logger->info("线搜索完成   fx: {:.6e}, step: {:.6f}...", fx, step);
             _logger->info("模型更新     x+=a*dx, step:{}, gT@dx = {:10.5e}...",step, g_step);
             _logger->info("模型更新  check01   x.norm={:.10e}, dx.norm={:.10e}, step={}", x.norm(), updateDx_k.norm(), step);
-            x = xOut.abs(); // 模型更新// 令电导率为复电导率的绝对值
+            x = xOut; // 模型更新// 令电导率为复电导率的绝对值
             _logger->info("模型更新  check02   x.norm={:.10e}, dx.norm={:.10e}, step={}", x.norm(), updateDx_k.norm(), step);
         }else{
             _logger->info("线搜索失败 step=0.0");
-            x = x.abs();// 模型更新// 令电导率为复电导率的绝对值
+            x = x;// 模型更新// 令电导率为复电导率的绝对值
             // 正演重置一下参数到x
             _logger->info("线搜索失败 lambda *=20.0f");
             for(int i=0; i<listLambda.size(); i++){
