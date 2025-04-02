@@ -224,15 +224,16 @@ int GaussNewtonInv(Foo &objFunc, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorX
     return max_iterations;
 }
 
-double checkUpdateDx_k(Eigen::VectorXcd& updateDx_k, Eigen::VectorXcd& grad_x, double gama_dx_grad_angle_epsilon = M_PI*0.5 - 1e-3){
+bool isRightDx(Eigen::VectorXcd& updateDx_k, Eigen::VectorXcd& grad_x, double& g_stepOut, double gama_dx_grad_angle_epsilon = M_PI*0.5 - 1e-3){
     static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     // 初始点的导数值, 注意每一步必须为负的，要求必须是下降方向// 正常情况下g^T*p < 0是必定满足的，这里需要注意是因为用解析表达式计算了
-    double g_step = grad_x.dot(updateDx_k).real(); //g_step must < 0 // eigen中 vecA.dot(b)自动共轭vecA    g_step = grad_x.Hermitian().dot(updateDx_k).real();
-    _logger->info("初始点 x^k 的导数值(必须小于0) g_step = {}", g_step);
-    assert(g_step < 0);
+    g_stepOut = grad_x.dot(updateDx_k).real(); //g_step must < 0 // eigen中 vecA.dot(b)自动共轭vecA    g_step = grad_x.Hermitian().dot(updateDx_k).real();
+    _logger->info("初始点 x^k 的导数值(必须小于0) g_step = {}", g_stepOut);
     _logger->info("(Zoutendijk条件推论1) 线搜索的收敛性: 下降方向不能与负梯度方向趋于正交, 否则几乎是无用更新,目标值不会下降");
-    assert(grad_x.dot(updateDx_k).real() < 0);
-
+    if (g_stepOut<0){
+        _logger->error("(Zoutendijk条件推论1) g_step < 0, 需要重新计算更新方向");
+        return false;
+    }
     double angle_grad_MinusUpdateDx = std::acos(-1.0*grad_x.dot(updateDx_k).real() / (grad_x.norm()*updateDx_k.norm()));
     if(grad_x.norm()<1e-20)     _logger->info("(Zoutendijk条件推论1) gx.norm()-->0 (<1e-20), 梯度几乎为0?: {}",grad_x.norm());
     if(updateDx_k.norm()<1e-20) _logger->info("(Zoutendijk条件推论1) dx.norm()-->0 (<1e-20), 方向几乎为0?: {}",updateDx_k.norm());
@@ -247,8 +248,7 @@ double checkUpdateDx_k(Eigen::VectorXcd& updateDx_k, Eigen::VectorXcd& grad_x, d
         _logger->info("(Zoutendijk条件推论1) \\theta ={:.3f} degree, satisified? {} ", angle_grad_MinusUpdateDx/M_PI*180.0, angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
     }
     if(angle_grad_MinusUpdateDx > gama_dx_grad_angle_epsilon) _logger->error("(Zoutendijk条件推论1) 线搜索的收敛性: 下降方向与负梯度方向趋于正交, 可能是无用的搜索方向！");
-    // assert(angle_grad_MinusUpdateDx < gama_dx_grad_angle_epsilon);
-    return g_step;
+    return true;
 }
 
 void evalInitLambda(std::vector<double> &listLambda, Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd& x, Eigen::VectorXcd& yRes, Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::shared_ptr<spdlog::logger> &_logger){
@@ -361,11 +361,24 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         //step 6 evaluate test1 & test2
         /// 公式有问题，先放着！！
 #else
-        _logger->info("找更新方向 ShermanMorrisonWooduryInvOnceHost ...");
-        SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWy, listMatWxTWx, x,
-            (k==1)?listVec_xRef:listVec_xRef, listLambda); // k==1 时，x-xRef=0, 所以第一次不用xRef
-        _logger->info("找更新方向 ShermanMorrisonWoodury : xnorm = {:.10e}, dir.Norm = {:.10e}...", x.norm(), updateDx_k.norm());
-        g_step = checkUpdateDx_k(updateDx_k, grad_x, gama_dx_grad_angle_epsilon);//检查更新方向是否为下降方向(g_step<0)
+        while(true){
+            _logger->info("找更新方向 ShermanMorrisonWooduryInvOnceHost ...");
+            SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWy, listMatWxTWx, x,
+                (k==1)?listVec_xRef:listVec_xRef, listLambda); // k==1 时，x-xRef=0, 所以第一次不用xRef
+            _logger->info("找更新方向 ShermanMorrisonWoodury : xnorm = {:.10e}, dir.Norm = {:.10e}...", x.norm(), updateDx_k.norm());
+            //检查更新方向是否为下降方向(g_step<0)
+            if(isRightDx(updateDx_k, grad_x, g_step, gama_dx_grad_angle_epsilon)) {
+                updateDx_k = updateDx_k; // 模型更新// 令电导率为复电导率的绝对值
+                break;
+            } //g_step<0, 更新方向为下降方向,跳出循环
+            _logger->warn("找更新方向失败, g_step<0, 增加模型权重重新寻找");
+            double extendLambdaBy = 5.0;
+            for(int i=0; i<listLambda.size(); i++){
+                _logger->warn("找更新方向失败,增大到{}倍, lambda_{:2d}: {:.6e}==>{:.6e}", extendLambdaBy, i, listLambda[i], listLambda[i]*extendLambdaBy);
+                listLambda[i] *= extendLambdaBy; 
+            }
+        }
+
 /// 线搜索 步长
         auto objFunc = [&](Eigen::VectorXcd &xpInOut, Eigen::VectorXcd &gradInOut, const Eigen::VectorXcd &drtIn, double &dgOut)->double{
             double fx = targetPtr[0](xpInOut, listVec_xRef, listLambda, yPred, yRes, matJacobi, gradInOut, matWy, listMatWxTWx, phiOfEachObjFunc, grad_xOfEachObjFunc);
@@ -381,7 +394,6 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         double step_expand = 2.0;
         Eigen::VectorXcd xOut;
         _logger->info("线搜索步长 search now fx_0: {:.6e}, step_0:{:.6f}...", fx, step);
-
         bool linSearchFlag= linSearchFlag = GSpp::LineSearchNocedalWright<COMPLEX128_t>::GSppLineSearch(objFunc, linearSearchParam, x, updateDx_k, step_max, step, step_expand, fx,  grad_x,  g_step,  xOut, _logger);
 #endif
 /// 模型更新
@@ -389,11 +401,11 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             _logger->info("线搜索完成   fx: {:.6e}, step: {:.6f}...", fx, step);
             _logger->info("模型更新     x+=a*dx, step:{}, gT@dx = {:10.5e}...",step, g_step);
             _logger->info("模型更新  check01   x.norm={:.10e}, dx.norm={:.10e}, step={}", x.norm(), updateDx_k.norm(), step);
-            x = xOut; // 模型更新
+            x = xOut.abs(); // 模型更新// 令电导率为复电导率的绝对值
             _logger->info("模型更新  check02   x.norm={:.10e}, dx.norm={:.10e}, step={}", x.norm(), updateDx_k.norm(), step);
         }else{
             _logger->info("线搜索失败 step=0.0");
-            x = x;
+            x = x.abs();// 模型更新// 令电导率为复电导率的绝对值
             // 正演重置一下参数到x
             _logger->info("线搜索失败 lambda *=20.0f");
             for(int i=0; i<listLambda.size(); i++){
@@ -404,6 +416,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             fx = targetPtr[0](x, listVec_xRef, listLambda, yPred, yRes, matJacobi, grad_x, matWy, listMatWxTWx, phiOfEachObjFunc, grad_xOfEachObjFunc);
             _logger->info("模型不更新 加权重重新计算准备下一次迭代  x.norm={:.10e}, fx={:.10e}", x.norm(), fx);
         }
+        _logger->info("模型更新。对比实部虚部: k={}, Re(x).norm={:.6e}, Im(x).Norm={:.6e}",k, x.real().norm(), x.imag().norm());
         xInvLogs.push_back(x); // 记录模型参数
         if (isSaveSteps){ // 让targetPtr记录反演过程中的结果
             _logger->info("保存本次迭代 saveSteps...");

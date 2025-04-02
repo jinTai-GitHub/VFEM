@@ -2015,8 +2015,8 @@ void OctreeVFEMmpi::genDataConstraintWy()
     if(this->yObs.size()==0) this->logger->warn("yObs is empty! Need load obsData firstly!!");
     assert(!this->yObs.size()==0);// yObs大小不能为0
     if(this->yObsSigma.size()==0) {
-        this->logger->warn("yObsSigma is empty! Use the default sigma, which contains a noise of 1e-8*abs(yObs)");
-        this->yObsSigma = 1.0/(1e-8*this->yObs.array().abs());
+        this->logger->warn("yObsSigma is empty! Use the default sigma, which contains a noise of 0.01*abs(yObs), where yObs is secondary fields");
+        this->yObsSigma = 1.0/(1e-2*this->yObs.array().abs());
     }
     this->matWy.resize(this->yObs.size(), this->yObs.size());
     this->matWy = this->yObsSigma.asDiagonal();
@@ -2996,7 +2996,7 @@ void OctreeVFEMmpi::saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs,
     Eigen::MatrixXcd xInvLogsReal(this->modelSize, invStps+1);
     assert(xInvLogs.size() == xInvLogsReal.cols());
     for (int idv=0; idv<xInvLogsReal.cols(); idv++) {
-        xInvLogsReal.col(idv) = xInvLogs[idv].real();
+        xInvLogsReal.col(idv) = xInvLogs[idv];
     }
     std::string filename(this->invVtkFile);
     filename = filename.substr(0, filename.find_last_of('.')) + "_models.txt";
@@ -3052,22 +3052,36 @@ void OctreeVFEMmpi::setECrange(double maxSigma, double minSigma)
 }
 Eigen::VectorXcd OctreeVFEMmpi::EC2lnEC(const Eigen::VectorXcd &xIn)
 {
-    COMPLEX128_t a = (COMPLEX128_t)this->minSigma;
-    COMPLEX128_t b = (COMPLEX128_t)this->maxSigma;
-    Eigen::ArrayXcd xInArray = xIn.array();
-    return  (xInArray - a).log() - (b - xInArray).log();
+    double a = this->minSigma;
+    double b = this->maxSigma;
+    Eigen::ArrayXd xInArray = xIn.array().real();
+    Eigen::ArrayXd out = (xInArray - a).log() - (b - xInArray).log();
+    return  out.cast<COMPLEX128_t>();
 }
 Eigen::VectorXcd OctreeVFEMmpi::lnEC2EC(const Eigen::VectorXcd &xIn)
 {
-    COMPLEX128_t a = (COMPLEX128_t)this->minSigma;
-    COMPLEX128_t b = (COMPLEX128_t)this->maxSigma;
-    Eigen::ArrayXcd xInArray = xIn.array();
-    return  (a + b*(xInArray.exp()))/(1 + xInArray.exp());
+    double a = this->minSigma;
+    double b = this->maxSigma;
+    Eigen::ArrayXd xInArray = xIn.array().real();
+    Eigen::ArrayXd out = (a + b*(xInArray.exp()))/(1 + xInArray.exp());
+    int idx = 0;
+    for(auto &val : out) {
+        if(val < a) {
+            val = a;
+            this->logger->error("EC value is less than minSigma, set to minSigma.a={}, {:.6e}=>{:.6e}=>{:.6e}",a, xIn[idx].real(), xInArray[idx],val);
+        } else if(val > b) {
+            val = b;
+            this->logger->error("EC value is larger than maxSigma, set to maxSigma.b={}, {:.6e}=>{:.6e}=>{:.6e}",a, xIn[idx].real(), xInArray[idx],val);
+        }
+        idx++;
+    }
+    return  out.cast<COMPLEX128_t>();
 }
 Eigen::VectorXcd OctreeVFEMmpi::EC_partial_lnEC(const Eigen::VectorXcd &lnEC_in)
 {
-    COMPLEX128_t a = (COMPLEX128_t) this->minSigma;
-    COMPLEX128_t b = (COMPLEX128_t) this->maxSigma;
-    Eigen::ArrayXcd xInArray = lnEC_in.array();
-    return  (b - a)*(xInArray.exp())/(  (1+xInArray.exp())*(1+xInArray.exp())  );
+    double a = this->minSigma;
+    double b = this->maxSigma;
+    Eigen::ArrayXd xInArray = lnEC_in.array().real();
+    Eigen::ArrayXd out = (b - a)*(xInArray.exp())/(  (1+xInArray.exp())*(1+xInArray.exp())  );
+    return out.cast<COMPLEX128_t>();
 }
