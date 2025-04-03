@@ -1,0 +1,127 @@
+import numpy as np
+import pandas as pd
+import sys, os
+import matplotlib as mpl
+import matplotlib.cm as cm
+import matplotlib.colors as mcolors
+import matplotlib.pyplot as plt
+plt.rc('font', family='Times New Roman')
+from argparse import ArgumentParser
+
+def readSimulationObsData(filename):
+    # 打开文件
+    with open(filename, 'r') as f:
+        # 读取文件内容
+        lines = f.readlines()
+        # 获取基本的信息，从第二行
+        baseInfo = lines[1].split(',')
+        sourceNum = int(baseInfo[0]) # 转换为整数
+        freqsNum = int(baseInfo[1])
+        rowsNum = int(baseInfo[2])
+        colsNum = int(baseInfo[3])
+        print(f"sourceNum: {sourceNum}, freqsNum: {freqsNum}, rowsNum: {rowsNum}, colsNum: {colsNum}")
+        # 创建一个空的pd列表来存储数据
+        header = lines[2].split(',')
+        header[-1] = header[-1].split('\n')[0]
+        data = []
+        # 读取数据
+        for line in lines[3:]:
+            data.append(line.split(','))
+        # 将数据转换为numpy数组
+        data = np.array(data, dtype=np.float64)
+        # 将数据转换为pd数据框
+        df = pd.DataFrame(data, columns=header)
+    return df,(sourceNum, freqsNum, rowsNum, colsNum)
+def extractObsData(dataFrame, sourceNum, freqsNum, rowsNum, colsNum):
+    target=["obsHs(A/m)real","obsHs(A/m)imag"]
+    HpPPM =["Hsz(PPM)real","Hsz(PPM)imag"]
+    outData = np.zeros((freqsNum, sourceNum), dtype=np.complex128)
+    for idFreq in range(freqsNum):
+        freqDataFrame = dataFrame[dataFrame['idFreq'] == idFreq]
+        print(f"freqDataFrame shape: {freqDataFrame.shape}")
+        outData[idFreq] = freqDataFrame[HpPPM[0]].values + 1j*freqDataFrame[HpPPM[1]].values
+    return outData
+if __name__ == "__main__":
+    # Read the data
+    parser = ArgumentParser(description="Plot the observation data")
+    parser.add_argument('--plot', action='store_true', help='plot the data')
+    parser.add_argument('--filename', type=str, default=r"E:\code_jintai\VFEM\tests\outs\reConstructedData\reconData_004.csv", help='the filename of the data')
+    parser.add_argument('--plotContrast', action='store_true', help='plot the compared data')
+    parser.add_argument('--filenameContrast', type=str, default=r"E:\code_jintai\VFEM\tests\outs\obj002_multi_obsData.csv", help='the filename of the data')
+    args = parser.parse_args()
+    #解析参数
+    filename = args.filename
+    fileContrast = args.filenameContrast
+    plotContrast = args.plotContrast
+    
+    dataFrame, (sourceNum, freqsNum, rowsNum, colsNum) = readSimulationObsData(filename)
+    dataFrameContrast, (sourceNumC, freqsNumC, rowsNumC, colsNumC) = readSimulationObsData(fileContrast)
+    obsData = extractObsData(dataFrame, sourceNum, freqsNum, rowsNum, colsNum)
+    obsDataContrast = extractObsData(dataFrameContrast, sourceNumC, freqsNumC, rowsNumC, colsNumC)
+    print(f"obsData shape: {obsData.shape}")
+    xSize = 21
+    ySize = 21
+    gridData = obsData.reshape((freqsNum, xSize, ySize))
+    gridDataContrast = obsDataContrast.reshape((freqsNum, xSize, ySize))
+    print(f"gridData shape: {gridData.shape}")
+    # plot the data
+
+    if not args.plotContrast:
+        fig, ((ax1, ax2),(ax3, ax4), (ax5, ax6)) = plt.subplots(3, 2, figsize=(7, 10), num='obsData', sharex=True, sharey=True,
+                                        # constrained_layout=False,
+                                        )
+        fig.set_dpi(300)
+        fig.subplots_adjust(right=0.9, hspace=0.3, wspace=0.3)
+        # 调整子图之间的间距
+        coutourLevel=100
+        cmap = cm.get_cmap('RdBu_r',coutourLevel)
+        newCmap = cmap(np.linspace(0,1,256))#色标分片
+        cmap = mcolors.ListedColormap(newCmap[5:250])#截取(去掉太红太蓝的)
+        xArr = np.linspace(-200,200,xSize)
+        yArr = np.linspace(-200,200,ySize)
+        plotFreqID = 1
+        plotVal1 = np.real(gridData[plotFreqID, :, :])
+        plotVal2 = np.imag(gridData[plotFreqID, :, :])
+        plotVal3 = np.real(gridDataContrast[plotFreqID, :, :])
+        plotVal4 = np.imag(gridDataContrast[plotFreqID, :, :])
+        plotVal5 = np.abs(plotVal1/(plotVal3+1e-10*np.max(plotVal3))-1)*100
+        plotVal6 = np.abs(plotVal2/(plotVal4+1e-10*np.max(plotVal4))-1)*100
+        im1 = ax1.contourf(xArr, yArr, plotVal1, cmap=cmap, levels=coutourLevel)
+        im2 = ax2.contourf(xArr, yArr, plotVal2, cmap=cmap, levels=coutourLevel)
+        im3 = ax3.contourf(xArr, yArr, plotVal3, cmap=cmap, levels=coutourLevel)
+        im4 = ax4.contourf(xArr, yArr, plotVal4, cmap=cmap, levels=coutourLevel)
+        im5 = ax5.contourf(xArr, yArr, plotVal5, cmap=cmap, levels=coutourLevel)
+        im6 = ax6.contourf(xArr, yArr, plotVal6, cmap=cmap, levels=coutourLevel)
+        ax1.set_title("gridData real (PPM)")
+        ax2.set_title("gridData imag (PPM)")
+        ax3.set_title("gridDataContrast real (PPM)")
+        ax4.set_title("gridDataContrast imag (PPM)")
+        ax5.set_title("gridData real/gridDataContrast real (%)")
+        ax6.set_title("gridData imag/gridDataContrast imag (%)")
+        fig.colorbar(im1, ax=ax1, fraction=0.046, pad=0.04)
+        fig.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04)
+        fig.colorbar(im3, ax=ax3, fraction=0.046, pad=0.04)
+        fig.colorbar(im4, ax=ax4, fraction=0.046, pad=0.04)
+        fig.colorbar(im5, ax=ax5, fraction=0.046, pad=0.04)
+        fig.colorbar(im6, ax=ax6, fraction=0.046, pad=0.04)
+        fig.savefig(r"E:\code_jintai\VFEM\tests\outs\obj002_multi_obsData.png", dpi=300)
+    else:
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7, 3), num='obsData', sharex=True, sharey=True,
+                                        # constrained_layout=False,
+                                        )
+        fig.set_dpi(300)
+        fig.subplots_adjust(right=0.9)
+        skipLen=5
+        coutourLevel=100
+        cmap = cm.get_cmap('RdBu_r',coutourLevel)
+        newCmap = cmap(np.linspace(0,1,256))#色标分片
+        cmap = mcolors.ListedColormap(newCmap[5:250])#截取(去掉太红太蓝的)
+        xArr = np.linspace(-200,200,xSize)
+        yArr = np.linspace(-200,200,ySize)
+        plotVal1 = np.real(gridData[0, :, :])
+        plotVal2 = np.imag(gridData[0, :, :])
+        im1 = ax1.contourf(xArr, yArr, plotVal1, cmap=cmap, levels=coutourLevel)
+        im2 = ax2.contourf(xArr, yArr, plotVal2, cmap=cmap, levels=coutourLevel)
+        fig.colorbar(im1, ax=ax1, fraction=0.046, pad=0.04)
+        fig.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04)
+        fig.savefig(r"E:\code_jintai\VFEM\tests\outs\obj002_multi_obsData.png", dpi=300)

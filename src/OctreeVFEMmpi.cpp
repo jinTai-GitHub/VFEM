@@ -768,6 +768,7 @@ void OctreeVFEMmpi::pushBackTriplet(OcTreeCell *cellPtr, std::vector<Eigen::Trip
     uint64_t matSize;
     uint64_t sysRow,sysCol;
     cellEC  = this->materials[this->TOTAL][cellPtr->totalIndex];
+    assert(cellEC.real()<1e50);
     cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);
     matSize = cellMatFT.cols();
     coeff_mEC = mu*cellEC;//单元信息
@@ -798,12 +799,19 @@ void OctreeVFEMmpi::pushBackTriplet(OcTreeCell *cellPtr, std::vector<Eigen::Trip
 
 void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwoComponents)
 {
+    int rank, size, logState = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
     assert(this->totalLeafCellPtr.size()>0);
     uint64_t sysRhsSize = this->zipSize;
     if(this->matSystem!=nullptr){
         delete this->matSystem;
         delete[] this->rhs;
     }
+    MPI_Barrier(MPI_COMM_WORLD);
+    if(rank==0) this->logger->trace("Delete matSystem and rhs");
+    MPI_Barrier(MPI_COMM_WORLD);
+
     //释放内存
     if(isEvalTwoComponents){
         this->matSystem_K.resize(sysRhsSize,sysRhsSize);
@@ -813,10 +821,16 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
         this->matSystem_M_NotModel.data().squeeze();
         this->matSystem_M_NotModel_RHS.data().squeeze();
     }
+    if(rank==0) this->logger->trace("Delete matSystem K and M ,M_NOTMODEL");
+    MPI_Barrier(MPI_COMM_WORLD);
+
     this->matSystem_M_Model.resize(sysRhsSize,sysRhsSize);
     this->matSystem_M_Model_RHS.resize(sysRhsSize,sysRhsSize);
     this->matSystem_M_Model.data().squeeze();
     this->matSystem_M_Model_RHS.data().squeeze();
+    
+    if(rank==0) this->logger->trace("Delete matSystem M_Model and M_Model_RHS");
+    MPI_Barrier(MPI_COMM_WORLD);
 
     //prepare parameters
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_matK;//adjoint
@@ -824,32 +838,47 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_matM_Model;//模型单元
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_matM_notModel_RHS;//非模型单元
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_matM_Model_RHS;//模型单元
-    uint64_t reserveSize = sysRhsSize*33*4*2;
-    triplet_matK.reserve(reserveSize);
-    triplet_matM_notModel.reserve(reserveSize);
-    triplet_matM_Model.reserve(reserveSize);
-    triplet_matM_notModel_RHS.reserve(reserveSize);
-    triplet_matM_Model_RHS.reserve(reserveSize);
+    // uint64_t reserveSize = sysRhsSize*33*4*2;
+    // triplet_matK.reserve(reserveSize);
+    // triplet_matM_notModel.reserve(reserveSize);
+    // triplet_matM_Model.reserve(reserveSize);
+    // triplet_matM_notModel_RHS.reserve(reserveSize);
+    // triplet_matM_Model_RHS.reserve(reserveSize);
 
-    int rank, size;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    MPI_Comm_size(MPI_COMM_WORLD, &size);
-    std::vector<OcTreeCell *> *processCellVec_ptr;//处理单元列表的引用
-
+    if(rank==0) this->logger->trace("Init triplets......");
+    MPI_Barrier(MPI_COMM_WORLD);
+    if(rank==0) this->logger->trace(" travel cells pushBackTriplet for modCellsPtr .....");
+    MPI_Barrier(MPI_COMM_WORLD);
     for(auto cellPtr: this->modCellsPtr){//模型单元
         this->pushBackTriplet(cellPtr, triplet_matK, triplet_matM_Model, triplet_matM_Model_RHS, isEvalTwoComponents);
-    }
+    }//triplet_matK这里也会装填，但是只在  isEvalTwoComponents 时才会最终装填到matSystem_K中，否则是不会启用的。
+    //如果只更新一部分(isEvalTwoComponents==false)的话 ，那么这里虽然也会装填，但是triplet_matK中的数据不会更新，如果更新就出问题了
+
+    if(rank==0) this->logger->trace(" travel cells pushBackTriplet for nonModCellsPtr .....");
+    MPI_Barrier(MPI_COMM_WORLD);
     if(isEvalTwoComponents){//处理全部单元，就在基础上增加非模型单元
         for(auto cellPtr: this->nonModCellsPtr){
-            this->pushBackTriplet(cellPtr, triplet_matK, triplet_matM_Model, triplet_matM_Model_RHS, isEvalTwoComponents);
+            this->pushBackTriplet(cellPtr, triplet_matK, triplet_matM_notModel, triplet_matM_notModel_RHS, isEvalTwoComponents);
         }
     }
 
+    if(rank==0) this->logger->trace("SET matrix from triplets NotModel.....");
+    MPI_Barrier(MPI_COMM_WORLD);
+
     //矩阵设置元素
     if (isEvalTwoComponents){//非模型项目
+
         this->matSystem_K.setFromTriplets(triplet_matK.begin(), triplet_matK.end());
+        if(rank==0) this->logger->trace("SET matrix from triplets matSystem_K.....");
+        MPI_Barrier(MPI_COMM_WORLD);
+
         this->matSystem_M_NotModel.setFromTriplets(triplet_matM_notModel.begin(), triplet_matM_notModel.end());
+        if(rank==0) this->logger->trace("SET matrix from triplets matSystem_M_NotModel.....");
+        MPI_Barrier(MPI_COMM_WORLD);
+
         this->matSystem_M_NotModel_RHS.setFromTriplets(triplet_matM_notModel_RHS.begin(), triplet_matM_notModel_RHS.end());
+        if(rank==0) this->logger->trace("SET matrix from triplets matSystem_M_NotModel_RHS.....");
+        MPI_Barrier(MPI_COMM_WORLD);
 
         this->matSystem_K.makeCompressed();
         this->matSystem_M_NotModel.makeCompressed();
@@ -859,12 +888,26 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
         triplet_matM_notModel.clear();
         triplet_matM_notModel_RHS.clear();
     }
+
+    if(rank==0) this->logger->trace("SET matrix from triplets nonModel items .....");
+    MPI_Barrier(MPI_COMM_WORLD);
     this->matSystem_M_Model.setFromTriplets(triplet_matM_Model.begin(), triplet_matM_Model.end());
+    if(rank==0) this->logger->trace("SET matrix from triplets triplet_matM_Model.....");
+    MPI_Barrier(MPI_COMM_WORLD);
     this->matSystem_M_Model_RHS.setFromTriplets(triplet_matM_Model_RHS.begin(), triplet_matM_Model_RHS.end());
+    if(rank==0) this->logger->trace("SET matrix from triplets triplet_matM_Model_RHS.....");
+    MPI_Barrier(MPI_COMM_WORLD);
+
     this->matSystem_M_Model.makeCompressed();
     this->matSystem_M_Model_RHS.makeCompressed();
+    if(rank==0) this->logger->trace("SET matrix makeCompressed.....");
+    MPI_Barrier(MPI_COMM_WORLD);
+
     triplet_matM_Model.clear();
     triplet_matM_Model_RHS.clear();
+    if(rank==0) this->logger->trace("Finished FUNCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC");
+    MPI_Barrier(MPI_COMM_WORLD);
+
 }
 
 void OctreeVFEMmpi::assembleSystemMatrx_twoPart_Amat(double &Frequency)
@@ -1362,10 +1405,16 @@ void OctreeVFEMmpi::updateMaterialsMatrix()
     double yDistance = (footPrint(2)+footPrint(3))>0? footPrint(3): -footPrint(2);
     double zDistance = (footPrint(4)+footPrint(5))>0? footPrint(5): -footPrint(4);
     double maxDistance2 = xDistance*xDistance + yDistance*yDistance + zDistance*zDistance;
+#if LOCK_GROUND_METERIAL
+    double groundDepth  = 20;
+#else
+    double groundDepth  = 0;
+#endif
+
     //检测单元分类
     for (auto cellPtr : this->totalLeafCellPtr){
         cellSigmaArr[countTotal] = cellPtr->metrial;
-        if(this->isModCell(cellPtr, maxDistance2)){//模型单元
+        if(this->isModCell(cellPtr, maxDistance2) && cellPtr->center.z > groundDepth ){       //模型单元
             tripletList_Model2Total.push_back(Eigen::Triplet<double>(countTotal, this->modelSize, 1.0));
             this->index_cellToMod[countTotal] = this->modelSize;
             this->index_modToCell[this->modelSize] = countTotal;
@@ -1682,21 +1731,33 @@ void OctreeVFEMmpi::saveSimulationRes(const std::string& filename)
     std::cout << "Saved simulation result to " << filename << std::endl;
 }
 
+void OctreeVFEMmpi::setObsDataFilename(const std::string &filename)
+{
+    this->saveObsDataFilename = filename;
+}
+
 void OctreeVFEMmpi::updateSimulationModel(const Eigen::VectorXcd &x)
 {
     assert(x.size() == this->modelSize);
     int cellNUM = this->totalLeafCellPtr.size();
-    this->materials.push_back(this->materials[this->TOTAL]);//把前一个模型指针放到最后
-    Eigen::Map<Eigen::VectorXcd> oldTOTAL(this->materials.back(), cellNUM);
-    this->materials.push_back(this->materials[this->MODEL]);//把前一个模型指针放到最后
-    Eigen::Map<Eigen::VectorXcd> oldMod(this->materials.back(), this->modelSize);
+    Eigen::Map<Eigen::VectorXcd> model(this->materials[this->MODEL], this->modelSize);
+    Eigen::VectorXcd oldModCopy = model;
+    model = x;
+    Eigen::Map<Eigen::VectorXcd> modelTOTAL(this->materials[this->TOTAL], cellNUM);
+    Eigen::VectorXcd oldTotalCopy = modelTOTAL;
+    modelTOTAL = oldTotalCopy + this->updateModelMatrix*(model - oldModCopy);
 
-    this->materials[this->TOTAL] = new COMPLEX128_t[cellNUM];//创建新的模型
-    this->materials[this->MODEL] = new COMPLEX128_t[this->modelSize];//创建新的模型
-    Eigen::Map<Eigen::VectorXcd> newTOTAL(this->materials[this->TOTAL], cellNUM);
-    Eigen::Map<Eigen::VectorXcd> newMod(this->materials[this->MODEL], this->modelSize);
-    newMod = x;
-    newTOTAL = oldTOTAL + this->updateModelMatrix*(newMod - oldMod);
+    // this->materials.push_back(this->materials[this->TOTAL]);//把前一个模型指针放到最后
+    // Eigen::Map<Eigen::VectorXcd> oldTOTAL(this->materials.back(), cellNUM);
+    // this->materials.push_back(this->materials[this->MODEL]);//把前一个模型指针放到最后
+    // Eigen::Map<Eigen::VectorXcd> oldMod(this->materials.back(), this->modelSize);
+
+    // this->materials[this->TOTAL] = new COMPLEX128_t[cellNUM];//创建新的模型
+    // this->materials[this->MODEL] = new COMPLEX128_t[this->modelSize];//创建新的模型
+    // Eigen::Map<Eigen::VectorXcd> newTOTAL(this->materials[this->TOTAL], cellNUM);
+    // Eigen::Map<Eigen::VectorXcd> newMod(this->materials[this->MODEL], this->modelSize);
+    // newMod = x;
+    // newTOTAL = oldTOTAL + this->updateModelMatrix*(newMod - oldMod);
 }
 
 void OctreeVFEMmpi::saveObsData(const std::string & filename)
@@ -1714,7 +1775,7 @@ void OctreeVFEMmpi::saveObsData(const std::string & filename)
     uint64_t idData;
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
         for (uint64_t idPt = 0; idPt < this->multiSourceNum; idPt++){
-            idData = idFreq*this->multiFreqNum+idPt;
+            idData = idFreq*this->multiSourceNum+idPt;
             (//用括号把这个长段落括起来作为一个语句
             file <<idFreq<<","<<idPt<<","
                 <<this->multi_freqsForEachSource.coeff(idFreq)<<","
@@ -1744,8 +1805,8 @@ void OctreeVFEMmpi::saveObsData(const std::string & filename)
                 <<this->simulationHp.coeff(2,idData).real()<<","//这里用Hpz,
                 <<this->simulationHp.coeff(2,idData).imag()<<","
 #else
-                <<this->multiSource_Dir.col(idData).dot(this->simulationHp.col(idData)).real()<<"," //用和源同方向的场做Hp
-                <<this->multiSource_Dir.col(idData).dot(this->simulationHp.col(idData)).real()<<","
+                <<this->multiSource_Dir.col(idPt).dot(this->simulationHp.col(idData)).real()<<"," //用和源同方向的场做Hp
+                <<this->multiSource_Dir.col(idPt).dot(this->simulationHp.col(idData)).real()<<","
 #endif
                 <<this->simulationPPM.coeff(0,idData).real()<<","
                 <<this->simulationPPM.coeff(0,idData).imag()<<","
@@ -1757,7 +1818,7 @@ void OctreeVFEMmpi::saveObsData(const std::string & filename)
         }//endFreq
     }//endPt
     file.close();
-    std::cout << "Saved simulation result to " << filename << std::endl;
+    this->logger->info("Saved simulation result to " + filename);
 }
 
 void OctreeVFEMmpi::readObsData(const std::string &filename)
@@ -1815,6 +1876,7 @@ void OctreeVFEMmpi::readObsData(const std::string &filename)
             this->multiTarget_Dir.col(idData) << std::stod(items[dShift+12]), std::stod(items[dShift+13]), std::stod(items[dShift+14]);
         }
         //测点各个频率的数据是全部都有的
+        // yObs 是 Hs 的实部和虚部，共2列
         this->yObs.coeffRef(idData) = {std::stod(items[dShift+15]), std::stod(items[dShift+16])};
         idData++;
     }
@@ -1828,12 +1890,16 @@ void OctreeVFEMmpi::setObsData(const Eigen::VectorXcd& yObs){
 
 void OctreeVFEMmpi::setRefModel(const Eigen::VectorXcd &xRef){
     assert(xRef.size() == this->modelSize);
-    this->xRef = xRef;
+    this->logger->info("setRefModel. convert xRef to ln(xRef) with x in  max:{}, min:{}", this->maxSigma, this->minSigma);
+    // this->xRef_ln = xRef.array().log();
+    this->xRef_ln = this->EC2lnEC(xRef);
 }
 
 void OctreeVFEMmpi::setInvInitModel(const Eigen::VectorXcd &xInv){
     assert(xInv.size() == this->modelSize);
-    this->xInv = xInv;
+    this->logger->info("setInvInitModel. convert xInv to ln(xInv) with x in  max:{}, min:{}", this->maxSigma, this->minSigma);
+    this->xInv_ln = this->EC2lnEC(xInv);
+    // this->xInv_ln = xInv.array().log();
 }
 
 void OctreeVFEMmpi::getModel(Eigen::VectorXcd & model)
@@ -1846,24 +1912,50 @@ void OctreeVFEMmpi::genConstraintWm()
 {
     //遍历全部模型单元
     OcTreeCell* neighborCell[6];//指针数组
-    std::vector<Eigen::Triplet<double>> tripletList_x, tripletList_y, tripletList_z;
+    std::vector<Eigen::Triplet<double>> tripletList_x, tripletList_y, tripletList_z, tripletList_m;
     tripletList_x.reserve(this->modelSize);
     tripletList_y.reserve(this->modelSize);
     tripletList_z.reserve(this->modelSize);
+    tripletList_m.reserve(this->modelSize);
     bool cellisLeaf, cellisModCell;
     uint64_t rowIDx=0, rowIDy=0, rowIDz=0;
-    double powerX, powerY, powerZ;
-
-    auto funcAddDirectTriplet = [&](uint64_t &rowID, std::vector<Eigen::Triplet<double>> &tripletList, OcTreeCell* cellPtr, OcTreeCell* neighborCell[], int DIRECTION, double power)->void{
+    double powerX, powerY, powerZ, volumnCell;
+    // 在函数外部声明 funCrecursion，才能实现递归调用
+    auto funCrecursion = [](auto self, uint64_t &rowID, OcTreeCell* currentCellPtr, std::vector<Eigen::Triplet<double>> &tripletList, double CurPower)->bool{
+        double cellVolumn = 8*currentCellPtr->halfSize.x*currentCellPtr->halfSize.y*currentCellPtr->halfSize.z;
+        if (currentCellPtr->isLeaf() && currentCellPtr->modIndex>=0){//是叶子单元，加入体积和当前加权
+            tripletList.push_back(Eigen::Triplet<double>(rowID, currentCellPtr->modIndex, 1*CurPower*cellVolumn));
+            return true;
+        }
+        if (!currentCellPtr->isLeaf()){
+            int count=0;
+            std::vector<Eigen::Triplet<double>> subTripletList;
+            for(int idchid = 0; idchid<8; idchid++){
+                count += self(self, rowID, currentCellPtr->childrenPtr[idchid], subTripletList, CurPower);
+            }
+            if(count>0){
+                for (auto &triplet : subTripletList){
+                    tripletList.push_back(Eigen::Triplet<double>(triplet.row(), triplet.col(), triplet.value()/count));
+                }//把元素加到当前三元组中
+                return true;
+            }// else return false;
+        }//end if
+        return false; //case 1 不是模型单元，case 2 不包含模型单元， 退出
+    }; //end funCrecursion
+    auto funcAddDirectTriplet = [&funCrecursion](uint64_t &rowID, std::vector<Eigen::Triplet<double>> &tripletList, OcTreeCell* cellPtr, OcTreeCell* neighborCell[], int DIRECTION, double power)->void{
         bool hasNeighbor=false;
+
+        double thisCellVolunm =  8*cellPtr->halfSize.x*cellPtr->halfSize.y*cellPtr->halfSize.z; //本单元体积权重
+        double neighborCellVolumn = 8*neighborCell[DIRECTION]->halfSize.x*neighborCell[DIRECTION]->halfSize.y*neighborCell[DIRECTION]->halfSize.z; //邻居单元体积权重
+
         if(neighborCell[DIRECTION]!=NULL){//该方向有相邻单元
-            cellisLeaf =neighborCell[DIRECTION]->isLeaf();
-            cellisModCell = neighborCell[DIRECTION]->modIndex>=0;
+            bool cellisLeaf = neighborCell[DIRECTION]->isLeaf();
+            bool cellisModCell = neighborCell[DIRECTION]->modIndex>=0;
             //情况1     //本单元和相邻单元都是模型单元
             if(cellisLeaf && cellisModCell){//正常情况大多是这样，内部的叶子单元
                 hasNeighbor = true;
-                tripletList.push_back(Eigen::Triplet<double>(rowID, cellPtr->modIndex, -1*powerX));
-                tripletList.push_back(Eigen::Triplet<double>(rowID, neighborCell[DIRECTION]->modIndex, 1*powerX));//
+                tripletList.push_back(Eigen::Triplet<double>(rowID, cellPtr->modIndex, -1*power*thisCellVolunm));//本单元
+                tripletList.push_back(Eigen::Triplet<double>(rowID, neighborCell[DIRECTION]->modIndex, 1*power*neighborCellVolumn));//邻居
             }//end neightbor type
             //情况2
             if(cellisLeaf && !cellisModCell){//叶子节点但是不是模型单元，则退出
@@ -1871,56 +1963,45 @@ void OctreeVFEMmpi::genConstraintWm()
             }//end neightbor type
             //情况3 不是叶子,不是叶子也必定不是模型单元
             if(!cellisLeaf){//不是叶子，检查它的叶子节点，重新分配权重
-                std::vector<OcTreeCell*> childsPtr;
-                for(int idchid = 0; idchid<8; idchid++){
-                    OcTreeCell* leafCell = neighborCell[DIRECTION]->childrenPtr[idchid];
-                    assert(leafCell->isLeaf());
-                    if(leafCell->modIndex>=0) childsPtr.push_back(leafCell);//如果叶子是模型单元，加入vector
-                }//end for travel childs.
-                if(childsPtr.size()>0){//有模型单元
+                OcTreeCell* curDepthCell = neighborCell[DIRECTION]; //当前同级相邻单元
+                bool containModCells = funCrecursion(funCrecursion, rowID, curDepthCell, tripletList, power);//如果里面有模型单元，返回true，加上本单元
+                if (containModCells){//如果里面有模型单元，返回true，加上本单元
                     hasNeighbor = true;
-                    tripletList.push_back(Eigen::Triplet<double>(rowID, cellPtr->modIndex, -1*powerX));//本单元
-                    for(auto childCellptr : childsPtr){
-                        tripletList.push_back(Eigen::Triplet<double>(rowID, childCellptr->modIndex, 1*powerX/childsPtr.size()));//叶子邻居
-                    }//endfor
-                }//endif
+                    tripletList.push_back(Eigen::Triplet<double>(rowID, cellPtr->modIndex, -1*power*thisCellVolunm));
+                }//else 相邻单元的子节点，没有模型单元，则不添加
             }//end neightbor type
         }//end if 该方向有相邻单元
         if (hasNeighbor) rowID++;//本行有元素，行号+1
     };//endFunc
-
     for(auto cellPtr : this->modCellsPtr){
         //获取相邻**同级别**单元
         cellPtr->getNeighborCell(neighborCell, 6);
         powerX = 1.0/(cellPtr->halfSize.x);
         powerY = 1.0/(cellPtr->halfSize.y);
         powerZ = 1.0/(cellPtr->halfSize.z);
+        volumnCell = 8*cellPtr->halfSize.x*cellPtr->halfSize.y*cellPtr->halfSize.z;
         //检测三个方向,不为空，则本单元不在x方向边界，有相邻单元
         //不为负数说明相邻单元为模型单元
         funcAddDirectTriplet(rowIDx, tripletList_x, cellPtr, neighborCell, FaceIndex::RIGHT, powerX);
         funcAddDirectTriplet(rowIDy, tripletList_y, cellPtr, neighborCell, FaceIndex::BACK, powerY);
         funcAddDirectTriplet(rowIDz, tripletList_z, cellPtr, neighborCell, FaceIndex::TOP, powerZ);
-        // if(neighborCell[FaceIndex::BACK]!=NULL && neighborCell[FaceIndex::BACK]->modIndex>=0){
-        //     tripletList_y.push_back(Eigen::Triplet<double>(cellPtr->modIndex, cellPtr->modIndex, -1));
-        //     tripletList_y.push_back(Eigen::Triplet<double>(cellPtr->modIndex, neighborCell[FaceIndex::BACK]->modIndex, 1));
-        // }
-        // if(neighborCell[FaceIndex::TOP]!=NULL && neighborCell[FaceIndex::TOP]->modIndex>=0){
-        //     tripletList_z.push_back(Eigen::Triplet<double>(cellPtr->modIndex, cellPtr->modIndex, -1));
-        //     tripletList_z.push_back(Eigen::Triplet<double>(cellPtr->modIndex, neighborCell[FaceIndex::TOP]->modIndex, 1));
-        // }
+        tripletList_m.push_back(Eigen::Triplet<double>(cellPtr->modIndex, cellPtr->modIndex, volumnCell));//应该是单元体积
     }//end travel cells
     //生成矩阵
     this->matWmTWm.resize(this->modelSize, this->modelSize);
-    this->matWmTWm_diff1_x.resize(this->modelSize, this->modelSize);
-    this->matWmTWm_diff1_y.resize(this->modelSize, this->modelSize);
-    this->matWmTWm_diff1_z.resize(this->modelSize, this->modelSize);
-    this->matWmTWm.setIdentity();
+    this->matWmTWm_diff1_x.resize(rowIDx, this->modelSize);
+    this->matWmTWm_diff1_y.resize(rowIDy, this->modelSize);
+    this->matWmTWm_diff1_z.resize(rowIDz, this->modelSize);
+
     this->matWmTWm_diff1_x.setZero();
     this->matWmTWm_diff1_y.setZero();
     this->matWmTWm_diff1_z.setZero();
-    this->matWmTWm_diff1_x.setFromTriplets(tripletList_x.begin(), tripletList_x.end());
-    this->matWmTWm_diff1_y.setFromTriplets(tripletList_y.begin(), tripletList_y.end());
-    this->matWmTWm_diff1_z.setFromTriplets(tripletList_z.begin(), tripletList_z.end());
+    this->matWmTWm.setZero();
+    this->matWmTWm.setFromTriplets(tripletList_m.begin(), tripletList_m.end());//模型最小化
+    this->matWmTWm_diff1_x.setFromTriplets(tripletList_x.begin(), tripletList_x.end());//光滑x
+    this->matWmTWm_diff1_y.setFromTriplets(tripletList_y.begin(), tripletList_y.end());//光滑y
+    this->matWmTWm_diff1_z.setFromTriplets(tripletList_z.begin(), tripletList_z.end());//光滑z
+
     this->matWmTWm_diff1_x = this->matWmTWm_diff1_x.transpose()*this->matWmTWm_diff1_x;
     this->matWmTWm_diff1_y = this->matWmTWm_diff1_y.transpose()*this->matWmTWm_diff1_y;
     this->matWmTWm_diff1_z = this->matWmTWm_diff1_z.transpose()*this->matWmTWm_diff1_z;
@@ -1931,8 +2012,14 @@ void OctreeVFEMmpi::genConstraintWm()
 
 void OctreeVFEMmpi::genDataConstraintWy()
 {
-    this->matWyTWy.resize(this->multiSourceNum*this->multiFreqNum, this->multiSourceNum*this->multiFreqNum);
-    this->matWyTWy.setIdentity();
+    if(this->yObs.size()==0) this->logger->warn("yObs is empty! Need load obsData firstly!!");
+    assert(!this->yObs.size()==0);// yObs大小不能为0
+    if(this->yObsSigma.size()==0) {
+        this->logger->warn("yObsSigma is empty! Use the default sigma, which contains a noise of 0.01*abs(yObs), where yObs is secondary fields");
+        this->yObsSigma = 1.0/(1e-2*this->yObs.array().abs());
+    }
+    this->matWy.resize(this->yObs.size(), this->yObs.size());
+    this->matWy = this->yObsSigma.asDiagonal();
 }
 
 void OctreeVFEMmpi::setlambda(double lambda_m, double lambda_diff1_x, double lambda_diff1_y, double lambda_diff1_z)
@@ -1947,31 +2034,56 @@ void OctreeVFEMmpi::setlambda(double lambda_m, double lambda_diff1_x, double lam
     this->lambda_diff1_z = lambda_diff1_z;
 }
 
-double OctreeVFEMmpi::operator()(const Eigen::VectorXcd &x, Eigen::VectorXcd &yPred, Eigen::VectorXcd &yRes, Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x)
+double OctreeVFEMmpi::operator()(const Eigen::VectorXcd& x,const std::vector<Eigen::VectorXcd> &xRefVec,const std::vector<double> &lambdas, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x, Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<double> &phiOfEachObjFunc, std::vector<Eigen::VectorXcd> &grad_xOfEachObjFunc)
 {
+    assert(lambdas.size()==4);//4个正则化因子
+    
+    //将模型ln(X)转化为x
+    this->logger->info("convert Model ln(x) to x...");
+    Eigen::VectorXcd vecEC = this->lnEC2EC(x);
+    Eigen::VectorXcd vec_EC_partial_lnEC = this->EC_partial_lnEC(x);
     // set model;
-    this->logger->info("set new model");
-    this->updateSimulationModel(x);//更新到materials
-    this->logger->info("gatherModelInfo");
+    this->logger->info("set new model...");
+    this->updateSimulationModel(vecEC);//更新到materials
+    this->logger->info("gatherModelInfo to all nodes...");
     this->gatherModelInfo();//更新模型参数到全部节点
+
     // simulation yPred;
-    this->logger->info("runPredictionParallel");
+    this->logger->info("runPredictionParallel...");
     this->runPredictionParallel(true, true);//并行正演
     Eigen::Map<Eigen::MatrixXcd> simulationYpred(yPred.data(), this->multiSourceNum*this->multiFreqNum, 1);
-    // this->getSimulationHs(simulationYpred, true);
     this->getyPred(simulationYpred);
-    // simulation yPred;
-    yRes = yPred - this->yObs;
-    // matJacobi = (this->matJacobi_E + this->matJacobi_L).sparseView();
-    matJacobi = (this->matJacobi_L).sparseView();
+    yRes = yPred - this->yObs; //数据残差 yRes = yPred- yObs = F(x)-yObs
+
+    ///Jacobi Matrix 
+    // matJacobi = ((this->matJacobi_E + this->matJacobi_L)*vec_EC_partial_lnEC.asDiagonal()).sparseView();// 对数化的模型需要作用到雅可比矩阵中
+    matJacobi = ((this->matJacobi_E + this->matJacobi_L)*vec_EC_partial_lnEC.asDiagonal()).sparseView();
+    // matJacobi = (this->matJacobi_L*vec_EC_partial_lnEC.asDiagonal()).sparseView();
     matJacobi.makeCompressed();
-    grad_x = matJacobi.transpose()*this->matWyTWy*yRes;
-    double fx = (yRes.squaredNorm() 
-            + this->lambda_m*x.squaredNorm()
-            + this->lambda_diff1_x*(this->matWmTWm_diff1_x*x).squaredNorm() 
-            + this->lambda_diff1_y*(this->matWmTWm_diff1_y*x).squaredNorm() 
-            + this->lambda_diff1_z*(this->matWmTWm_diff1_z*x).squaredNorm()
-                );
+    //目标函数对模型参数的梯度
+    // grad_x = Jt @ Wyt @Wy @ yRes + \sum_{lambda} lambda_i @WmT @Wm @ (x-xRefVec[0]);
+    grad_xOfEachObjFunc.clear();
+    grad_xOfEachObjFunc.push_back(matJacobi.adjoint()*matWy.transpose()*matWy*yRes);
+    grad_xOfEachObjFunc.push_back(lambdas[0]*listMatWxTWx[0]*(x-xRefVec[0]));
+    grad_xOfEachObjFunc.push_back(lambdas[1]*listMatWxTWx[1]*(x-xRefVec[1]));
+    grad_xOfEachObjFunc.push_back(lambdas[2]*listMatWxTWx[2]*(x-xRefVec[2]));
+    grad_xOfEachObjFunc.push_back(lambdas[3]*listMatWxTWx[3]*(x-xRefVec[3]));
+    grad_x = grad_xOfEachObjFunc[0] + grad_xOfEachObjFunc[1] + grad_xOfEachObjFunc[2] + grad_xOfEachObjFunc[3] + grad_xOfEachObjFunc[4];
+
+
+    /// 目标函数， 这个0.5是因为每个二范数前面都乘了一个1/2,方便后来的处理
+    /// fx = 0.5||yRes||^2 + 0.5\sum_{lambda} lambda_i||Wm @ (x-xRefVec[0])||^2
+    ///||Wm @ (x-xRefVec[0])||^2 = xRes^T @ Wm^T @ Wm @ xRes
+    ///因为x可能是复数，需要转置的时候做hermitian转置，厄米特转置，也就是eigen里的共轭转置.adjoint。不是.conjugate()，因为.conjugate()只是取共轭，不是转置
+    ///eigen3 cpVec.dot()会自动计算共轭后然后计算内积
+    phiOfEachObjFunc.clear();
+    phiOfEachObjFunc.push_back(0.5*yRes.dot(matWy.transpose()*matWy*yRes).real());
+    phiOfEachObjFunc.push_back(0.5*lambdas[0] * (x - xRefVec[0]).dot(listMatWxTWx[0] *(x - xRefVec[0])).real());//eigen3 cpVec.dot()会自动计算共轭后然后计算内积
+    phiOfEachObjFunc.push_back(0.5*lambdas[1] * (x - xRefVec[1]).dot(listMatWxTWx[1] *(x - xRefVec[1])).real());//这个取实部应该不会影响值，因为复数的共轭转置和转置乘积是实数
+    phiOfEachObjFunc.push_back(0.5*lambdas[2] * (x - xRefVec[2]).dot(listMatWxTWx[2] *(x - xRefVec[2])).real());
+    phiOfEachObjFunc.push_back(0.5*lambdas[3] * (x - xRefVec[3]).dot(listMatWxTWx[3] *(x - xRefVec[3])).real());
+    double fx = phiOfEachObjFunc[0] + phiOfEachObjFunc[1] + phiOfEachObjFunc[2] + phiOfEachObjFunc[3] + phiOfEachObjFunc[4];
+
     return fx;
 }
 
@@ -2128,12 +2240,12 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
         int ed = eds[gaussNum];
         for (size_t idx =st; idx<ed; idx++){
             for (size_t idy =st; idy<ed; idy++){
-                for (size_t idz =st; idz<ed; idz++){
-                    globalCoord<<cellPtr->center.x+xpts[idx]*cellPtr->halfSize.x, cellPtr->center.y+xpts[idy]*cellPtr->halfSize.y, cellPtr->center.z+xpts[idz]*cellPtr->halfSize.z;
-                    greenTensorH(globalCoord.data(), 3,
+                for (size_t idz =st; idz<ed; idz++){greenTensorH(globalCoord.data(), 3,
                                 sourceInfo.receiverLoc.data(), 3,
                                 (COMPLEX128_t*)greenTensor, 9,
                                 this->backgroundEC, sourceInfo.frequency);
+                    globalCoord<<cellPtr->center.x+xpts[idx]*cellPtr->halfSize.x, cellPtr->center.y+xpts[idy]*cellPtr->halfSize.y, cellPtr->center.z+xpts[idz]*cellPtr->halfSize.z;
+                    
                     Eigen::Map<Eigen::Matrix<COMPLEX128_t, 3, 3>> Green_JH_Trans(&greenTensor[0][0]);//映射成为3行3列的矩阵,注意列优先存储,greenTensor是行优先计算的，使用时候需要转置
                     // IE_EsMatCell = Green_JH_Trans.transpose()*matBaseNiVec[idx*len_int*len_int+idy*len_int+idz]*modifiedMat;
                     IE_EsMatCell = Green_JH_Trans.transpose()*matBaseNiVecs[matShifts[gaussNum]+(idx-st)*(ed-st)*(ed-st)+(idy-st)*(ed-st)+(idz-st)]*modifiedMat;
@@ -2214,16 +2326,19 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
         int rank;
         MPI_Comm_rank(MPI_COMM_WORLD, &rank);
         Eigen::MatrixXcd matIE_jacobi = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose();
+#if false
         if (rank == 0){
             this->logger->trace("matIE_jacobi.shape(): {},{}",matIE_jacobi.rows(), matIE_jacobi.cols());
             this->logger->trace("sourceInfo.receiverDir.shape(): {},{}", sourceInfo.receiverDir.rows(), sourceInfo.receiverDir.cols());
             this->logger->trace("sourceInfo.receiverDir: {},{},{}", sourceInfo.receiverDir.coeff(0), sourceInfo.receiverDir.coeff(1), sourceInfo.receiverDir.coeff(2));
         }
+#endif
         sourceInfo.jacobi_L_vecT.noalias() = sourceInfo.receiverDir.transpose()*matIE_jacobi;
         Hs.noalias() = matIE_jacobi*vecDeltaSigma;
     }else{
         Hs.noalias() = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
 //记得删掉这部分 start
+#if false
         Eigen::MatrixXcd Hs_Ep(3,1);
         Hs_Ep.noalias() = (sourceInfo.matIE_partical_x*EpTotal).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
         COMPLEX128_t obsHp = sourceInfo.sourceDir.dot(sourceInfo.obsHp3d);
@@ -2236,6 +2351,7 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
         this->logger->trace("loc:{:.2f},{:.2f},{:.2f}, cells:{}, OP PPM: linear:{:.2f}, nonlinear:{:.2f}, err>5?:{}, error:{:.2f}",
         sourceInfo.receiverLoc.coeff(0), sourceInfo.receiverLoc.coeff(1),sourceInfo.receiverLoc.coeff(2),
         cellsNonZero, obsHsEpPPM.imag(), obsHsPPM.imag(), error>5.0, error);
+#endif
 //记得删掉这部分 end
     }
 }
@@ -2304,13 +2420,13 @@ void OctreeVFEMmpi::computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAd
     int rank;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Barrier(MPI_COMM_WORLD);
-    if(rank==0)this->logger->trace("evalSystemPrimaryField_MagSource...");
+    // if(rank==0)this->logger->trace("evalSystemPrimaryField_MagSource...");
     this->evalSystemPrimaryField_MagSource(sourceInfo, false);//第四耗时//优化空间少
     MPI_Barrier(MPI_COMM_WORLD);
-    if(rank==0)this->logger->trace("assembleSystemMatrx_twoPart_Brhs...");
+    // if(rank==0)this->logger->trace("assembleSystemMatrx_twoPart_Brhs...");
     this->assembleSystemMatrx_twoPart_Brhs(sourceInfo);//rhs有一定的稀疏性但是不高50%左右
     MPI_Barrier(MPI_COMM_WORLD);
-    if(rank==0)this->logger->trace("eval_IntegralEquationMatrix...");
+    // if(rank==0)this->logger->trace("eval_IntegralEquationMatrix...");
     this->eval_IntegralEquationMatrix(sourceInfo);
 }
 
@@ -2576,37 +2692,47 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
     MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
     MPI_Type_commit(&complex_type);
     // std::ofstream file("./logs/logs.log", std::ios::out);
-    if(rank==0) this->logger->trace("=====____NEW_SIMULATION____========");
+    if(rank==0) this->logger->trace("NEW_SIMULATION checkConstrain...");
+    MPI_Barrier(MPI_COMM_WORLD);
     this->checkConstrain();
+    if(rank==0) this->logger->trace("checkConstrain finished, assembleSystemMatrx_twoPart...");
+    MPI_Barrier(MPI_COMM_WORLD);
     this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
+    MPI_Barrier(MPI_COMM_WORLD);
+    if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart finished, start Loop...");
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
+        if(rank==0) this->logger->trace("Loop for frequency: {} with total {} freqs", this->multi_freqsForEachSource.coeff(idFreq), this->multiFreqNum);
         MPI_Barrier(MPI_COMM_WORLD);
-        if(rank==0) this->logger->trace("=====____FREQ_START___======");
         MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//创建求解器实例//全部的processor都需要创建
+        MPI_Barrier(MPI_COMM_WORLD);
+        if(rank==0) this->logger->trace("generated a MUMPS instance finished.");
+        MPI_Barrier(MPI_COMM_WORLD);
         mumpsSolver._logger = this->logger;//给实例添加logger
         MPI_Barrier(MPI_COMM_WORLD);
-        if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart_Amat");
+        if(rank==0) this->logger->trace("assembleSystemMatrx_twoPart_Amat...");
         if (rank==0) mumpsSolver.isProvideRhs.reserve(size);//host 增加参数来控制每个进程是否提供RHS
         this->assembleSystemMatrx_twoPart_Amat(mumpsSolver, this->multi_freqsForEachSource.coeff(idFreq));
         if(rank==0) this->logger->trace("mumpsSolver.sparseMatrix nonZeros: {}",mumpsSolver.sparseMatrix.nonZeros());
         MPI_Barrier(MPI_COMM_WORLD);
-        if(rank==0) this->logger->trace("analysisAndFactorization");
+        if(rank==0) this->logger->trace("analysisAndFactorization...");
 //发送到每个进程，执行分解
         mumpsSolver.analysisAndFactorization();
 //把多源任务动态发送到每个进程
 //统计出多少次循环能计算完
         int LOOP = this->multiSourceNum/size + (this->multiSourceNum%size==0?0:1);
+        if(rank==0) this->logger->trace("runPredictionParallel Freq {}, total loop: {:5d} for {:6d} sources states",
+            this->multi_freqsForEachSource.coeff(idFreq), LOOP, this->multiSourceNum);
         for (int loop = 0; loop < LOOP; loop++){
             MPI_Barrier(MPI_COMM_WORLD);
-            if(rank==0) this->logger->trace("loop: {0:5d}", loop);
+            if(rank==0) this->logger->trace("runPredictionParallel Freq:{}, loop: {:5d}/{:5d}",this->multi_freqsForEachSource.coeff(idFreq), loop+1, LOOP);
             //计算本节点应该执行的任务
             int idPt = loop*size + rank;
             if (idPt >= this->multiSourceNum) idPt = 0;//本节点已经计算完，重复计算一个测点0占位吧
             if (rank == 0) {//统计一下哪些线程是有效的
                 mumpsSolver.isProvideRhs[0] = true;//主线程提供数据，不提供的话不会进入本LOOP
                 for (uint64_t dest = 1; dest < size; dest++){
-                    int taskDest = dest+ idPt+idFreq*this->multiSourceNum;
-                    if (taskDest < this->multiSourceNum*this->multiFreqNum){
+                    int taskDest = dest+ idPt;
+                    if (taskDest < this->multiSourceNum){
                         mumpsSolver.isProvideRhs[dest] = true;//该线程提供数据
                     }else{
                         mumpsSolver.isProvideRhs[dest] = false;//该线程不提供数据
@@ -2614,8 +2740,7 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                 }
             }//endRoot isProvideRhs
             MPI_Barrier(MPI_COMM_WORLD);
-            if(rank==0) this->logger->trace("    AEMSourceInfo sourceInfo...");
-
+            // if(rank==0) this->logger->trace("    AEMSourceInfo sourceInfo...");
             if (this->sourceInfoPtr != nullptr) {
                 delete this->sourceInfoPtr;
             }//放在每次循环前面，这样计算完成后会留下最后一次的信息。
@@ -2627,13 +2752,13 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                                     this->integralRangeForMultiPoint);
             AEMSourceInfo &sourceInfo = this->sourceInfoPtr[0];//this->sourceInfoPtr[0]是引用指针指向的对象的引用
             MPI_Barrier(MPI_COMM_WORLD);
-            if(rank==0) this->logger->trace("    computeSingleSource...");
+            // if(rank==0) this->logger->trace("    computeSingleSource...");
             this->computeSingleSource(sourceInfo, isEvalAdjoint);
             MPI_Barrier(MPI_COMM_WORLD);
-            if(rank==0) this->logger->trace("    solveWithMUMPS...");
+            // if(rank==0) this->logger->trace("    solveWithMUMPS...");
             this->solveWithMUMPS(sourceInfo, mumpsSolver);//调用求解器求
             MPI_Barrier(MPI_COMM_WORLD);
-            if(rank==0) this->logger->trace("    eval_PPM_withIEmat...");
+            // if(rank==0) this->logger->trace("    eval_PPM_withIEmat...");
             this->eval_PPM_withIEmat(sourceInfo, isEvalAdjoint);//不耗时
             #if false
                 // 因为信息全部存在了this->sourceInfoPtr, sourceInfo中，所以不需要再保存
@@ -2643,21 +2768,15 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             #endif
             //汇总数据
             MPI_Barrier(MPI_COMM_WORLD);
-            if(rank==0) this->logger->trace("    gatherData...");
+            // if(rank==0) this->logger->trace("    gatherData...");
             Eigen::VectorXcd gatherData(10);
             gatherData<<sourceInfo.obsPPM3d.coeff(0), sourceInfo.obsPPM3d.coeff(1), sourceInfo.obsPPM3d.coeff(2),
                                 sourceInfo.obsHs3d.coeff(0), sourceInfo.obsHs3d.coeff(1), sourceInfo.obsHs3d.coeff(2),
                                 sourceInfo.obsHp3d.coeff(0), sourceInfo.obsHp3d.coeff(1), sourceInfo.obsHp3d.coeff(2),
-                                sourceInfo.receiverDir.dot(sourceInfo.obsHs3d);
+                                sourceInfo.receiverDir.dot(sourceInfo.obsHs3d);///yObs 是观测二次场
             if (rank == 0) {//主线程汇总数据
                 Eigen::MatrixXcd gatherDataALL(10, size);
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, gatherDataALL.data(), gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
-                auto xyzToAngle = [](Eigen::Vector3d &xyz)->void{
-                    double theta = std::atan2(xyz(2), std::sqrt(xyz(0)*xyz(0)+xyz(1)*xyz(1)));
-                    double phi = std::atan2(xyz(1), xyz(0));
-                    xyz(0) = theta*180.0/M_PI;
-                    xyz(1) = phi*180.0/M_PI;
-                };
                 Eigen::Vector3d tempDir_T,tempDir_R;
                 for (uint64_t dest = 0; dest < size; dest++){
                     if(!mumpsSolver.isProvideRhs[dest]) break;//如果不提供数据，就不用循环了
@@ -2669,15 +2788,23 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                     assert(dataCol<simulationHs.cols());
                     assert(dataCol<simulationHp.cols());
                     assert(dataCol<yPred.size());
+                    assert(sourceCol<this->multiSource_Dir.cols());
+                    assert(sourceCol<this->multiTarget_Dir.cols());
                     this->simulationPPM.col(dataCol) << gatherDataALL.coeff(0,dest), gatherDataALL.coeff(1,dest), gatherDataALL.coeff(2,dest);
                     this->simulationHs.col(dataCol) << gatherDataALL.coeff(3,dest), gatherDataALL.coeff(4,dest), gatherDataALL.coeff(5,dest);
                     this->simulationHp.col(dataCol) << gatherDataALL.coeff(6,dest), gatherDataALL.coeff(7,dest), gatherDataALL.coeff(8,dest);
                     this->yPred.coeffRef(dataCol) = gatherDataALL.coeff(9,dest);
+#if false
+                    auto xyzToAngle = [](Eigen::Vector3d &xyz)->void{
+                        double theta = std::atan2(xyz(2), std::sqrt(xyz(0)*xyz(0)+xyz(1)*xyz(1)));
+                        double phi = std::atan2(xyz(1), xyz(0));
+                        xyz(0) = theta*180.0/M_PI;
+                        xyz(1) = phi*180.0/M_PI;
+                    };
                     tempDir_T=this->multiSource_Dir.col(sourceCol);//源数据只有multiSourceNum个，所以需要取模
                     xyzToAngle(tempDir_T);
                     tempDir_R=this->multiTarget_Dir.col(sourceCol);
                     xyzToAngle(tempDir_R);
-                    // logger info
                     this->logger->trace("{:6d}/{:6d} pt, {:6.2f} ppm(y.r), {:6.2f} ppm(y.i), {:8.3e} A/m(y.r), {:8.3e} A/m(y.i), {:8.3e} A/m(Hp.r), {:8.3e} A/m(Hp.i), ({:.1f},{:.1f},{:.1f}), ({:.1f},{:.1f},{:.1f})",
                         dataCol, this->yPred.size(),
                         this->multiTarget_Dir.col(sourceCol).dot(this->simulationPPM.col(dataCol)).real(),
@@ -2689,6 +2816,7 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
                         tempDir_T(0),tempDir_T(1),tempDir_T(2),
                         tempDir_R(0),tempDir_R(1),tempDir_R(2)
                         );
+#endif
                 }
             }else{//其他线程发送数据
                 MPI_Gather(gatherData.data(), gatherData.size(), complex_type, NULL, gatherData.size(), complex_type, 0, MPI_COMM_WORLD);
@@ -2696,17 +2824,17 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             
             if(isEvalAdjoint){
                 MPI_Barrier(MPI_COMM_WORLD);
-                if(rank==0) this->logger->trace("    solveWithMUMPSAdjoint...");
+                // if(rank==0) this->logger->trace("    solveWithMUMPSAdjoint...");
                 this->solveWithMUMPSAdjoint(sourceInfo, mumpsSolver);//调用求解器求解
                 MPI_Barrier(MPI_COMM_WORLD);
-                if(rank==0) this->logger->trace("    gatherMatrix...");
+                // if(rank==0) this->logger->trace("    gatherMatrix...");
                 // 接收数据
                 Eigen::MatrixXcd gatherMatrix;
                 gatherMatrix.resize(this->modelSize, 2);
                 gatherMatrix.col(0) = sourceInfo.jacobi_E_vecT.row(0);
                 gatherMatrix.col(1) = sourceInfo.jacobi_L_vecT.row(0);
                 MPI_Barrier(MPI_COMM_WORLD);
-                if(rank==0) this->logger->trace("    gatherMatrixALL...");
+                // if(rank==0) this->logger->trace("    gatherMatrixALL...");
                 if (rank == 0) {//主线程汇总数据
                     Eigen::MatrixXcd gatherMatrixALL(this->modelSize, 2*size);
                     MPI_Gather(gatherMatrix.data(), this->modelSize*2, complex_type, gatherMatrixALL.data(), this->modelSize*2, complex_type, 0, MPI_COMM_WORLD);
@@ -2796,6 +2924,16 @@ void OctreeVFEMmpi::getyPred(Eigen::Map<Eigen::MatrixXcd> yPred)
 
 void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps)
 {
+    std::vector<Eigen::VectorXcd> xInvLogs_EC;
+    assert(xInvLogs.size() ==(invStps+1) && "x0 to x_invStps");
+    for (auto xInv: xInvLogs) {
+        xInvLogs_EC.push_back(this->lnEC2EC(xInv));
+    }
+    this->saveInvModels(xInvLogs_EC, invStps);//单独输出到txt
+    std::string obsThisStep = this->saveObsDataFilename.substr(0, this->saveObsDataFilename.find_last_of("."));
+    std::string numberStr = (invStps>=100? "":(invStps>=10?"0":"00"))+std::to_string(invStps);
+    obsThisStep = obsThisStep + "_"+numberStr+ ".csv";
+    this->saveObsData(obsThisStep);
     // 把网格的信息输出到.vtk文件里
     FILE *file = fopen(this->invVtkFile, "w");//打开文件
     //检查是否成功打开
@@ -2836,27 +2974,29 @@ void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, con
     for(auto leafCellPtr : this->totalLeafCellPtr){
         fprintf(file, "%.8e\n", leafCellPtr->metrial.real());//输出标量数据
     }
-    for (int idv=0; idv<invStps; idv++) {
-        fprintf(file, "SCALARS cell_xInv_%d double 1\n", idv);//标量数据，名称，类型，每点数据数量
+    for (int idv=0; idv<xInvLogs_EC.size(); idv++) {
+        fprintf(file, "SCALARS cell_xInv_%02d double 1\n", idv);//标量数据，名称，类型，每点数据数量
         fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
         for(auto leafCellPtr : this->totalLeafCellPtr){
             //不是模型单元
             if(leafCellPtr->modIndex==-1) {
                 fprintf(file, "%.8e\n", this->materials[this->TOTAL][leafCellPtr->totalIndex].real());
             }else{//是模型单元
-                fprintf(file, "%.8e\n", xInvLogs[idv](leafCellPtr->modIndex).real());
+                fprintf(file, "%.8e\n", xInvLogs_EC[idv](leafCellPtr->modIndex).real());
             }
         }
     }
     // 关闭文件
     fclose(file);
+    this->logger->info("Saved inversion models to: {}", this->invVtkFile);
 }
 
 void OctreeVFEMmpi::saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps)
 {
-    Eigen::MatrixXcd xInvLogsReal(this->modelSize, invStps);
-    for (int idv=0; idv<invStps; idv++) {
-        xInvLogsReal.col(idv) = xInvLogs[idv].real();
+    Eigen::MatrixXcd xInvLogsReal(this->modelSize, invStps+1);
+    assert(xInvLogs.size() == xInvLogsReal.cols());
+    for (int idv=0; idv<xInvLogsReal.cols(); idv++) {
+        xInvLogsReal.col(idv) = xInvLogs[idv];
     }
     std::string filename(this->invVtkFile);
     filename = filename.substr(0, filename.find_last_of('.')) + "_models.txt";
@@ -2864,11 +3004,10 @@ void OctreeVFEMmpi::saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs,
     if (file.is_open()) {
         file << xInvLogsReal;
         file.close();
-        std::cout << "Saved inversion models to: " << filename << std::endl;
+        this->logger->info("Saved inversion models to: {}", filename);
     } else {
-        std::cerr << "Unable to open file: " << filename << std::endl;
+        this->logger->error("Failed to save inversion models to: {}", filename);
     }
-
 }   
 
 int OctreeVFEMmpi::gaussNewtonInversion(bool &saveInvStep, const char *vtkFile)
@@ -2880,16 +3019,16 @@ int OctreeVFEMmpi::gaussNewtonInversion(bool &saveInvStep, const char *vtkFile)
     this->logger->trace("   genConstraintWm...");
     this->genConstraintWm();
     std::vector<Eigen::SparseMatrix<double>> listMatWxTWx; 
-    std::vector<Eigen::VectorXcd> listVec_xk_xRef;
+    std::vector<Eigen::VectorXcd> listVec_xRef;
     std::vector<double> listLambda;
     listMatWxTWx.push_back(this->matWmTWm);
     listMatWxTWx.push_back(this->matWmTWm_diff1_x);
     listMatWxTWx.push_back(this->matWmTWm_diff1_y);
     listMatWxTWx.push_back(this->matWmTWm_diff1_z);
-    listVec_xk_xRef.push_back(this->xRef);
-    listVec_xk_xRef.push_back(this->xRef);
-    listVec_xk_xRef.push_back(this->xRef);
-    listVec_xk_xRef.push_back(this->xRef);
+    listVec_xRef.push_back(this->xRef_ln);
+    listVec_xRef.push_back(this->xRef_ln);
+    listVec_xRef.push_back(this->xRef_ln);
+    listVec_xRef.push_back(this->xRef_ln);
     listLambda.push_back(this->lambda_m);
     listLambda.push_back(this->lambda_diff1_x);
     listLambda.push_back(this->lambda_diff1_y);
@@ -2898,6 +3037,51 @@ int OctreeVFEMmpi::gaussNewtonInversion(bool &saveInvStep, const char *vtkFile)
     int k; //迭代次数
     std::vector<Eigen::VectorXcd> xInvLogs;
     this->logger->trace("   GaussNewtonInvInClass...");
-    k = GaussNewtonInvInClass(this, fmin, this->xInv, this->yObs, this->yPred, this->yRes, this->matWyTWy, listMatWxTWx, listVec_xk_xRef, listLambda, xInvLogs, saveInvStep);
+    k = GaussNewtonInvInClass(this, fmin, this->xInv_ln, this->yObs, this->yPred, this->yRes, this->matWy, listMatWxTWx, listVec_xRef, listLambda, xInvLogs, saveInvStep);
     return k;
+}
+
+void OctreeVFEMmpi::setECrange(double maxSigma, double minSigma)
+{
+    assert(maxSigma > minSigma);
+    assert(maxSigma > 0);
+    assert(minSigma > 0);
+    this->maxSigma = maxSigma;
+    this->minSigma = minSigma;
+    this->logger->info("Set EC range: minSigma = {}, maxSigma = {}", this->minSigma, this->maxSigma);
+}
+Eigen::VectorXcd OctreeVFEMmpi::EC2lnEC(const Eigen::VectorXcd &xIn)
+{
+    double a = this->minSigma;
+    double b = this->maxSigma;
+    Eigen::ArrayXd xInArray = xIn.array().real();
+    Eigen::ArrayXd out = (xInArray - a).log() - (b - xInArray).log();
+    return  out.cast<COMPLEX128_t>();
+}
+Eigen::VectorXcd OctreeVFEMmpi::lnEC2EC(const Eigen::VectorXcd &xIn)
+{
+    double a = this->minSigma;
+    double b = this->maxSigma;
+    Eigen::ArrayXd xInArray = xIn.array().real();
+    Eigen::ArrayXd out = (a + b*(xInArray.exp()))/(1 + xInArray.exp());
+    int idx = 0;
+    for(auto &val : out) {
+        if(val < a) {
+            val = a;
+            this->logger->error("EC value is less than minSigma, set to minSigma.a={}, {:.6e}=>{:.6e}=>{:.6e}",a, xIn[idx].real(), xInArray[idx],val);
+        } else if(val > b) {
+            val = b;
+            this->logger->error("EC value is larger than maxSigma, set to maxSigma.b={}, {:.6e}=>{:.6e}=>{:.6e}",a, xIn[idx].real(), xInArray[idx],val);
+        }
+        idx++;
+    }
+    return  out.cast<COMPLEX128_t>();
+}
+Eigen::VectorXcd OctreeVFEMmpi::EC_partial_lnEC(const Eigen::VectorXcd &lnEC_in)
+{
+    double a = this->minSigma;
+    double b = this->maxSigma;
+    Eigen::ArrayXd xInArray = lnEC_in.array().real();
+    Eigen::ArrayXd out = (b - a)*(xInArray.exp())/(  (1+xInArray.exp())*(1+xInArray.exp())  );
+    return out.cast<COMPLEX128_t>();
 }

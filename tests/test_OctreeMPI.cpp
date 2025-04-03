@@ -34,7 +34,7 @@ double sourceDiv_obj001(double x, double y, double z) {
 COMPLEX128_t cellEC_obj001(double x, double y, double z) {
     if(x>-10 && x<10 && y>-100 && y<100 && z>50 && z<125)
     {   
-        return 1.0;
+        return 0.01;
     }else if(z>0){
         return 0.01;
     }else{
@@ -159,8 +159,8 @@ void makeOctree_beautiful_fault(OctreeVFEMmpi &octree){
 }
 
 void makeOctree_obj001_1W7(OctreeVFEMmpi &octree){
-    double halfXYZ = 1.25*std::pow(2,10);
-    vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
+    // double halfXYZ = 1.25*std::pow(2,10);
+    // vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
@@ -170,7 +170,7 @@ void makeOctree_obj001_1W7(OctreeVFEMmpi &octree){
         return 1.0;};
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, funSource);
     double rangeObj001[6]={-10, 10,-100,100, 50, 125};
-    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 1.0, rangeObj001, 6, obj001);
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeObj001, 6, obj001);
 
     octree.subdivideByECcheck(1e-2, maxDepth, 2);
     octree.subdivideBalanced();
@@ -198,26 +198,40 @@ void makeOctree_obj001_2W6(OctreeVFEMmpi &octree){
 }
 
 void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
-    double rangeXYZ[6]={-110, 110, -110, 110, -50, 50};//注意对称一下 funSource用到了
-    double rangeObj001[6]={-10, 10,-50, 50, 50, 100};
+    double rangeXYZ[6]={-360, 360, -360, 360, -50, 50};//注意对称一下 funSource用到了
+    double rangeObj001[6]={-50, 0, -50, 50, 50, 100};
+    double rangeObj002[6]={-50, 50, -50, 50, 50, 100};
+    double rangeSource[6]={-320, 320, -320, 320, -100, 0};
 
-    auto funSource = [&rangeXYZ](double x,double y,double z)->double{
+    auto funGround = [&rangeXYZ](double x,double y,double z)->double{
         // if (std::sqrt(x*x+y*y)<std::sqrt(rangeXYZ[0]*rangeXYZ[0]+rangeXYZ[2]*rangeXYZ[2]) && z>0 && z<5) return -1.0;
         if (z>-5 && z<5) return -1.0;
         return 1.0;};
-    auto funObj002 = [&rangeObj001](double x,double y,double z)->double{
+    auto funObj001 = [&rangeObj001](double x,double y,double z)->double{
         if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5] ) return -1.0;
         return 1.0;};
+    auto funObj002 = [&rangeObj002](double x,double y,double z)->double{
+        if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj002[4]  && z<rangeObj002[5] ) return -1.0;
+        return 1.0;};
 
-    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.01, rangeXYZ, 6, funSource);
-    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)9, 0.1, rangeObj001, 6, funObj002);
+    auto funSource = [&rangeXYZ](double x,double y,double z)->double{
+        if (z>-25 && z<-15) return -1.0;
+        return 1.0;};
+
+    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 0.01, rangeXYZ, 6, funGround);
+    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 1e-6, rangeSource, 6, funSource);
+    // octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.005, rangeObj001, 6, funObj001);
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.1, rangeObj002, 6, funObj002);
+
     int64_t maxDepth=20; int64_t minDepth=4;
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
-    auto funObj002_cellsEC = [&rangeObj001](double x,double y,double z)->double{
-        if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5])
+    auto funObj002_cellsEC = [&rangeObj001, &rangeObj002](double x,double y,double z)->double{
+        if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj002[4]  && z<rangeObj002[5]){
+            return 0.1;
+        }else if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5])
         {   
-            return 1.0;
+            return 0.1;
         }else if(z>0){
             return 0.01;
         }else{
@@ -227,6 +241,53 @@ void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
     octree.setMetrialWithFunc(funObj002_cellsEC); 
     octree.updateIndex();
 }
+
+
+void makeOctree_obj002_homogenious(OctreeVFEMmpi &octree){
+    double rangeXYZ[6]={-360, 360, -360, 360, -50, 50};//注意对称一下 funSource用到了
+    double rangeObj001[6]={-30, 0, -30, 30, 50, 100};
+    double rangeObj002[6]={-30, 30, -30, 30, 50, 100};
+    double rangeSource[6]={-320, 320, -320, 320, -100, 0};
+
+    auto funGround = [&rangeXYZ](double x,double y,double z)->double{
+        // if (std::sqrt(x*x+y*y)<std::sqrt(rangeXYZ[0]*rangeXYZ[0]+rangeXYZ[2]*rangeXYZ[2]) && z>0 && z<5) return -1.0;
+        if (z>-5 && z<5) return -1.0;
+        return 1.0;};
+    auto funObj001 = [&rangeObj001](double x,double y,double z)->double{
+        if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5] ) return -1.0;
+        return 1.0;};
+    auto funObj002 = [&rangeObj002](double x,double y,double z)->double{
+        if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj002[4]  && z<rangeObj002[5] ) return -1.0;
+        return 1.0;};
+
+    auto funSource = [&rangeXYZ](double x,double y,double z)->double{
+        if (z>-25 && z<-15) return -1.0;
+        return 1.0;};
+
+    octree.subdivideWithMetralFunc((uint64_t)7,(uint64_t)7, 0.01, rangeXYZ, 6, funGround);
+    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 1e-6, rangeSource, 6, funSource);
+    // octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.005, rangeObj001, 6, funObj001);
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.1, rangeObj002, 6, funObj002);
+
+    int64_t maxDepth=20; int64_t minDepth=4;
+    octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
+    octree.subdivideBalanced();
+    auto funObj002_cellsEC = [&rangeObj001, &rangeObj002](double x,double y,double z)->double{
+        if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj002[4]  && z<rangeObj002[5]){
+            return 0.1;
+        }else if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5])
+        {   
+            return 0.1;
+        }else if(z>0){
+            return 0.01;
+        }else{
+            return 0.01;
+        }
+    };
+    octree.setMetrialWithFunc(funObj002_cellsEC); 
+    octree.updateIndex();
+}
+
 
 void makeOctree_obj001_Newman1995(OctreeVFEMmpi &octree){
     double halfXYZ = 1.25*std::pow(2,10);
@@ -323,10 +384,10 @@ void setTotalSource_obj001_inversion(OctreeVFEMmpi &octree){
     uint64_t nPt = 1;
     uint64_t nFreqs = 1;
     bool runLoop = true;
-    if (runLoop){
-        nPt=21*21;
-        nFreqs=2;
-    }
+    bool Freq_More = true;
+    if (runLoop) nPt=21*21;
+    if (Freq_More) nFreqs=2;
+       
     double *multiSource_Loc = new double[3*nPt]{0.0};
     double *multiSource_Dir = new double[3*nPt]{0.0};
     double *multiTarget_Loc = new double[3*nPt]{0.0};
@@ -335,8 +396,8 @@ void setTotalSource_obj001_inversion(OctreeVFEMmpi &octree){
 
     double x,y;
     for(uint64_t i=0; i<nPt; i++){
-        y = ((int)(i/21))*10-100;
-        x = ((int)(i%21))*10-100;
+        y = ((int)(i/21))*30-300;
+        x = ((int)(i%21))*30-300;
 
         multiSource_Loc[3*i+0] = 0.0;//x
         multiSource_Loc[3*i+1] = 0.0;//y
@@ -369,16 +430,19 @@ void setTotalSource_obj001_inversion(OctreeVFEMmpi &octree){
     
     double *multi_momentForEachSource = new double[nFreqs]{1.0};
     double *multi_freqsForEachSource = new double[nFreqs]{900.0};
-    if (runLoop){
+    if (Freq_More){
         multi_freqsForEachSource[0] = 900.0;
-        multi_freqsForEachSource[1] = 10000.0;
+        multi_freqsForEachSource[1] = 100.0;
         multi_momentForEachSource[0] = 1.0;
         multi_momentForEachSource[1] = 1.0;
+    }else{
+        multi_freqsForEachSource[0] = 900.0;
+        multi_momentForEachSource[0] = 1.0;
     }
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
     octree.setBackgroundEC(1e-6);
-    octree.setIntegralRangeForMultiPoint(-600, 600, -600, 600, 0, 400);//x_min, x_max, y_min, y_max, z_min, z_max
+    octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 300);//x_min, x_max, y_min, y_max, z_min, z_max
     delete[] multiTarget_Dir;
     delete[] multiSource_IsMagDipole;
     delete[] multiSource_Dir;
@@ -417,13 +481,39 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         octree.setBackgroundEC(1e-6);//设置背景电导率
         //测点信息同步到全部节点
         octree.gatherSimulationInfo();
+
+//设置初始模型
+        octree.logger->info("setECrange...");
+        octree.setECrange(0.5, 1e-3);//设置电导率变化范围（）必须首先，初始模型和参考模型会根据这两个值改变
         Eigen::MatrixXcd XRef(octree.modelSize, 1);
+        octree.setObsDataFilename("./outs/reConstructedData/reconData.csv");
         XRef.setOnes();
         XRef *= 1e-2;//背景电导率
         octree.logger->info("setRefModel...");
-        octree.setRefModel(XRef);//设置参考模型
+        octree.setRefModel(XRef);//设置参考模型@ 第一次反演不能用
         octree.logger->info("setInvInitModel...");
-        octree.setInvInitModel(XRef);//设置初始模型
+        Eigen::MatrixXcd XInit(octree.modelSize, 1);
+        XInit.setOnes();
+        XInit *= 0.02;//初始电导率
+        octree.setInvInitModel(XInit);//设置初始模型
+
+#if true
+        octree.logger->info("测试 EC log range 是否正常...");
+        octree.logger->info("EC max:{}, min:{}", octree.maxSigma, octree.minSigma);
+        Eigen::VectorXcd tInEC(5);
+        tInEC << 2e-3, 1e-2, 1e-1, 1e0, 9;
+        octree.logger->info("ECvec real: {},{},{},{},{}", tInEC[0].real(), tInEC[1].real(), tInEC[2].real(), tInEC[3].real(), tInEC[4].real());
+        octree.logger->info("ECvec imag: {},{},{},{},{}", tInEC[0].imag(), tInEC[1].imag(), tInEC[2].imag(), tInEC[3].imag(), tInEC[4].imag());
+        Eigen::VectorXcd tEClog = octree.EC2lnEC(tInEC);
+        octree.logger->info("EClog real: {},{},{},{},{}", tEClog[0].real(), tEClog[1].real(), tEClog[2].real(), tEClog[3].real(), tEClog[4].real());
+        octree.logger->info("EClog imag: {},{},{},{},{}", tEClog[0].imag(), tEClog[1].imag(), tEClog[2].imag(), tEClog[3].imag(), tEClog[4].imag());
+        Eigen::VectorXcd tEC2 = octree.lnEC2EC(tEClog);
+        octree.logger->info("EC2ve real: {},{},{},{},{}", tEC2[0].real(), tEC2[1].real(), tEC2[2].real(), tEC2[3].real(), tEC2[4].real());
+        octree.logger->info("EC2ve imag: {},{},{},{},{}", tEC2[0].imag(), tEC2[1].imag(), tEC2[2].imag(), tEC2[3].imag(), tEC2[4].imag());
+        Eigen::VectorXcd tECplnEC = octree.EC_partial_lnEC(tEClog);
+        octree.logger->info("pEC real: {},{},{},{},{}", tECplnEC[0].real(), tECplnEC[1].real(), tECplnEC[2].real(), tECplnEC[3].real(), tECplnEC[4].real());
+        octree.logger->info("pEC imag: {},{},{},{},{}", tECplnEC[0].imag(), tECplnEC[1].imag(), tECplnEC[2].imag(), tECplnEC[3].imag(), tECplnEC[4].imag());
+#endif
         octree.logger->info("setlambda...");
         octree.setlambda(1.0, 1.0, 1.0, 1.0);
         Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);
@@ -508,10 +598,42 @@ void smallTest(){//可以随时删除
             }
         }
     }
+
+    // try{
+    //     _logger->error("meet error...");
+    //     throw std::runtime_error("test error");
+    //     _logger->error("meet error...");
+    // } catch (const std::runtime_error& e) {
+    //     _logger->error("catched std::runtime_error...");
+    // }catch (...){
+    //     _logger->error("catched default error...");
+    // }
+
 }
 
+bool testSolver(){
+    static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+    
+    int rank,size;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, true);//创建求解器实例//全部的processor都需要创建
+    if (rank==0){
+        _logger->info("testSolver...");
+        Eigen::SparseMatrix<COMPLEX128_t> spMat(10000, 10000);
+        spMat.setIdentity();
+        mumpsSolver.sparseMatrix = spMat.triangularView<Eigen::Upper>();
+        mumpsSolver.analysisAndFactorization();//step 01 // eq01 eq02
+        _logger->info("testSolver... finished");
+    }else{
+        mumpsSolver.analysisAndFactorization();//step 01 // eq01 eq02
+    }
+    
+    return true;
+}
 
 int main(int argc, char** argv) {
+    
     //===============================================================
     // spd logger 创建一个文件输出目标 #include "spdlog/sinks/basic_file_sink.h"
     auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>("logs/mpiOctree-log.log", true);
@@ -519,7 +641,8 @@ int main(int argc, char** argv) {
     auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
     // 创建一个日志记录器，将文件输出目标和控制台输出目标都传递给它
     auto my_logger = std::make_shared<spdlog::logger>(GLOBAL_LOGGER_JINTAI, spdlog::sinks_init_list{file_sink, console_sink});
-    my_logger->set_pattern("[%n] [%Y-%m-%d %H:%M:%S.%e] [%l] [%t]  %v");
+    // my_logger->set_pattern("[%n] [%Y-%m-%d %H:%M:%S.%e] [%L] [%t]  %v"); // %l 是日志类型， %L是日志级别缩写
+    my_logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%5!l] [%t]  %v"); //%5!l 长度5截断
     my_logger->set_level(spdlog::level::trace);
     spdlog::flush_every(std::chrono::seconds(1)); // 定期刷新日志缓冲区
     my_logger->flush_on(spdlog::level::trace); 
@@ -530,7 +653,12 @@ int main(int argc, char** argv) {
     MPI_Init(NULL, NULL);
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
-    if (rank==0){smallTest();}
+    // 设置 MPI 错误处理程序为抛出异常
+    MPI_Comm_set_errhandler(MPI_COMM_WORLD, MPI::ERRORS_THROW_EXCEPTIONS);
+    if (rank==0){
+        smallTest();
+        // testMPI_inversion();
+    }
     //===============================================================
     //info
     if (rank==0){
@@ -539,14 +667,6 @@ int main(int argc, char** argv) {
         my_logger->info("================================================================");
         my_logger->info("手动设置IE高斯积分点数? MANUAL_GAUSS_INTEGRAL_PTNUM: {}", MANUAL_GAUSS_INTEGRAL_PTNUM?MANUAL_GAUSS_INTEGRAL_PTNUM:false);
         my_logger->info("模型单元只设置非空气？ MODEL_IS_ONLY_NOT_AIR: {}", MODEL_IS_ONLY_NOT_AIR);
-        Eigen::Matrix2Xcd model = Eigen::Matrix2Xcd::Zero(2, 2);
-        model(0, 0) = 1.0+1.0i;
-        model(0, 1) = 1.0+3.0i;
-        model(1, 1) = 1.0-2.0i;
-        model(1, 0) = 1.0-4.0i;
-        my_logger->info("model: {},{},{},{}", model.coeff(0,0).imag(), model.coeff(0,1).imag(), model.coeff(1,0).imag(), model.coeff(1,1).imag());
-        model.transposeInPlace();
-        my_logger->info("model: {},{},{},{}", model.coeff(0,0).imag(), model.coeff(0,1).imag(), model.coeff(1,0).imag(), model.coeff(1,1).imag());
     }//end if (rank==0)
     //===============================================================
     bool mpiDebug=false;
@@ -576,7 +696,9 @@ int main(int argc, char** argv) {
     // makeOctree_beautiful(octree); //double halfXYZ = 1.0*std::pow(2,11);
     // char *outGrid = "./outs/makeOctree_beautiful.vtk";
     char* outGrid = "./outs/testOctree.vtk";
-    makeOctree_obj002_inv(octree);
+    // makeOctree_obj002_inv(octree);
+    makeOctree_obj002_homogenious(octree);
+    // makeOctree_obj001_1W7(octree);
     if (rank == 0) { // output octree
         octree.toVTKFile(outGrid);
         octree.logger->info("outGrid is:{}", outGrid);
