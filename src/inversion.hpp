@@ -409,7 +409,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
             // 正演重置一下参数到x
             _logger->info("线搜索失败 lambda *=20.0f");
             for(int i=0; i<listLambda.size(); i++){
-                _logger->info("线搜索失败 lambda 翻倍: lambda_{:2d}: {:.6e}==>{:.6e}", i, listLambda[i], listLambda[i]*2.0);
+                _logger->info("线搜索失败 lambda 翻倍: lambda_{:2d}: {:.6e}==>{:.6e}", i, listLambda[i], listLambda[i]*20.0);
                 listLambda[i] *= 20.0; 
             }
             _logger->info("模型不更新 加权重重新计算准备下一次迭代...");
@@ -446,7 +446,6 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
                 listLambda[i] = listLambda[i]*0.1;
             }
         }
-
 //如果最近两次数据拟合相对误差都很小，更新参考模型为当前模型
         if (k>2 && std::abs(1.0 -yRMSs.back()/yRMSs[k-2]) <1e-3){
             // _logger->info("最近两次数据拟合变化很小 ={:.6e},更新参考模型为当前模型", std::abs(1.0 -yRMSs.back()/yRMSs[k-1]));
