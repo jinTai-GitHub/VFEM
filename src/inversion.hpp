@@ -230,8 +230,8 @@ bool isRightDx(Eigen::VectorXcd& updateDx_k, Eigen::VectorXcd& grad_x, double& g
     g_stepOut = grad_x.dot(updateDx_k).real(); //g_step must < 0 // eigen中 vecA.dot(b)自动共轭vecA    g_step = grad_x.Hermitian().dot(updateDx_k).real();
     _logger->info("初始点 x^k 的导数值(必须小于0) g_step = {}", g_stepOut);
     _logger->info("(Zoutendijk条件推论1) 线搜索的收敛性: 下降方向不能与负梯度方向趋于正交, 否则几乎是无用更新,目标值不会下降");
-    if (g_stepOut<0){
-        _logger->error("(Zoutendijk条件推论1) g_step < 0, 需要重新计算更新方向");
+    if (!(g_stepOut<0)){
+        _logger->error("(Zoutendijk条件推论1) g_step >= 0, 需要重新计算更新方向");
         return false;
     }
     double angle_grad_MinusUpdateDx = std::acos(-1.0*grad_x.dot(updateDx_k).real() / (grad_x.norm()*updateDx_k.norm()));
