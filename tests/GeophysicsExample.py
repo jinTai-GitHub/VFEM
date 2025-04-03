@@ -111,8 +111,9 @@ if __name__ == "__main__":
     edZ += shift
     linearSolutionPath = r"\\wsl$/Ubuntu/home/jintai/proj/tunnelSigma/experiment_05_revised01/data"
     linearDataPath = os.path.join(linearSolutionPath, 'mod_cubesData_20m.npz')
+    
     zArrEMI, phiArrEMI, obsOP_linear = getObsData_Linear(linearDataPath,stZ,edZ)
-    obsOP_linear = obsOP_linear.copy()[:,::2,:]
+    obsOP_linear = obsOP_linear.copy()[:,1::2,:] # 插值有一点问题就是了
     # obsOP_linear*=0.4
     # [global_logger] [2025-01-28 02:00:58.555] [info] [21436]  runTotalSimulation time cost: 763.853 s
     # [global_logger] [2025-01-25 19:46:59.009] [info] [19792]  runTotalSimulation time cost: 4081.080 s
@@ -253,11 +254,11 @@ if __name__ == "__main__":
         return np.where(data > 0, data, np.nan)
     saveFigure = loadFile.replace('.csv', '_line_z.png')
     xCoord = zArrFEIE.copy()
-    phiVal = 90
+    phiVal = 0
     phiID = np.where(phiArrFEIE>phiVal)[0][0]-1
     print(f"find phiID:{phiID}, at {phiArrFEIE[phiID]}")
     yCoord_emi = obsOP_FEIE[:,phiID,:]
-    yCoord_linear = obsOP_linear[:,phiID,:]
+    yCoord_linear = np.real(obsOP_linear[:,phiID,:])
     
     print(f"yCoord_emi.shape: {np.shape(yCoord_emi)}")
     print(f"yCoord_linear.shape: {np.shape(yCoord_linear)}")
@@ -279,8 +280,8 @@ if __name__ == "__main__":
     ax2.legend(frameon=False)
     ax2.set_yscale('log')
     ax2.grid()
-    ax1.text(-170, 2000, '(a)', fontsize=14)
-    ax2.text(-14, 1000, '(b)', fontsize=14)
+    ax1.text(-170, 2000, '(b)', fontsize=14)
+    ax2.text(-14, 1000, '(c)', fontsize=14)
     ax1.set_xlim(-180, 180)
     ax1.set_xticks([-180, -90,0, 90, 180])  # 设置刻度位置
     ax2.set_xlim(-15, 15)
