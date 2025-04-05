@@ -41,6 +41,8 @@ enum class JOB : int {INIT = -1, END = -2, ANALYSIS=1, FACTORLIZE=2, SOLVE=3};//
 // 控制参数访问器
 class IcntlAccessor {
 public:
+    //默认构造函数
+    IcntlAccessor() = default;
     explicit IcntlAccessor(int* arr) : arr_(arr) {}
     // 重载下标运算符，返回引用
     int& operator[](int idx) noexcept { 
@@ -101,6 +103,7 @@ public:
     /// @brief 本地稠密向量输入(未测试)
     /// @param rhs in:rhs;
     void setRhs(EigenDenseMatrix& rhs);
+    void setRhs(Eigen::Map<EigenDenseMatrix> rhs);
     // 本地稀疏向量输入(未测试)
     // void setRhs(EigenSparseVector& rhs);
     // 分布式稀疏向量输入(未测试)
@@ -129,13 +132,13 @@ private:
     MUMPSpp::IcntlAccessor icntl;
     MPI_Comm mpi_comm_;
     int my_rank_, nprocs_, ierr_=0, mpiInit_=false;//MPI进程号和总进程数
-    bool is_initialized_ = false, is_analyzed_ = false, is_factored_ = false, is_solved_ = false; //是否已经初始化了MUMPS实例
+    bool is_initialized_ = false, is_analyzed_ = false, is_factorized_ = false, is_solved_ = false; //是否已经初始化了MUMPS实例
 
     // --------------------------
     // 日志基础设施
     // --------------------------
-    std::shared_ptr<spdlog::logger> logger_;
-    std::shared_ptr<spdlog::sinks::stdout_color_sink_mt> console_sink_;
+    std::shared_ptr<spdlog::logger> logger_= nullptr;
+    std::shared_ptr<spdlog::sinks::stdout_color_sink_mt> console_sink_= nullptr;
     
     template <typename... Args>
     void log(spdlog::level::level_enum lvl, const char* fmt, Args&&... args); // 日志记录函数
@@ -155,13 +158,13 @@ template <typename Scalar>
 inline void ParallelMumpsSolver<Scalar>::checkMPIInit(){
     int mpiInit_state = false, argc= NULL; char **argv= NULL;
     MPI_Initialized(&mpiInit_state);//检查MPI是否已经初始化//是否初始化//MPI不会随着c程序的终止而终止在MPI结束时调用finalized
-    if (!mpiInit_state) this->ierr = MPI_Init(&argc, &argv); //如果没有初始化，则初始化MPI
+    if (!mpiInit_state) this->ierr_ = MPI_Init(&argc, &argv); //如果没有初始化，则初始化MPI
 }
 
 template <typename Scalar>
 inline void ParallelMumpsSolver<Scalar>::initialize_mumps(const MPI_Comm &COMM, const int &SYM, const int &PAR){
     if (this->is_initialized_){//如果已经初始化了MUMPS实例，则终止，然后初始化MUMPS实例
-        this->mumps_struct_.job = MUMPSpp::JOB::END;
+        this->mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::END);
         MumpsTypes<Scalar>::mumps_exec(&this->mumps_struct_);
     }
     assert(SYM==0 || SYM==1 || SYM==2);
@@ -171,7 +174,7 @@ inline void ParallelMumpsSolver<Scalar>::initialize_mumps(const MPI_Comm &COMM, 
     this->mumps_struct_.comm_fortran=MPI_Comm_c2f(this->mpi_comm_);
     this->mumps_struct_.sym = SYM;
     this->mumps_struct_.par = PAR;
-    this->mumps_struct_.job = MUMPSpp::JOB::INIT;
+    this->mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::INIT);
     MumpsTypes<Scalar>::mumps_exec(&this->mumps_struct_);
     this->icntl = IcntlAccessor(this->mumps_struct_.icntl); //设置MUMPS控制参数
     this->is_initialized_ = true;
@@ -189,7 +192,7 @@ inline ParallelMumpsSolver<Scalar>::ParallelMumpsSolver(const MPI_Comm &COMM, co
 template <typename Scalar>
 inline ParallelMumpsSolver<Scalar>::~ParallelMumpsSolver(){
     if (this->is_initialized_){
-        this->mumps_struct_.job = MUMPSpp::JOB::END;
+        this->mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::END);
         MumpsTypes<Scalar>::mumps_exec(&this->mumps_struct_);
     }
 }
@@ -261,9 +264,21 @@ inline void ParallelMumpsSolver<Scalar>::setRhs(EigenDenseMatrix &rhs){
 }
 
 template <typename Scalar>
+inline void ParallelMumpsSolver<Scalar>::setRhs(Eigen::Map<EigenDenseMatrix> rhs)
+{
+    if(my_rank_!=0) {this->log(spdlog::level::warn, "call setRhs in non-master process"); return;}; // 只在主进程上设置矩阵
+    this->icntl[20] =0; // 0: in dense format
+    this->icntl[21] =0; // 0: the solution vector is assembled and stored in the structure component RHS
+    // local_rhs_= rhs; // eigen copy()
+    mumps_struct_.nrhs = local_rhs_.cols(); //待求解的右端向量个数
+    mumps_struct_.lrhs = local_rhs_.rows(); //每个右端向量的长度
+    mumps_struct_.rhs  = local_rhs_.data(); //指向右端向量
+}
+
+template <typename Scalar>
 inline bool ParallelMumpsSolver<Scalar>::checkJOBstate(){
     if (mumps_struct_.infog[0]<0) {
-        this->log(spdlog::level::err, "MUMPS: (job {}, PROC {}) ERROR RETURN: INFOG(1)= {}, INFOG(2)= {}", mumps_struct_.job, my_rank_, mumps_struct_.infog[0], mumps_struct_.infog[1]);
+        if (my_rank_ == 0) this->log(spdlog::level::err, "MUMPS: (job {}, PROC {}) ERROR RETURN: INFOG(1)= {}, INFOG(2)= {}", mumps_struct_.job, my_rank_, mumps_struct_.infog[0], mumps_struct_.infog[1]);
         return false;//别的节点直接返回错误就行不用输出
     }else{
         return true;
@@ -295,12 +310,12 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
     mumps_struct_.icntl[29]=2;//0:auto; 1:PT-SCOTCH; 2:ParMetis
     mumps_struct_.icntl[16]=0;//设置线程数量，设置为0是自动设置
     if (my_rank_==0) {this->log(spdlog::level::info, "MUMPS: Analyzing...");};
-    mumps_struct_.job = MUMPSpp::JOB::ANALYSIS;
+    mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::ANALYSIS);
     MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
     this->is_analyzed_ = this->checkJOBstate();
     assert(this->is_analyzed_); // 分析阶段必须成功
     if (my_rank_==0) {this->log(spdlog::level::info, "MUMPS: Factorizing...");};
-    mumps_struct_.job = MUMPSpp::JOB::FACTORIZE;
+    mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::FACTORLIZE);
     MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
     this->is_factorized_ = this->checkJOBstate();
     // 根据返回的错误进行处理 INFOG(1)=-9
@@ -308,7 +323,7 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
     while (mumps_struct_.infog[0]==-9 && COUNT_INFOG0_9 < 5) {//通过增大ICNTL(14) (最大5次)的值可能有帮助 解决 infog[0]=-9
         mumps_struct_.icntl[14] = mumps_struct_.icntl[14] * 2;
         if (my_rank_ == 0) this->log(spdlog::level::warn, "MUMPS job=2 factorising... error: INFOG(1)=-9, try to increase ICNTL(14) to {}", mumps_struct_.icntl[14]);
-        mumps_struct_.job = MUMPSpp::JOB::FACTORIZE; //re-factorize-1
+        mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::FACTORLIZE); //re-factorize-1
         MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);//re-factorize-2
         this->is_factorized_ = this->checkJOBstate();//re-factorize-3
         COUNT_INFOG0_9++;
@@ -320,11 +335,11 @@ template <typename Scalar>
 inline bool ParallelMumpsSolver<Scalar>::solve(){
     assert(this->is_analyzed_ && this->is_factorized_); // 分析、分解阶段必须成功
     if (my_rank_==0) {this->log(spdlog::level::info, "MUMPS: Solving...");};
-    mumps_struct_.job = MUMPSpp::JOB::SOLVE;
+    mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::SOLVE);
     MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
     this->is_solved_ = this->checkJOBstate();
     if (!this->is_solved_) {
-        this->log(spdlog::level::err, "MUMPS: (job {}, PROC {}) ERROR RETURN: INFOG(1)= {}, INFOG(2)= {}", mumps_struct_.job, my_rank_, mumps_struct_.infog[0], mumps_struct_.infog[1]);
+        if (my_rank_ == 0) this->log(spdlog::level::err, "MUMPS: (job {}, PROC {}) ERROR RETURN: INFOG(1)= {}, INFOG(2)= {}", mumps_struct_.job, my_rank_, mumps_struct_.infog[0], mumps_struct_.infog[1]);
         assert(this->is_solved_); // 解算阶段必须成功
         return false;
     }

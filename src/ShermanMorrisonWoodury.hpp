@@ -14,13 +14,14 @@
 #include "include/libSolverMUMPS/MUMPSpp.h"
 typedef std::complex<double> COMPLEX128_t;
 
-#define USE_DOUBLE_SOLVE false
+#define USE_COMPLEX_SOLVER false
 
 namespace SMWSOLVER {
     
     int MPI_TASK_SOLVE_SYM = (int)2025030700;
     int MPI_TASK_SOLVE_NOTSYM = (int)2025030701;
 
+#if USE_COMPLEX_SOLVER 
     bool ShermanMorrisonWooduryInvOnceHost(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx,Eigen::VectorXcd &vecX, std::vector<Eigen::VectorXcd> &vecXrefs, std::vector<double> listLambda)
     {
         bool ifmeetError=false;
@@ -120,6 +121,137 @@ namespace SMWSOLVER {
         }
     }
     
+#else // double solver 
+    bool ShermanMorrisonWooduryInvOnceHost(Eigen::SparseMatrix<COMPLEX128_t> &matJacobiCOMPLEX, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx,Eigen::VectorXcd &vecX, std::vector<Eigen::VectorXcd> &vecXrefs, std::vector<double> listLambda)
+    {
+        bool ifmeetError=false;
+        static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+
+        Eigen::MatrixXd matJacobi(2*matJacobiCOMPLEX.rows(), matJacobiCOMPLEX.cols());
+        matJacobi.block(0, 0, matJacobiCOMPLEX.rows(), matJacobiCOMPLEX.cols()) = matWy*matJacobiCOMPLEX.real();
+        matJacobi.block(matJacobiCOMPLEX.rows(), 0, matJacobiCOMPLEX.rows(), matJacobiCOMPLEX.cols()) = matWy*matJacobiCOMPLEX.imag();
+        Eigen::VectorXd vecNegativeGrad(2*vecR.size());
+        vecNegativeGrad.block(0, 0, vecR.size(), 1) = (matJacobiCOMPLEX.adjoint()*matWy.transpose()*matWy*vecR).real();
+        vecNegativeGrad.block(vecR.size(), 0, vecR.size(), 1) = (matJacobiCOMPLEX.adjoint()*matWy.transpose()*matWy*vecR).imag();
+
+        _logger->info("SWMSolver     start.............................", matJacobi.rows(), matJacobi.cols());
+        _logger->info("SWMSolver     Jacobi_double.shape    = {}, {}", matJacobi.rows(), matJacobi.cols());
+        _logger->info("SWMSolver     Jacobi_double.NonZeros = {}", matJacobi.nonZeros());
+        _logger->info("SWMSolver     vecX.re.norm   ={:.6e},  vecX.im.norm   ={:.6e}", vecX.real().norm(), vecX.imag().norm());
+        _logger->info("SWMSolver     Xref[0].re.norm={:.6e},  Xref[0].im.norm={:.6e}", vecXrefs[0].real().norm(), vecXrefs[0].imag().norm());
+        
+        Eigen::MatrixX<double> difficultVt  = matWy*matJacobi; // matWy * matJacobi
+        Eigen::MatrixX<double> difficultU  = matJacobi.adjoint()*matWy.transpose(); // matJacobi.adjoint() * matWyT
+        Eigen::SparseMatrix<double> matSimpleA(matJacobi.cols(), matJacobi.cols());
+        matSimpleA.setZero();
+        //rhs
+        for (int i = 0; i < listLambda.size(); i++){
+            assert(matJacobi.cols() == listMatWxTWx[i].cols());
+            assert(matJacobi.cols() == listMatWxTWx[i].rows());
+            matSimpleA += listLambda[i] * listMatWxTWx[i];
+            vecNegativeGrad += listLambda[i] *listMatWxTWx[i]*(vecX-vecXrefs[i]).real();
+        } 
+        vecNegativeGrad = -1*vecNegativeGrad.array(); //右端项 rhs 是 -\nabla_x f(x)
+
+        int rank,size;
+        int root=0;
+        MPI_Comm comm = MPI_COMM_WORLD;
+        MPI_Comm_rank(comm, &rank);
+        MPI_Comm_size(comm, &size);
+        int task = SMWSOLVER::MPI_TASK_SOLVE_SYM; //先这样设置吧，以后再改
+        _logger->info("SWMSolver rank {}: call SWMInvOnceLocal task {}...", rank, task);
+        MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);//通知其他节点去 NewtonInvOnce_MPI_local
+        Eigen::SparseMatrix<double> matSimpleAUpper = matSimpleA.triangularView<Eigen::Upper>();
+        matSimpleAUpper.makeCompressed();
+
+        MUMPSpp::ParallelMumpsSolver<double> mumpsSolver(comm, 2, 1);//创建求解器实例//全部的processor都需要创建
+        mumpsSolver.set_logger(_logger);
+        mumpsSolver.setMatrix(matSimpleAUpper);
+        
+        Eigen::MatrixXd rhsMat = vecNegativeGrad;
+        //solved deltaX saved in vecNegativeGrad
+        //step01 solve eq01 && eq02: matSimpleA * vecX1 = rhs, matSimpleA * matX2 =matDifficultU
+        _logger->info("SWMSolver analysisAndFactorization eq01 & eq02");
+        mumpsSolver.analyzeAndFactorize();//step 01 // eq01 eq02
+        _logger->info("SWMSolver analysisAndFactorization eq01 & eq02 done!");
+        
+        int rows = rhsMat.rows();
+        int cols = rhsMat.cols();
+        int rowOfMatU = difficultU.rows();
+        int colOfMatU = difficultU.cols();
+        assert(rows == rowOfMatU);// matDifficultU的行数必须等于rhs的行数
+
+        Eigen::MatrixXd rhsX1andX2(rows, cols+ difficultU.cols());
+        rhsX1andX2.block(0, 0, rows, cols) = rhsMat;
+        rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU) = difficultU;
+
+        int groupsNum = rhsX1andX2.cols() / size + (rhsX1andX2.cols() % size == 0 ? 0 : 1);
+        MPI_Bcast(&groupsNum, 1, MPI_INT, root, comm);//通知其他节点总共有多少次求解
+        for (int i = 0; i < groupsNum; i++) {
+            int nCols = (i<(groupsNum-1)) ? size : rhsX1andX2.cols() - i * size;
+            _logger->info("SWMSolver solve eq01 & eq02,   total cols:{}, groupsNum:{}/{}, cols:{}", rhsX1andX2.cols(), i+1,  groupsNum, nCols);
+            //step01 solve eq01 && eq02: matSimpleA * vecX1 = rhs, matSimpleA * matX2 =matDifficultU
+            mumpsSolver.setRhs(Eigen::Map<Eigen::MatrixXd>(rhsX1andX2.data()+i*size*rhsX1andX2.rows(), rhsX1andX2.rows(), nCols));
+            bool isError = mumpsSolver.solve();
+            if(isError){
+                if(_logger!=nullptr) {
+                    _logger->error("ShermanMorrisonWoodury::solve step01: An error has occured, please check error code returned by MUMPS.");
+                }else{
+                    printf("ShermanMorrisonWoodury::solve step01: An error has occured, please check error code returned by MUMPS.");
+                }
+                ifmeetError=true;
+                return ifmeetError;
+            };
+        }//end solveGroup
+        _logger->info("SWMSolver solve eq01 & eq02,   finished total cols:{}", rhsX1andX2.cols());
+        // out of mumpsSolver.solve_hostMatrix is [vecX1,matX2] saved in rhsX1andX2;
+
+        //step02 solve eq03: matSimpleA * vecX3 = difficultVt
+        //可能是第一次反演的参考模型，也可能是第一次反演的残差，也可能是第一次反演的残差减去第二次反演的残差
+        Eigen::MatrixXd invertAbleEq3MatA = Eigen::MatrixXd::Identity(colOfMatU, colOfMatU)+difficultVt*rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU);
+        _logger->info("SWMSolver solve by Eigen eq03, matA shape: {}x{}", invertAbleEq3MatA.rows(), invertAbleEq3MatA.cols());
+        Eigen::MatrixXd rhsX3 = invertAbleEq3MatA.inverse()*difficultVt*rhsX1andX2.block(0, 0, rows, cols) ; // rhsX3 = difficultVt * vecX1
+        _logger->info("SWMSolver solve by Eigen eq03, finished");
+        vecUpdateDx_k = (rhsX1andX2.block(0, 0, rows, cols) - rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU)*rhsX3).cast<COMPLEX128_t>();
+        return ifmeetError;
+    }
+    void ShermanMorrisonWooduryInvOnceLocal(MPI_Comm comm)
+    {
+        static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+        int rank,size;
+        int root = 0;
+        MPI_Comm_rank(comm, &rank);
+        MPI_Comm_size(comm, &size);
+        bool IsSymmetric = true;
+        MUMPSpp::ParallelMumpsSolver<double> mumpsSolver(comm, 2, 1);//创建求解器实例//全部的processor都需要创建
+        mumpsSolver.analyzeAndFactorize();//step 01 // eq01 eq02
+        //等待任务
+        int groupNum;
+        MPI_Bcast(&groupNum, 1, MPI_INT, root, comm);//获取求解次数
+        for (int i = 0; i < groupNum; i++) {
+            mumpsSolver.solve();
+        }
+    }
+
+#endif //# USE_COMPLEX_SOLVER 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     bool TRUST_REGION_SWMsolver(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx,Eigen::VectorXcd &vecX, std::vector<Eigen::VectorXcd> &vecXrefs, std::vector<double> listLambda, double xi=1.0)
     {
@@ -209,6 +341,14 @@ namespace SMWSOLVER {
 
         return ifmeetError;
     }
+
+
+
+
+
+
+
+
 }// end namespace ShermanMorrisonWoodury
 
 #endif //ShermanMorrisonWoodury_hpp
