@@ -11,6 +11,7 @@
 #include "include/eigen3/Eigen/Geometry"
 #include "include/eigen3/Eigen/Sparse"
 #include "include/libSolverMUMPS/MUMPSEigen3.h"
+#include "include/libSolverMUMPS/MUMPSpp.h"
 typedef std::complex<double> COMPLEX128_t;
 
 

@@ -117,11 +117,14 @@
         "*.expression": "cpp",
         "*.evaluator": "cpp",
         "orderingmethods": "cpp",
-        "sparsecholesky": "cpp"
+        "sparsecholesky": "cpp",
+        "mumpseigen3.h": "c",
+        "linearsearch.hpp": "c"
     },
     "cmake.configureOnOpen": true,
     "cmake.ignoreCMakeListsMissing": true,
     "C_Cpp.errorSquiggles": "disabled",
     "Codegeex.RepoIndex": true,
-    "fortran.fortls.disabled": true
+    "fortran.fortls.disabled": true,
+    "Codegeex.GenerationPreference": "line by line"
 }

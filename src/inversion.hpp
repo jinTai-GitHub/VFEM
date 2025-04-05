@@ -1,5 +1,6 @@
 #ifndef inversion_hpp
 #define inversion_hpp
+
 #include "ShermanMorrisonWoodury.hpp" //同路径下的ShermanMorrisonWoodury.hpp
 #include "LinearSearch.hpp" //同路径下的LinearSearch.hpp
 #include "base.h"
