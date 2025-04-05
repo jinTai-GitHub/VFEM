@@ -100,7 +100,7 @@ public:
     
     /// @brief 本地稠密向量输入(未测试)
     /// @param rhs in:rhs;
-    void setRhs(const EigenDenseMatrix& rhs);
+    void setRhs(EigenDenseMatrix& rhs);
     // 本地稀疏向量输入(未测试)
     // void setRhs(EigenSparseVector& rhs);
     // 分布式稀疏向量输入(未测试)
@@ -113,7 +113,7 @@ public:
     /// @brief 返回当前JOB状态: true: 正常; false: 异常
     bool checkJOBstate();
     void analyzeAndFactorize();
-    void solve();
+    bool solve();
 
     // --------------------------
     // 结果获取（返回Eigen对象）
@@ -250,11 +250,11 @@ inline void ParallelMumpsSolver<Scalar>::setMatrix(const EigenDenseMatrix &mat)
 }
 
 template <typename Scalar>
-inline void ParallelMumpsSolver<Scalar>::setRhs(const EigenDenseMatrix &rhs){
+inline void ParallelMumpsSolver<Scalar>::setRhs(EigenDenseMatrix &rhs){
     if(my_rank_!=0) {this->log(spdlog::level::warn, "call setRhs in non-master process"); return;}; // 只在主进程上设置矩阵
     this->icntl[20] =0; // 0: in dense format
     this->icntl[21] =0; // 0: the solution vector is assembled and stored in the structure component RHS
-    local_rhs_= rhs; // eigen copy()
+    // local_rhs_= rhs; // eigen copy()
     mumps_struct_.nrhs = local_rhs_.cols(); //待求解的右端向量个数
     mumps_struct_.lrhs = local_rhs_.rows(); //每个右端向量的长度
     mumps_struct_.rhs  = local_rhs_.data(); //指向右端向量
@@ -317,13 +317,18 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
 }
 
 template <typename Scalar>
-inline void ParallelMumpsSolver<Scalar>::solve(){
+inline bool ParallelMumpsSolver<Scalar>::solve(){
     assert(this->is_analyzed_ && this->is_factorized_); // 分析、分解阶段必须成功
     if (my_rank_==0) {this->log(spdlog::level::info, "MUMPS: Solving...");};
     mumps_struct_.job = MUMPSpp::JOB::SOLVE;
     MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
     this->is_solved_ = this->checkJOBstate();
-    assert(this->is_solved_); // 解算阶段必须成功
+    if (!this->is_solved_) {
+        this->log(spdlog::level::err, "MUMPS: (job {}, PROC {}) ERROR RETURN: INFOG(1)= {}, INFOG(2)= {}", mumps_struct_.job, my_rank_, mumps_struct_.infog[0], mumps_struct_.infog[1]);
+        assert(this->is_solved_); // 解算阶段必须成功
+        return false;
+    }
+    return true;
 }
 
 } // namespace MUMPSpp

@@ -14,6 +14,7 @@
 #include "include/libSolverMUMPS/MUMPSpp.h"
 typedef std::complex<double> COMPLEX128_t;
 
+#define USE_DOUBLE_SOLVE false
 
 namespace SMWSOLVER {
     
@@ -93,39 +94,10 @@ namespace SMWSOLVER {
 
         //step02 solve eq03: matSimpleA * vecX3 = difficultVt
         //可能是第一次反演的参考模型，也可能是第一次反演的残差，也可能是第一次反演的残差减去第二次反演的残差
-#define SOLVE_EQ03_BY_MUMPS false
-#if !SOLVE_EQ03_BY_MUMPS 
         Eigen::MatrixXcd invertAbleEq3MatA = Eigen::MatrixXcd::Identity(colOfMatU, colOfMatU)+difficultVt*rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU);
         _logger->info("SWMSolver solve by Eigen eq03, matA shape: {}x{}", invertAbleEq3MatA.rows(), invertAbleEq3MatA.cols());
         Eigen::MatrixXcd rhsX3 = invertAbleEq3MatA.inverse()*difficultVt*rhsX1andX2.block(0, 0, rows, cols) ; // rhsX3 = difficultVt * vecX1
         _logger->info("SWMSolver solve by Eigen eq03, finished");
-#else //SOLVE_BY_MUMPS
-        Eigen::SparseMatrix<COMPLEX128_t> eq3MatA = (Eigen::MatrixXcd::Identity(colOfMatU, colOfMatU)+difficultVt*rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU)).sparseView();
-        eq3MatA.makeCompressed();
-        mumpsSolver.sparseMatrix = eq3MatA;
-        IsSymmetric = false;
-        mumpsSolver.mumpsInit(comm, IsSymmetric); //如果要在已经有实例的基础上call job=-1, 必须先call job=-2
-        _logger->info("SWMSolver analysisAndFactorization eq03, matA shape: {}x{}, nnz:{}", eq3MatA.rows(), eq3MatA.cols(), eq3MatA.nonZeros());
-        mumpsSolver.analysisAndFactorization();
-        _logger->info("SWMSolver analysisAndFactorization eq03 done!");
-        Eigen::MatrixXcd rhsX3 = difficultVt*rhsX1andX2.block(0, 0, rows, cols) ; // rhsX3 = difficultVt * vecX1
-
-        groupsNum = rhsX3.cols() / size + (rhsX3.cols() % size == 0 ? 0 : 1);
-        MPI_Bcast(&groupsNum, 1, MPI_INT, root, comm);//通知其他节点总共有多少次求解
-        for (int i = 0; i < groupsNum; i++) {
-            int nCols = (i<(groupsNum-1)) ? size : rhsX3.cols() - i * size;
-            _logger->info("SWMSolver solve eq03,       ,   total cols:{}, groupsNum:{}/{}, cols:{}", rhsX1andX2.cols(), i+1,  groupsNum, nCols);
-            if(mumpsSolver.solve_hostMatrix(Eigen::Map<Eigen::MatrixXcd>(rhsX3.data()+i*size*rhsX3.rows(), rhsX3.rows(), nCols))){
-                if(_logger!=nullptr) {
-                    _logger->error("ShermanMorrisonWoodury::solve step02: An error has occured, please check error code returned by MUMPS.");
-                }else{
-                    printf("ShermanMorrisonWoodury::solve step01: An error has occured, please check error code returned by MUMPS.");
-                }
-                ifmeetError=true;
-                return ifmeetError;
-            };
-        }//end solveGroup
-#endif
         vecUpdateDx_k = rhsX1andX2.block(0, 0, rows, cols) - rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU)*rhsX3;
         return ifmeetError;
     }
@@ -146,15 +118,6 @@ namespace SMWSOLVER {
         for (int i = 0; i < groupNum; i++) {
             mumpsSolver.solve_local();
         }
-#if SOLVE_EQ03_BY_MUMPS
-        IsSymmetric = false;
-        mumpsSolver.mumpsInit(comm, IsSymmetric);//重启求解器实例
-        mumpsSolver.analysisAndFactorization();//step 02 // eq03
-        MPI_Bcast(&groupNum, 1, MPI_INT, root, comm);//获取求解次数
-        for (int i = 0; i < groupNum; i++) {
-            mumpsSolver.solve_local();
-        }
-#endif
     }
     
 
