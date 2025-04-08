@@ -126,22 +126,22 @@ namespace SMWSOLVER {
     {
         bool ifmeetError=false;
         static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
-
-        Eigen::MatrixXd matJacobi(2*matJacobiCOMPLEX.rows(), matJacobiCOMPLEX.cols());
+        // H *x = -g , 因为 x虚部全部为0,所以不需要虚部, 带求解矩阵是 Re[H]*dx = -Re[g] ==> [Re[J], Im[J]]^T  * [Re[J], Im[J]] * dx = -Re[g]
+        Eigen::MatrixXd matJacobi(2*matJacobiCOMPLEX.rows(), matJacobiCOMPLEX.cols()); //海瑟矩阵的实部,将jacobi矩阵展开可以获得
         matJacobi.block(0, 0, matJacobiCOMPLEX.rows(), matJacobiCOMPLEX.cols()) = matWy*matJacobiCOMPLEX.real();
         matJacobi.block(matJacobiCOMPLEX.rows(), 0, matJacobiCOMPLEX.rows(), matJacobiCOMPLEX.cols()) = matWy*matJacobiCOMPLEX.imag();
-        Eigen::VectorXd vecNegativeGrad(2*vecR.size());
-        vecNegativeGrad.block(0, 0, vecR.size(), 1) = (matJacobiCOMPLEX.adjoint()*matWy.transpose()*matWy*vecR).real();
-        vecNegativeGrad.block(vecR.size(), 0, vecR.size(), 1) = (matJacobiCOMPLEX.adjoint()*matWy.transpose()*matWy*vecR).imag();
 
+        Eigen::VectorXd vecNegativeGrad(vecX.size());
+        vecNegativeGrad = (matJacobiCOMPLEX.adjoint()*matWy.transpose()*matWy*vecR).real(); //因为 x虚部全部为0,所以不需要虚部
+        _logger->info("SWMSolver     vecNegativeGrad.shape2    = {}, {}", matJacobi.rows(), matJacobi.cols());
         _logger->info("SWMSolver     start.............................", matJacobi.rows(), matJacobi.cols());
         _logger->info("SWMSolver     Jacobi_double.shape    = {}, {}", matJacobi.rows(), matJacobi.cols());
         _logger->info("SWMSolver     Jacobi_double.NonZeros = {}", matJacobi.nonZeros());
         _logger->info("SWMSolver     vecX.re.norm   ={:.6e},  vecX.im.norm   ={:.6e}", vecX.real().norm(), vecX.imag().norm());
         _logger->info("SWMSolver     Xref[0].re.norm={:.6e},  Xref[0].im.norm={:.6e}", vecXrefs[0].real().norm(), vecXrefs[0].imag().norm());
         
-        Eigen::MatrixX<double> difficultVt  = matWy*matJacobi; // matWy * matJacobi
-        Eigen::MatrixX<double> difficultU  = matJacobi.adjoint()*matWy.transpose(); // matJacobi.adjoint() * matWyT
+        Eigen::MatrixX<double> difficultVt  = matJacobi; // matWy * matJacobi
+        Eigen::MatrixX<double> difficultU  = matJacobi.transpose(); // matJacobi.adjoint() * matWyT
         Eigen::SparseMatrix<double> matSimpleA(matJacobi.cols(), matJacobi.cols());
         matSimpleA.setZero();
         //rhs
@@ -150,9 +150,9 @@ namespace SMWSOLVER {
             assert(matJacobi.cols() == listMatWxTWx[i].rows());
             matSimpleA += listLambda[i] * listMatWxTWx[i];
             vecNegativeGrad += listLambda[i] *listMatWxTWx[i]*(vecX-vecXrefs[i]).real();
-        } 
+        }
         vecNegativeGrad = -1*vecNegativeGrad.array(); //右端项 rhs 是 -\nabla_x f(x)
-
+        _logger->info("SWMSolver     Xref[0].re.norm={:.6e},  Xref[0].im.norm={:.6e}", vecXrefs[0].real().norm(), vecXrefs[0].imag().norm());
         int rank,size;
         int root=0;
         MPI_Comm comm = MPI_COMM_WORLD;
@@ -167,6 +167,7 @@ namespace SMWSOLVER {
         MUMPSpp::ParallelMumpsSolver<double> mumpsSolver(comm, 2, 1);//创建求解器实例//全部的processor都需要创建
         mumpsSolver.set_logger(_logger);
         mumpsSolver.setMatrix(matSimpleAUpper);
+        _logger->info("SWMSolver matSimpleAUpper rows:{}, cols:{}...", matSimpleAUpper.rows(), matSimpleAUpper.cols());
         
         Eigen::MatrixXd rhsMat = vecNegativeGrad;
         //solved deltaX saved in vecNegativeGrad
@@ -179,6 +180,7 @@ namespace SMWSOLVER {
         int cols = rhsMat.cols();
         int rowOfMatU = difficultU.rows();
         int colOfMatU = difficultU.cols();
+        _logger->info("SWMSolver rows_rhsMat:{}, cols_rhsMat:{}, rowOfMatU:{}, colOfMatU:{},", rows, cols, rowOfMatU, colOfMatU);
         assert(rows == rowOfMatU);// matDifficultU的行数必须等于rhs的行数
 
         Eigen::MatrixXd rhsX1andX2(rows, cols+ difficultU.cols());
@@ -192,8 +194,8 @@ namespace SMWSOLVER {
             _logger->info("SWMSolver solve eq01 & eq02,   total cols:{}, groupsNum:{}/{}, cols:{}", rhsX1andX2.cols(), i+1,  groupsNum, nCols);
             //step01 solve eq01 && eq02: matSimpleA * vecX1 = rhs, matSimpleA * matX2 =matDifficultU
             mumpsSolver.setRhs(Eigen::Map<Eigen::MatrixXd>(rhsX1andX2.data()+i*size*rhsX1andX2.rows(), rhsX1andX2.rows(), nCols));
-            bool isError = mumpsSolver.solve();
-            if(isError){
+            bool isAllRight = mumpsSolver.solve();
+            if(!isAllRight){
                 if(_logger!=nullptr) {
                     _logger->error("ShermanMorrisonWoodury::solve step01: An error has occured, please check error code returned by MUMPS.");
                 }else{
@@ -210,7 +212,9 @@ namespace SMWSOLVER {
         //可能是第一次反演的参考模型，也可能是第一次反演的残差，也可能是第一次反演的残差减去第二次反演的残差
         Eigen::MatrixXd invertAbleEq3MatA = Eigen::MatrixXd::Identity(colOfMatU, colOfMatU)+difficultVt*rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU);
         _logger->info("SWMSolver solve by Eigen eq03, matA shape: {}x{}", invertAbleEq3MatA.rows(), invertAbleEq3MatA.cols());
-        Eigen::MatrixXd rhsX3 = invertAbleEq3MatA.inverse()*difficultVt*rhsX1andX2.block(0, 0, rows, cols) ; // rhsX3 = difficultVt * vecX1
+        // Eigen::MatrixXd rhsX3 = invertAbleEq3MatA.inverse()*difficultVt*rhsX1andX2.block(0, 0, rows, cols) ; // rhsX3 = difficultVt * vecX1
+        Eigen::PartialPivLU<Eigen::MatrixXd> lu(invertAbleEq3MatA);
+        Eigen::VectorXd rhsX3 = lu.solve(difficultVt*rhsX1andX2.block(0, 0, rows, cols));
         _logger->info("SWMSolver solve by Eigen eq03, finished");
         vecUpdateDx_k = (rhsX1andX2.block(0, 0, rows, cols) - rhsX1andX2.block(0, cols, rowOfMatU, colOfMatU)*rhsX3).cast<COMPLEX128_t>();
         return ifmeetError;
@@ -224,6 +228,7 @@ namespace SMWSOLVER {
         MPI_Comm_size(comm, &size);
         bool IsSymmetric = true;
         MUMPSpp::ParallelMumpsSolver<double> mumpsSolver(comm, 2, 1);//创建求解器实例//全部的processor都需要创建
+        mumpsSolver.set_logger(_logger);
         mumpsSolver.analyzeAndFactorize();//step 01 // eq01 eq02
         //等待任务
         int groupNum;
@@ -253,7 +258,7 @@ namespace SMWSOLVER {
 
 
 
-    bool TRUST_REGION_SWMsolver(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx,Eigen::VectorXcd &vecX, std::vector<Eigen::VectorXcd> &vecXrefs, std::vector<double> listLambda, double xi=1.0)
+    bool TRUST_REGION_SWMsolver(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, Eigen::VectorXcd &vecX, std::vector<Eigen::VectorXcd> &vecXrefs, std::vector<double> listLambda, double xi=1.0)
     {
         static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
         bool ifmeetError=false;

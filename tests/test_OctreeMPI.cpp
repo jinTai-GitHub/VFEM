@@ -245,7 +245,7 @@ void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
 
 void makeOctree_obj002_homogenious(OctreeVFEMmpi &octree){
     double rangeXYZ[6]={-360, 360, -360, 360, -50, 50};//注意对称一下 funSource用到了
-    double rangeObj001[6]={-30, 0, -30, 30, 50, 100};
+    double rangeObj001[6]={-30, 30, -30, 30, 50, 100};
     double rangeObj002[6]={-30, 30, -30, 30, 50, 100};
     double rangeSource[6]={-320, 320, -320, 320, -100, 0};
 
@@ -266,8 +266,9 @@ void makeOctree_obj002_homogenious(OctreeVFEMmpi &octree){
 
     octree.subdivideWithMetralFunc((uint64_t)7,(uint64_t)7, 0.01, rangeXYZ, 6, funGround);
     octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 1e-6, rangeSource, 6, funSource);
-    // octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.005, rangeObj001, 6, funObj001);
-    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.1, rangeObj002, 6, funObj002);
+    // octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.1, rangeObj001, 6, funObj001);
+    int innerDepth = 9;
+    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.1, rangeObj002, 6, funObj002, innerDepth);
 
     int64_t maxDepth=20; int64_t minDepth=4;
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
@@ -515,7 +516,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         octree.logger->info("pEC imag: {},{},{},{},{}", tECplnEC[0].imag(), tECplnEC[1].imag(), tECplnEC[2].imag(), tECplnEC[3].imag(), tECplnEC[4].imag());
 #endif
         octree.logger->info("setlambda...");
-        octree.setlambda(1.0, 1.0, 1.0, 1.0);
+        octree.setlambda(1.0, 0.0, 0.0, 0.0);
         Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);
         octree.getModel(XReal);
         bool saveInvStep = true;
@@ -599,6 +600,15 @@ void smallTest(){//可以随时删除
         }
     }
 
+    int len = 10;
+    Eigen::VectorXd A(len);
+    A.setRandom();
+    Eigen::VectorXd B(2*A.size());
+    _logger->info("A: ++++++++++++++");
+    B.segment(0, A.size()) = A;
+    _logger->info("A: part A++++++++++++++");
+    B.segment(A.size(), A.size()) = A;
+    _logger->info("A: part B++++++++++++++");
     // try{
     //     _logger->error("meet error...");
     //     throw std::runtime_error("test error");

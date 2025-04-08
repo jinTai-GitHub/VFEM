@@ -768,7 +768,7 @@ void OctreeVFEMmpi::pushBackTriplet(OcTreeCell *cellPtr, std::vector<Eigen::Trip
     uint64_t matSize;
     uint64_t sysRow,sysCol;
     cellEC  = this->materials[this->TOTAL][cellPtr->totalIndex];
-    assert(cellEC.real()<1e50);
+    assert(cellEC.real()<1e50 || "cellEC is too large, is Error?");
     cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);
     matSize = cellMatFT.cols();
     coeff_mEC = mu*cellEC;//单元信息
@@ -2037,10 +2037,16 @@ void OctreeVFEMmpi::setlambda(double lambda_m, double lambda_diff1_x, double lam
 double OctreeVFEMmpi::operator()(const Eigen::VectorXcd& x,const std::vector<Eigen::VectorXcd> &xRefVec,const std::vector<double> &lambdas, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes,  Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::VectorXcd &grad_x, Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx, std::vector<double> &phiOfEachObjFunc, std::vector<Eigen::VectorXcd> &grad_xOfEachObjFunc)
 {
     assert(lambdas.size()==4);//4个正则化因子
-    
     //将模型ln(X)转化为x
     this->logger->info("convert Model ln(x) to x...");
     Eigen::VectorXcd vecEC = this->lnEC2EC(x);
+//check vecEC, should be in range 
+    for(int i=0;i<this->modelSize;i++){
+        if (vecEC(i).real()<this->minSigma) this->logger->warn("vecEC({}) is less than minSigma({})", i, this->minSigma);
+        if(vecEC(i).real()>this->maxSigma) this->logger->warn("vecEC({}) is greater than maxSigma({})", i, this->maxSigma);
+        assert(!vecEC(i).real()<this->minSigma || "vecEC is less than minSigma");
+        assert(!vecEC(i).real()>this->maxSigma || "vecEC is greater than maxSigma");
+    }
     Eigen::VectorXcd vec_EC_partial_lnEC = this->EC_partial_lnEC(x);
     // set model;
     this->logger->info("set new model...");

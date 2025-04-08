@@ -258,9 +258,9 @@ inline void ParallelMumpsSolver<Scalar>::setRhs(EigenDenseMatrix &rhs){
     this->icntl[20] =0; // 0: in dense format
     this->icntl[21] =0; // 0: the solution vector is assembled and stored in the structure component RHS
     // local_rhs_= rhs; // eigen copy()
-    mumps_struct_.nrhs = local_rhs_.cols(); //待求解的右端向量个数
-    mumps_struct_.lrhs = local_rhs_.rows(); //每个右端向量的长度
-    mumps_struct_.rhs  = local_rhs_.data(); //指向右端向量
+    mumps_struct_.nrhs = rhs.cols(); //待求解的右端向量个数
+    mumps_struct_.lrhs = rhs.rows(); //每个右端向量的长度
+    mumps_struct_.rhs  = rhs.data(); //指向右端向量
 }
 
 template <typename Scalar>
@@ -270,9 +270,9 @@ inline void ParallelMumpsSolver<Scalar>::setRhs(Eigen::Map<EigenDenseMatrix> rhs
     this->icntl[20] =0; // 0: in dense format
     this->icntl[21] =0; // 0: the solution vector is assembled and stored in the structure component RHS
     // local_rhs_= rhs; // eigen copy()
-    mumps_struct_.nrhs = local_rhs_.cols(); //待求解的右端向量个数
-    mumps_struct_.lrhs = local_rhs_.rows(); //每个右端向量的长度
-    mumps_struct_.rhs  = local_rhs_.data(); //指向右端向量
+    mumps_struct_.nrhs = rhs.cols(); //待求解的右端向量个数
+    mumps_struct_.lrhs = rhs.rows(); //每个右端向量的长度
+    mumps_struct_.rhs  = rhs.data(); //指向右端向量
 }
 
 template <typename Scalar>
@@ -296,19 +296,19 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
         // strcpy(mumps_struct_.ooc_prefix, "mumps_temp_");
         this->log(spdlog::level::info, "n >800000 || nnz > 10000000, Out-of-core factorization and solve phases.");
         // this->log(spdlog::level::info, "    files in {}/job_pyCall_", MUMPSTempDataFile);
-        mumps_struct_.icntl[22] = 1; // Out-of-core factorization and solve phases.
-        mumps_struct_.icntl[32] = 1; // performs the forward elimination during the factorization (JOB=2).
+        this->icntl[22] = 1; // Out-of-core factorization and solve phases.
+        this->icntl[32] = 1; // performs the forward elimination during the factorization (JOB=2).
     }; // 只在主进程上设置矩阵
-    mumps_struct_.icntl[1]=-1; 
-    mumps_struct_.icntl[2]=-1; 
-    mumps_struct_.icntl[3]=-1; 
-    mumps_struct_.icntl[4]=4;//infomation output
-    mumps_struct_.icntl[5]=0; //(default)assembled format. input Matrix is assembled
-    mumps_struct_.icntl[18]=0; //the input matrix is centralized on the host
+    this->icntl[1]=-1; 
+    this->icntl[2]=-1; 
+    this->icntl[3]=-1; 
+    this->icntl[4]=4;//infomation output
+    this->icntl[5]=0; //(default)assembled format. input Matrix is assembled
+    this->icntl[18]=0; //the input matrix is centralized on the host
     /* Call the MUMPS package (analyse, factorization and solve). */
-    mumps_struct_.icntl[28]=2;//0:auto; 1:sequential computation; 2:parallel computation
-    mumps_struct_.icntl[29]=2;//0:auto; 1:PT-SCOTCH; 2:ParMetis
-    mumps_struct_.icntl[16]=0;//设置线程数量，设置为0是自动设置
+    this->icntl[28]=2;//0:auto; 1:sequential computation; 2:parallel computation
+    this->icntl[29]=2;//0:auto; 1:PT-SCOTCH; 2:ParMetis
+    this->icntl[16]=0;//设置线程数量，设置为0是自动设置
     if (my_rank_==0) {this->log(spdlog::level::info, "MUMPS: Analyzing...");};
     mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::ANALYSIS);
     MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
@@ -321,8 +321,8 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
     // 根据返回的错误进行处理 INFOG(1)=-9
     int COUNT_INFOG0_9 = 0;//INFOG(1)=-9, try to increase ICNTL(14),
     while (mumps_struct_.infog[0]==-9 && COUNT_INFOG0_9 < 5) {//通过增大ICNTL(14) (最大5次)的值可能有帮助 解决 infog[0]=-9
-        mumps_struct_.icntl[14] = mumps_struct_.icntl[14] * 2;
-        if (my_rank_ == 0) this->log(spdlog::level::warn, "MUMPS job=2 factorising... error: INFOG(1)=-9, try to increase ICNTL(14) to {}", mumps_struct_.icntl[14]);
+        this->icntl[14] = this->icntl[14] * 2;
+        if (my_rank_ == 0) this->log(spdlog::level::warn, "MUMPS job=2 factorising... error: INFOG(1)=-9, try to increase ICNTL(14) to {}", this->icntl[14]);
         mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::FACTORLIZE); //re-factorize-1
         MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);//re-factorize-2
         this->is_factorized_ = this->checkJOBstate();//re-factorize-3
@@ -334,7 +334,6 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
 template <typename Scalar>
 inline bool ParallelMumpsSolver<Scalar>::solve(){
     assert(this->is_analyzed_ && this->is_factorized_); // 分析、分解阶段必须成功
-    if (my_rank_==0) {this->log(spdlog::level::info, "MUMPS: Solving...");};
     mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::SOLVE);
     MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
     this->is_solved_ = this->checkJOBstate();

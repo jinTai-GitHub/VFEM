@@ -45,7 +45,7 @@ if __name__ == "__main__":
     # Read the data
     parser = ArgumentParser(description="Plot the observation data")
     parser.add_argument('--plot', action='store_true', help='plot the data')
-    parser.add_argument('--filename', type=str, default=r"E:\code_jintai\VFEM\tests\outs\reConstructedData\reconData_006.csv", help='the filename of the data')
+    parser.add_argument('--filename', type=str, default=r"E:\code_jintai\VFEM\tests\outs\reConstructedData\reconData_008.csv", help='the filename of the data')
     parser.add_argument('--plotContrast', action='store_true', help='plot the compared data')
     parser.add_argument('--filenameContrast', type=str, default=r"E:\code_jintai\VFEM\tests\outs\obj002_multi_obsData.csv", help='the filename of the data')
     args = parser.parse_args()
@@ -79,7 +79,7 @@ if __name__ == "__main__":
         cmap = mcolors.ListedColormap(newCmap[5:250])#截取(去掉太红太蓝的)
         xArr = np.linspace(-200,200,xSize)
         yArr = np.linspace(-200,200,ySize)
-        plotFreqID = 0
+        plotFreqID = 1
         plotVal1 = np.real(gridData[plotFreqID, :, :])
         plotVal2 = np.imag(gridData[plotFreqID, :, :])
         plotVal3 = np.real(gridDataContrast[plotFreqID, :, :])

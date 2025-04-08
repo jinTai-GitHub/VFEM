@@ -266,7 +266,7 @@ void evalInitLambda(std::vector<double> &listLambda, Eigen::SparseMatrix<COMPLEX
             matTrace+= listMatWxTWx[i].coeff(row,row);
         }
         //法方程左端项目一致 //Wx 的F 范数，就是WtW的迹的根号// 10是为了使反演前几次迭代模型权重更大
-        listLambda[i] = 1.0*matWyJ_Fnorm/std::sqrt(matTrace); 
+        listLambda[i] = listLambda[i]*matWyJ_Fnorm/std::sqrt(matTrace); //外部设置的lambda变成一个基于F范数比值倍数的值
         _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 \\lambda_{} = {:.4e}...", i, listLambda[i]);
     }
 }
@@ -319,8 +319,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     std::vector<Scalar> yResNorms, yRMSs, fxHistory;//记录全部迭代的残差模长和均方根误差
 
 /// 开始反演 inversion LOOP begin
-    _logger->info("Start Inversion...");
-
+    _logger->info("Start Inversion... x.size()={:d}", x.size());
 /// k=1 part1 第一次反演的时候需要先计算初始正则化因子权重
     _logger->info("初次反演参考模型为空(避免初始模型等于参考模型导致模型拟合差失效)...");
     std::vector<Eigen::VectorXcd> listVec_xRef_Init;
@@ -393,9 +392,9 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         double step_max = 1e20;
         double step=1.0; //一般来说。初始步长为1总是好的。
         double step_expand = 2.0;
-        Eigen::VectorXcd xOut;
-        _logger->info("线搜索步长 search now fx_0: {:.6e}, step_0:{:.6f}...", fx, step);
-        bool linSearchFlag= linSearchFlag = GSpp::LineSearchNocedalWright<COMPLEX128_t>::GSppLineSearch(objFunc, linearSearchParam, x, updateDx_k, step_max, step, step_expand, fx,  grad_x,  g_step,  xOut, _logger);
+        Eigen::VectorXcd xOut(x.size());
+        _logger->info("线搜索步长 search now fx_0: {:.6e}, step_0:{:.6f}... x.size()={:d}", fx, step, x.size());
+        bool linSearchFlag = GSpp::LineSearchNocedalWright<COMPLEX128_t>::GSppLineSearch(objFunc, linearSearchParam, x, updateDx_k, step_max, step, step_expand, fx,  grad_x,  g_step,  xOut, _logger);
 #endif
 /// 模型更新
         if(linSearchFlag){
@@ -428,7 +427,9 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         _logger->info("收敛性测试 数据拟合差 Convergence test -- \\phi_d function value ...");
         yResNorms.push_back(phiOfEachObjFunc[0]);
         const Scalar yRelaRMS = (yPred.array().abs()/yObs.array().abs()-1).pow(2).sum()/yObs.size();
+        _logger->info("yRelaRMS before push_back: {:.6e}", yRelaRMS);
         yRMSs.push_back(yRelaRMS);
+        _logger->info("yRelaRMS after push_back: {:.6e}", yRelaRMS);
         for (size_t i = 0; i < yRMSs.size(); i++)
         {
             _logger->info("收敛性测试 数据拟合差list: k:{:4d}, fx:{:.10e}, 0.5*|yRes|_2: {:.10e}, yRelaRMS: {:.6e}, ", i, fxHistory[i], yResNorms[i], yRMSs[i]);

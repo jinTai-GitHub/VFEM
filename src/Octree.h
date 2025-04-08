@@ -100,7 +100,7 @@ class OcTreeCell{
     /// @param Length 6
     void getNeighborCell(OcTreeCell** neighborNode, size_t Length);
     void setMetrialWithFunc(std::function<COMPLEX128_t(double, double, double)> metrialFunc);
-    void divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, uint64_t &minDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace);
+    void divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, uint64_t &minDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace, const int& insideMinDepth=-1);
     void subdivideWithDepthConstraint(uint64_t &maxDepth, uint64_t &minDepth, std::function<double(double, double, double)> depthOfLoc);
     void getTransFromMat(Eigen::SparseMatrix<double>& modifiedMat, std::vector<BinEdge*> &totalEdgesPtr);
     void getTransFromMat_new(Eigen::SparseMatrix<double>& modifiedMat, std::vector<BinEdge*> &totalEdgesPtr);
@@ -146,7 +146,7 @@ class Octree{
     void getNeighborNodes(OcTreeCell* &node, const uint64_t & depth, std::vector<OcTreeCell*>& neighborNodes);
     void subdivideByECcheck(const double ECtolerance, const uint64_t maxDepth, const uint64_t minDepth);
     void subdivideBalanced();
-    void subdivideWithMetralFunc(uint64_t MaxDepth, uint64_t innerDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace);
+    void subdivideWithMetralFunc(uint64_t MaxDepth, uint64_t innerDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace, const int& insideMinDepth=-1);
     void subdivideWithDepthConstraint(std::function<double(double, double, double)> depthOfLoc);
     void saveToFile_csv(std::string filename);
 

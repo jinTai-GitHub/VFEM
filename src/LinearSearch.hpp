@@ -226,7 +226,6 @@ public:
             _logger->info("LinSearch: Bracketing Phase :'step' must be positive");
             throw std::invalid_argument("'step' must be positive");
         }
-            
 
         if (param.linesearch != LINESEARCH_BACKTRACKING_STRONG_WOLFE){
             _logger->info("LinSearch: Bracketing Phase :'param.linesearch' must be 'LINESEARCH_BACKTRACKING_STRONG_WOLFE' for LineSearchNocedalWright");
@@ -282,7 +281,7 @@ public:
         int iter = 0;
         for (;;)
         {
-            _logger->info("LinSearch: Bracketing Phase evaluate: iter:{}, fx and dg at step:{}",iter, step);
+            _logger->info("LinSearch: Bracketing Phase evaluate: iter:{}, fx and dg at step:{}, xp.size()={}, drt.size()={}", iter, step, xp.size(), drt.size());
             // Evaluate the current step size
             x.noalias() = xp + step * drt;
             fx = f(x, grad, drt, dg);

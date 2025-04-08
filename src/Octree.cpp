@@ -380,7 +380,7 @@ void OcTreeCell::setMetrialWithFunc(std::function<COMPLEX128_t(double, double, d
     }//endif
 }
 
-void OcTreeCell::divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, uint64_t &minDepth, COMPLEX128_t metrial,double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace)
+void OcTreeCell::divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, uint64_t &minDepth, COMPLEX128_t metrial,double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace, const int& insideMinDepth)
 {
     // lenToOuterFace 调用返回值小于0即该点位于内部，大于0即该点位于外部
     //objRangePtr 为物体范围数组[xmin,xmax,ymin,ymax,zmin,zmax]，
@@ -390,7 +390,7 @@ void OcTreeCell::divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, 
     // if(this->depth >= MaxDepth) return;//若本单元深度已经达到最大深度且8个节点全处于内部，则不再细分直接返回
     if(!this->isLeaf()){//如果不是叶子，处理子节点，然后返回
         for (int i = 0; i < 8; ++i) {
-            this->childrenPtr[i]->divideWithMetralFunc(MaxDepth,innerDepth, minDepth, metrial, inRangePtr, rangeLen, lenToOuterFace);
+            this->childrenPtr[i]->divideWithMetralFunc(MaxDepth,innerDepth, minDepth, metrial, inRangePtr, rangeLen, lenToOuterFace, insideMinDepth);
         }//endfor
         return;//本单元已经细分，直接返回
     }//endif
@@ -418,12 +418,15 @@ void OcTreeCell::divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, 
         if(shouldDivide){//需要细分
             this->subdivide(MaxDepth, minDepth);
             for (int i = 0; i < 8; ++i) {
-                this->childrenPtr[i]->divideWithMetralFunc(MaxDepth,innerDepth, minDepth, metrial, inRangePtr, rangeLen, lenToOuterFace);
+                this->childrenPtr[i]->divideWithMetralFunc(MaxDepth,innerDepth, minDepth, metrial, inRangePtr, rangeLen, lenToOuterFace, insideMinDepth);
             }//endfor
         }else{//不需要细分
             //本单元的8个子节点都在内部，直接赋值
             if (centerIsInside)this->metrial = metrial;
-            // if ((MaxDepth-2)>this->depth && centerIsInside) this->subdivide((MaxDepth-2), innerDepth);//(内部细分到指定深度？)
+            //(内部细分到指定深度？)
+            if (insideMinDepth>=0 && this->depth < insideMinDepth){//default value is -1
+                this->subdivide(MaxDepth, insideMinDepth);
+            }
         }//endif
 
         // //可能相交，该区域至少一个角点在本单元内部，最多就是全部在单元内部
@@ -962,10 +965,10 @@ void Octree::subdivideBalanced(){
         }//endfor 遍历全部叶子节点
     }//endWhile
 }
-void Octree::subdivideWithMetralFunc(uint64_t MaxDepth,uint64_t innerDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace)
+void Octree::subdivideWithMetralFunc(uint64_t MaxDepth,uint64_t innerDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace, const int& insideMinDepth)
 {
     MaxDepth = MaxDepth <= this->maxDepth ? MaxDepth:this->maxDepth;
-    this->root->divideWithMetralFunc(MaxDepth, innerDepth, this->minDepth, metrial, inRangePtr, rangeLen,  lenToOuterFace);
+    this->root->divideWithMetralFunc(MaxDepth, innerDepth, this->minDepth, metrial, inRangePtr, rangeLen,  lenToOuterFace, insideMinDepth);
 }
 void Octree::subdivideWithDepthConstraint(std::function<double(double, double, double)> depthOfLoc)
 {
