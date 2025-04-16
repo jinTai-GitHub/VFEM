@@ -1,0 +1,180 @@
+
+***********CONTROL PARAMETERS (ICNTL)**************
+
+ICNTL(1)   Output stream for error messages        =         6
+ICNTL(2)   Output stream for diagnostic messages   =         1
+ICNTL(3)   Output stream for global information    =         6
+ICNTL(4)   Level of printing                       =         4
+ICNTL(5)   Matrix format                           =         0
+ICNTL(6)   Maximum transversal                     =         7
+ICNTL(7)   Ordering                                =         7
+ICNTL(13)  Parallel root (0=on, 1=off)             =         0
+ICNTL(15)  Analysis by block                       =         0
+ICNTL(18)  Distributed matrix                      =         0
+ICNTL(19)  Schur option ( 0=off,else=on )          =         0
+ICNTL(22)  Out-of-core option (1=on, off otherwise)=         0
+ICNTL(48)  Tree based multithreading               =         1
+ICNTL(58)  Symbolic factorization option           =         2
+ICNTL(14)  Percent of memory increase              =        20
+ICNTL(56)  Null space functionality                =         0
+L U Solver for unsymmetric matrices
+Type of parallelism: Working host
+
+ ****** ANALYSIS STEP ********
+
+ ... Structural symmetry (in percent)=   53
+ Average density of rows/columns =    2
+ Estimated INTEGER space for factors         :              40
+ INFO(3), est. real space to store factors   :             100
+ Estimated number of entries in factors      :             100
+ Current value of space relaxation parameter :              20
+ Estimated size of IS (In Core factorization):             120
+ Estimated size of S  (In Core factorization):            2540
+ Estimated size of S  (OOC factorization)    :            2540
+
+ MEMORY ESTIMATIONS ... 
+ Estimations with standard Full-Rank (FR) factorization:
+ Estimated space in MBytes for IC factorization   (INFO(15)):               0
+
+***********CONTROL PARAMETERS (ICNTL)**************
+
+ICNTL(1)   Output stream for error messages        =         6
+ICNTL(2)   Output stream for diagnostic messages   =         1
+ICNTL(3)   Output stream for global information    =         6
+ICNTL(4)   Level of printing                       =         4
+ICNTL(5)   Matrix format                           =         0
+ICNTL(6)   Maximum transversal                     =         7
+ICNTL(7)   Ordering                                =         7
+ICNTL(13)  Parallel root (0=on, 1=off)             =         0
+ICNTL(15)  Analysis by block                       =         0
+ICNTL(18)  Distributed matrix                      =         0
+ICNTL(19)  Schur option ( 0=off,else=on )          =         0
+ICNTL(22)  Out-of-core option (1=on, off otherwise)=         0
+ICNTL(48)  Tree based multithreading               =         1
+ICNTL(58)  Symbolic factorization option           =         2
+ICNTL(14)  Percent of memory increase              =        20
+ICNTL(56)  Null space functionality                =         0
+
+***********CONTROL PARAMETERS (ICNTL)**************
+
+ CNTL(1)   Threshold for numerical pivoting        =     -0.1000D+01
+ CNTL(3)   Threshold to detect singularities       =      0.0000D+00
+ CNTL(4)   Threshold for static pivoting           =     -0.1000D+01
+ CNTL(5)   Fixation for null pivots                =      0.0000D+00
+ CNTL(7)   Dropping threshold for BLR compression  =      0.0000D+00
+ICNTL(1)   Output stream for error messages        =         6
+ICNTL(2)   Output stream for diagnostic messages   =         1
+ICNTL(3)   Output stream for global information    =         6
+ICNTL(4)   Level of printing                       =         4
+ICNTL(8)   Scaling strategy                        =        77
+ICNTL(14)  Percent of memory increase              =        20
+ICNTL(24)  Null pivot detection (0=off)            =         0
+ICNTL(31)  Discard factors (0=off, else=on)        =         0
+ICNTL(32)  Forward elimination during facto (0=off)=         0
+ICNTL(33)  Compute determinant (0=off)             =         0
+ICNTL(35)  Block Low Rank (BLR, 0=off >0=on)       =         0
+ICNTL(36)  BLR variant                             =         0
+ICNTL(49)  Compact workarray S (end of facto.)     =         0
+ICNTL(56)  Null space functionality                =         0
+
+
+****** FACTORIZATION STEP ********
+
+
+ Allocated buffers
+ ------------------
+ Size of reception buffer in bytes ...... =       140000
+ Size of async. emission buffer (bytes).. =       140012
+ Small emission buffer (bytes) .......... =           20
+ STATISTICS PRIOR NUMERICAL FACTORIZATION ...
+ Size of internal working array S           =            2540
+ Size of internal working array IS          =             120
+ Minimum (ICNTL(14)=0) size of S            =            2100
+ Minimum (ICNTL(14)=0) size of IS           =              60
+ Real space for original matrix             =              19
+ Integer space for original matrix          =              19
+ INFO(3) Real space for factors (estimated) =             100
+ INFO(4) Integer space for factors (estim.) =              40
+ Maximum frontal size (estimated)           =              10
+
+ Start factorization with total estimated flops (RINFOG(1))                         =  6.150D+02
+
+ LEAVING FACTORIZATION PHASE WITH ...
+ INFO (1)                                      =              0
+  --- (2)                                      =              0
+           Number of nodes in the tree         =              1
+ INFO (9)  Real space for factors              =            100
+  --- (10) Integer space for factors           =             40
+  --- (11) Maximum size of frontal matrices    =             10
+  --- (12) Number of off diagonal pivots       =              0
+  --- (13) Number of delayed pivots            =              0
+  --- (14) Number of memory compresses         =              0
+ RINFO(2)  Operations during node assembly     = 0.000D+00
+ -----(3)  Operations during node elimination  = 6.150D+02
+ ** Eff. min. Space MBYTES for facto             (INFO(16)):           0
+
+***********CONTROL PARAMETERS (ICNTL)**************
+
+ CNTL(1)   Threshold for numerical pivoting        =     -0.1000D+01
+ CNTL(3)   Threshold to detect singularities       =      0.0000D+00
+ CNTL(4)   Threshold for static pivoting           =     -0.1000D+01
+ CNTL(5)   Fixation for null pivots                =      0.0000D+00
+ CNTL(7)   Dropping threshold for BLR compression  =      0.0000D+00
+ICNTL(1)   Output stream for error messages        =         6
+ICNTL(2)   Output stream for diagnostic messages   =         1
+ICNTL(3)   Output stream for global information    =         6
+ICNTL(4)   Level of printing                       =         4
+ICNTL(8)   Scaling strategy                        =        77
+ICNTL(14)  Percent of memory increase              =        20
+ICNTL(24)  Null pivot detection (0=off)            =         0
+ICNTL(31)  Discard factors (0=off, else=on)        =         0
+ICNTL(32)  Forward elimination during facto (0=off)=         0
+ICNTL(33)  Compute determinant (0=off)             =         0
+ICNTL(35)  Block Low Rank (BLR, 0=off >0=on)       =         0
+ICNTL(36)  BLR variant                             =         0
+ICNTL(49)  Compact workarray S (end of facto.)     =         0
+ICNTL(56)  Null space functionality                =         0
+
+***********CONTROL PARAMETERS (ICNTL)**************
+
+ICNTL(1)   Output stream for error messages        =         6
+ICNTL(2)   Output stream for diagnostic messages   =         1
+ICNTL(3)   Output stream for global information    =         6
+ICNTL(4)   Level of printing                       =         4
+ICNTL(9)   Solve A x=b (1) or A'x = b (else)       =         1
+ICNTL(10)  Max steps iterative refinement          =         0
+ICNTL(11)  Error analysis (1=all,2=some,else=off)  =         0
+ICNTL(20)  Den.(0)/sparse(1,2,3)/dist.(10,11) RHS  =         0
+ICNTL(21)  Gathered (0) or distributed(1) solution =         0
+ICNTL(26)  Solution step                           =         0
+
+
+ ****** SOLVE & CHECK STEP ********
+
+
+
+ LEAVING SOLVE (DMUMPS_SOL_C) WITH
+ RHS (internal, first column)
+   2.992665D+02  8.083512D+01  3.247123D+02  3.235523D+02  3.235523D+02
+   3.235523D+02  3.235523D+02  3.235523D+02  3.114194D+02  2.879076D+02
+ 
+ Local statistics
+ Time to build/scatter RHS        =       0.000122
+ Time in solution step (fwd/bwd)  =       0.000525
+  .. Time in forward (fwd) step   =          0.000246
+  .. Time in backward (bwd) step  =          0.000085
+ Time to gather solution(cent.sol)=       0.000014
+ Time for distributed solution    =       0.000000
+
+***********CONTROL PARAMETERS (ICNTL)**************
+
+ICNTL(1)   Output stream for error messages        =         6
+ICNTL(2)   Output stream for diagnostic messages   =         1
+ICNTL(3)   Output stream for global information    =         6
+ICNTL(4)   Level of printing                       =         4
+ICNTL(9)   Solve A x=b (1) or A'x = b (else)       =         1
+ICNTL(10)  Max steps iterative refinement          =         0
+ICNTL(11)  Error analysis (1=all,2=some,else=off)  =         0
+ICNTL(20)  Den.(0)/sparse(1,2,3)/dist.(10,11) RHS  =         0
+ICNTL(21)  Gathered (0) or distributed(1) solution =         0
+ICNTL(26)  Solution step                           =         0

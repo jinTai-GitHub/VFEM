@@ -2,47 +2,70 @@
 #include <fstream>
 #include <cassert>
 #include <cmath>
-#include "../src/Octree.cpp"
-#include "../src/OctreeVFEMmpi.cpp"
-#include "test_inversion.hpp"
+// #include "../src/Octree.cpp"
+// #include "../src/OctreeVFEMmpi.cpp"
+// #include "test_inversion.hpp"
+#include "../src/include/libSolverMUMPS/MUMPSpp.h"
+#include "../src/base.h"
 
 bool testSolver(){
     static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
-    
     int rank,size;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
-    Eigen::SparseMatrix<COMPLEX128_t> spMat(10, 10);
+    Eigen::SparseMatrix<double> spMat(10, 10);
     spMat.reserve(Eigen::VectorXi::Constant(10, 2)); // 每行预分配2个非零元素
-    spMat.coeffRef(0, 0) = 130.902;
-    spMat.coeffRef(1, 1) = 186.803;
-    spMat.coeffRef(2, 2) = 186.803;
-    spMat.coeffRef(3, 3) = 186.803;
-    spMat.coeffRef(4, 4) = 186.803;
-    spMat.coeffRef(5, 5) = 186.803;
-    spMat.coeffRef(6, 6) = 186.803;
-    spMat.coeffRef(7, 7) = 186.803;
-    spMat.coeffRef(8, 8) = 186.803;
-    spMat.coeffRef(9, 9) = 130.902;
-    spMat.coeffRef(0, 1) = 55.9017;
-    spMat.coeffRef(1, 2) = 55.9017;
-    spMat.coeffRef(2, 3) = 55.9017;
-    spMat.coeffRef(3, 4) = 55.9017;
-    spMat.coeffRef(4, 5) = 55.9017;
-    spMat.coeffRef(5, 6) = 55.9017;
-    spMat.coeffRef(6, 7) = 55.9017;
-    spMat.coeffRef(7, 8) = 55.9017;
-    spMat.coeffRef(8, 9) = 55.9017;
+    double valueA= -55.9017, valueB = 130.902, valueC = 186.803;
+    double value_AA = -1, value_BB = 1, value_CC = 2;
 
+    spMat.coeffRef(0, 0) = value_BB;
+    spMat.coeffRef(9, 9) = value_BB;
+    spMat.coeffRef(1, 1) = value_CC;
+    spMat.coeffRef(2, 2) = value_CC;
+    spMat.coeffRef(3, 3) = value_CC;
+    spMat.coeffRef(4, 4) = value_CC;
+    spMat.coeffRef(5, 5) = value_CC;
+    spMat.coeffRef(6, 6) = value_CC;
+    spMat.coeffRef(7, 7) = value_CC;
+    spMat.coeffRef(8, 8) = value_CC;
+    
+    spMat.coeffRef(0, 1) = value_AA;
+    spMat.coeffRef(1, 2) = value_AA;
+    spMat.coeffRef(2, 3) = value_AA;
+    spMat.coeffRef(3, 4) = value_AA;
+    spMat.coeffRef(4, 5) = value_AA;
+    spMat.coeffRef(5, 6) = value_AA;
+    spMat.coeffRef(6, 7) = value_AA;
+    spMat.coeffRef(7, 8) = value_AA;
+    spMat.coeffRef(8, 9) = value_AA;
 
-    MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, true);//创建求解器实例//全部的processor都需要创建
+    Eigen::SparseMatrix<double> spMat2(10, 10);
+    // spMat2 = spMat.transpose();
+    // spMat2 += spMat;
+    spMat2 = spMat;
+    Eigen::VectorXd b(10), x(10);
+    b << valueA, valueB, valueC, valueC, valueC, valueC, valueC, valueC, valueC, valueC;
+    if (rank==0) _logger->info("Eigen LU...");
+    Eigen::SparseLU<Eigen::SparseMatrix<double>, Eigen::COLAMDOrdering<int> >   solver;
+    solver.analyzePattern(spMat2); 
+    solver.factorize(spMat2); 
+    x = solver.solve(b);
+    if (rank==0) _logger->info("Eigen LU finished...");
+    MUMPSpp::ParallelMumpsSolver<double> mumpsSolver(MPI_COMM_WORLD, 0, 1); //创建求解器实例//全部的processor都需要创建
+    mumpsSolver.set_logger(_logger);
     if (rank==0){
         _logger->info("testSolver...");
-        mumpsSolver.sparseMatrix = spMat.triangularView<Eigen::Upper>();
-        mumpsSolver.analysisAndFactorization();//step 01 // eq01 eq02
+        std::cout<<spMat2<<std::endl;
+        mumpsSolver.setMatrix(spMat2);
+        mumpsSolver.setRhs(Eigen::Map<Eigen::MatrixXd>(b.data(), b.size(), 1));
+        mumpsSolver.analyzeAndFactorize();//step 01 // eq01 eq02
+        mumpsSolver.solve();//step 03 // eq03
         _logger->info("testSolver... finished");
+        std::cout<<x.transpose()<<std::endl;
+        std::cout<<b.transpose()<<std::endl;    
     }else{
-        mumpsSolver.analysisAndFactorization();//step 01 // eq01 eq02
+        mumpsSolver.analyzeAndFactorize();//step 01 // eq01 eq02
+        mumpsSolver.solve(); //step 03 // eq03
     }
     
     return true;

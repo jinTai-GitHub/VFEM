@@ -236,6 +236,11 @@ inline void ParallelMumpsSolver<Scalar>::setMatrix(const EigenSparseMatrix &mat)
     mumps_struct_.irn = row_indices_.data();
     mumps_struct_.jcn = col_indices_.data();
     mumps_struct_.a = values_.data();
+
+    this->log(spdlog::level::info, "Matrix set with {} or {} non-zeros, {} rows, {} columns",
+    values_.size(), mat.nonZeros(), mat.rows(), mat.cols());
+    this->log(spdlog::level::info, "irn_last={}, jcn_last={}, a_last={}", mumps_struct_.irn[mumps_struct_.nnz-1], mumps_struct_.jcn[mumps_struct_.nnz-1], mumps_struct_.a[mumps_struct_.nnz-1]);
+
     // this->log(spdlog::level::info, "Matrix set with {} non-zeros", values_.size());
 }
 
@@ -299,15 +304,18 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
         this->icntl[22] = 1; // Out-of-core factorization and solve phases.
         this->icntl[32] = 1; // performs the forward elimination during the factorization (JOB=2).
     }; // 只在主进程上设置矩阵
-    this->icntl[1]=-1; 
-    this->icntl[2]=-1; 
-    this->icntl[3]=-1; 
-    this->icntl[4]=4;//infomation output
+    
+    
+    this->icntl[1]=6; //<=0 : no printing 6:
+    this->icntl[2]=1; //<=0 : no printing
+    this->icntl[3]=6; //<=0 : no printing
+    this->icntl[4]=4;//infomation output intel 1~4
+
     this->icntl[5]=0; //(default)assembled format. input Matrix is assembled
     this->icntl[18]=0; //the input matrix is centralized on the host
     /* Call the MUMPS package (analyse, factorization and solve). */
-    this->icntl[28]=2;//0:auto; 1:sequential computation; 2:parallel computation
-    this->icntl[29]=2;//0:auto; 1:PT-SCOTCH; 2:ParMetis
+    this->icntl[28]=0;//0:auto; 1:sequential computation; 2:parallel computation
+    this->icntl[29]=0;//0:auto; 1:PT-SCOTCH; 2:ParMetis
     this->icntl[16]=0;//设置线程数量，设置为0是自动设置
     if (my_rank_==0) {this->log(spdlog::level::info, "MUMPS: Analyzing...");};
     mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::ANALYSIS);
