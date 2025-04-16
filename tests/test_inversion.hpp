@@ -19,20 +19,20 @@ double example_GN(const Eigen::VectorXcd& x, Eigen::VectorXcd& yPred, Eigen::Vec
     matJacobi *= 2.0;
     return f;
 }
-void test_gaussNewton(){
-    int n=10;
-    Eigen::VectorXcd x = Eigen::VectorXcd::Zero(n);
-    Eigen::VectorXcd yObs(n);
-    for(int i = 0; i < n; i++)
-        yObs[i] = i;
-    Eigen::VectorXcd yPred, yRes;
-    double fmim;
-    int niter =GaussNewtonInv(example_GN, fmim, x, yObs, yPred, yRes);
-    std::cout << "Gauss-Newton:"<< std::endl;
-    std::cout << "  x: " << x.real().transpose() << std::endl;
-    std::cout << "  f(x): " << fmim << std::endl;
-    std::cout << "  iterations: " << niter << std::endl;
-};
+// void test_gaussNewton(){
+//     int n=10;
+//     Eigen::VectorXcd x = Eigen::VectorXcd::Zero(n);
+//     Eigen::VectorXcd yObs(n);
+//     for(int i = 0; i < n; i++)
+//         yObs[i] = i;
+//     Eigen::VectorXcd yPred, yRes;
+//     double fmim;
+//     int niter =GaussNewtonInv(example_GN, fmim, x, yObs, yPred, yRes);
+//     std::cout << "Gauss-Newton:"<< std::endl;
+//     std::cout << "  x: " << x.real().transpose() << std::endl;
+//     std::cout << "  f(x): " << fmim << std::endl;
+//     std::cout << "  iterations: " << niter << std::endl;
+// };
 
 double example_LBFGS(const Eigen::VectorXd& x, Eigen::VectorXd& grad)
 {

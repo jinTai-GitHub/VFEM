@@ -24,7 +24,6 @@
 #include "LBFGS.hpp" //LBFGS库 /EHsc启用异常处理
 #include "include/libSolverMUMPS/solverMUMPS.cpp"
 #include "include/libSolverMUMPS/MUMPSEigen3.h"
-#include "include/csrch/dcsrch.h"
 typedef std::complex<double> COMPLEX128_t;
 
 //牛顿反演, 
@@ -122,108 +121,6 @@ void GaussNewtonInvOnce(Eigen::SparseMatrix<COMPLEX128_t> &matJacobi, Eigen::Vec
     NewtonInvOnce_MPI_host(matHessienUPVIEW, vecNegativeGrad, vecUpdateDx_k, true, false);
 } 
 
-class lsParam{
-    public:
-        int max_linesearch;//线搜索迭代次数
-        double ftol; // 函数值收敛容差
-        double gtol; // 导数值收敛容差
-        double xtol; // 自变量收敛容差
-        double stpmin; //最小非负步长
-        double stpmax; //最大非负步长
-        int isave[2]; // 保存中间变量的数组
-        double dsave[13];// 保存中间变量的数组
-        char task[60]; // 线搜索任务标志
-        char ls_loopFG[3];// 线搜索标志
-        void reset_ls(){
-            strcpy(this->task, "START"); // 初始化任务标志，运行时会初始化isave，dsave
-            strcpy(this->ls_loopFG, "XX");//不能等于"FG"
-        }
-        lsParam(){
-            this->max_linesearch =10;
-            this->ftol = 1e-10; 
-            this->gtol = 1e-10; 
-            this->xtol = 1e-10; 
-            this->stpmin = 1e-20; 
-            this->stpmax = 1e20;
-            this->reset_ls();
-        };
-        bool isFG_DCSRCH(){
-            strncpy_s(this->ls_loopFG, sizeof(this->ls_loopFG), this->task, _TRUNCATE);//_TRUNCATE用来截断
-            if (strcmp(this->ls_loopFG, "FG") == 0){
-                return true;
-            }else{
-                return false;
-            }
-        }
-};
-
-/// @brief 
-/// @tparam Foo 函数返回值类型，与Scalar一致，默认为double
-/// @tparam Scalar 目标函数返回值类型，默认为double
-/// @param objFunc 目标函数f = objFunc(x, yPred, yRes, matJacobi, grad_x), 根据
-/// @param fx f(x) = objFunc(x, yPred, yRes, matJacobi, grad_x)
-/// @param x Eigen::VectorXcd 模型参数
-/// @param yObs y观测值
-/// @param yPred y在x模型处的预测值
-/// @param yRes 残差
-/// @return 反演迭代次数
-template <typename Foo, typename Scalar=double>
-int GaussNewtonInv(Foo &objFunc, Scalar &fx, Eigen::VectorXcd& x, Eigen::VectorXcd& yObs, Eigen::VectorXcd& yPred, Eigen::VectorXcd& yRes){
-    Eigen::SparseMatrix<COMPLEX128_t> matJacobi(yObs.size(), x.size()); //雅可比矩阵
-    Eigen::VectorXcd updateDx_k(x.size());//更新方向
-    Eigen::VectorXcd grad_x(x.size()); //初始点f对x的导数值 grad_x = matJacobi.adjoint()*yRes;
-    double g_step; //目标函数对步长step的导数值
-    //反演迭代
-    lsParam lsParam;
-    double stp;//线搜索步长
-    int max_iterations = 100;
-    //CONV test    
-    int fpast = 2; //记录前past次迭代的目标函数值
-    std::vector<Scalar> m_fx;//记录前past次迭代的目标函数值
-    m_fx.reserve(fpast);
-    Scalar m_gnorm; //梯度模长
-    Scalar epsilon = 1e-5; //CONV test 梯度
-    Scalar epsilon_rel = 1e-5;//CONV test 梯度
-    Scalar delta = 1e-5;//CONV test 函数值
-    //start Loop
-    for (int k=1; k<=max_iterations; k++){
-        //Func函数根据x计算 f 和 yPred, yRes, matJacobi, grad_x
-        fx = objFunc(x, yPred, yRes, matJacobi, grad_x);
-        GaussNewtonInvOnce(matJacobi, yRes, updateDx_k);
-        //初始点的导数值, 注意每一步必须为负的，要求必须是下降方向
-        //正常情况下g^T*p < 0是必定满足的，这里需要注意是因为用解析表达式计算了
-        g_step = grad_x.adjoint().dot(updateDx_k).real(); //g_step must < 0
-        //寻找步长stp
-        lsParam.reset_ls();
-        stp= 1.0;
-        for (int idx=0; idx<lsParam.max_linesearch;idx++){
-            //检测并更新步长
-            DCSRCH(&stp, &fx, &g_step, &lsParam.ftol, &lsParam.gtol, &lsParam.xtol, lsParam.task, &lsParam.stpmin, &lsParam.stpmax, lsParam.isave, lsParam.dsave);
-            //计算新步长处的目标函数值
-            if(lsParam.isFG_DCSRCH()){
-                fx = objFunc(x+stp*updateDx_k, yPred, yRes, matJacobi, grad_x);
-                g_step = grad_x.adjoint().dot(updateDx_k).real();
-            }else{
-                break;
-            }
-        }//end DCSRCH
-        x += stp*updateDx_k;
-        m_gnorm = grad_x.norm();
-        // Convergence test -- gradient
-        if (m_gnorm <= epsilon || m_gnorm <= epsilon_rel * x.norm())
-        {
-            return k;
-        }
-        // Convergence test -- objective function value
-        if (fpast > 0){
-            const Scalar fxd = m_fx[k % fpast];
-            if (k >= fpast && std::abs(fxd - fx) <= delta * std::max(std::max(abs(fx), abs(fxd)), Scalar(1)))
-                return k;
-            m_fx[k % fpast] = fx;
-        }
-    }//endInv
-    return max_iterations;
-}
 
 bool isRightDx(Eigen::VectorXcd& updateDx_k, Eigen::VectorXcd& grad_x, double& g_stepOut, double gama_dx_grad_angle_epsilon = M_PI*0.5 - 1e-3){
     static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
@@ -301,8 +198,6 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     double g_step; //目标函数对步长stp的导数值
 ///反演迭代以及收敛控制参数
 //反演迭代
-    lsParam lsParam;
-    lsParam.max_linesearch =5; //线搜索最大次数
     int max_iterations = 100;
 //CONV test    
     int fpast = 2; //记录前past次迭代的目标函数值
@@ -361,11 +256,39 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         //step 6 evaluate test1 & test2
         /// 公式有问题，先放着！！
 #else
+        Eigen::VectorXd lambdas(listLambda.size());
+        for (int i=0; i<listLambda.size(); i++){
+            lambdas[i] = listLambda[i];
+        }
         while(true){
             _logger->info("找更新方向 ShermanMorrisonWooduryInvOnceHost ...");
+            _logger->info("SWMSolver     lambda_address = {}", (int)&listLambda[0] );
             SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWy, listMatWxTWx, x,
                 (k==1)?listVec_xRef:listVec_xRef, listLambda); // k==1 时，x-xRef=0, 所以第一次不用xRef
             _logger->info("找更新方向 ShermanMorrisonWoodury : xnorm = {:.10e}, dir.Norm = {:.10e}...", x.norm(), updateDx_k.norm());
+            _logger->info("SWMSolver     lambda_address = {}", (int)&listLambda[0] );
+            for (auto lambda: listLambda){
+                if(std::isnan(lambda)){_logger->error("lambda is nan, {:.4e}", lambda);} 
+                else if (std::isinf(lambda)) { _logger->error("lambda is inf, {:.4e}", lambda);}
+                else    {
+                    double coeff1=0.1, coeff2=10.0, copylambda=lambda;
+                    _logger->trace("coeff: {}, {}, lambda is {:.4e}, {:.4e}, {:.4e}", coeff1, coeff2, lambda, (double)lambda*coeff1, (double)lambda*coeff2);
+                    _logger->trace("coeff: {}, {}, lambda is {:.4e}, {:.4e}, {:.4e}", coeff1, coeff2, copylambda, (double)coeff1*copylambda, (double)coeff2*copylambda);
+                }
+            }
+            for(int idx=0; idx<lambdas.size(); idx++){
+                lambdas[idx] = (double)idx;
+                if(std::isnan(lambdas[idx])){_logger->error("lambda is nan, {:.4e}", lambdas[idx]);}
+                else if (std::isinf(lambdas[idx])) { _logger->error("lambda is inf, {:.4e}", lambdas[idx]);}
+                else    {
+                    double coeff1=0.1, coeff2=10.0, copylambda=lambdas[idx];
+                    _logger->trace("coeff: {}, {}, lambda is {:.4e}, {:.4e}, {:.4e}", coeff1, coeff2, lambdas[idx], (double)lambdas[idx]*coeff1, (double)lambdas[idx]*coeff2);
+                }
+            }
+            double test_lambda = 1.0;
+            double coeff1=0.1, coeff2=10.0;
+            _logger->trace("coeff: {}, {}, lambda is {:.4e}, {:.4e}, {:.4e}", coeff1, coeff2, test_lambda, (double)test_lambda*coeff1, (double)test_lambda*coeff2);
+
             //检查更新方向是否为下降方向(g_step<0)
             if(isRightDx(updateDx_k, grad_x, g_step, gama_dx_grad_angle_epsilon)) {
                 updateDx_k = updateDx_k; // 模型更新// 令电导率为复电导率的绝对值
@@ -426,7 +349,10 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         fxHistory.push_back(fx);
         _logger->info("收敛性测试 数据拟合差 Convergence test -- \\phi_d function value ...");
         yResNorms.push_back(phiOfEachObjFunc[0]);
-        const Scalar yRelaRMS = (yPred.array().abs()/yObs.array().abs()-1).pow(2).sum()/yObs.size();
+
+        Eigen::VectorXd relaErr = (yPred.array().abs()-yObs.array().abs()) / (yObs.array().abs() + 1e-10*yObs.array().abs().mean());//相对误差
+        const Scalar yRelaRMS = relaErr.lpNorm<2>() / relaErr.size();//相对均方根误差
+        if(std::isnan(yRelaRMS) || std::isinf(yRelaRMS)) _logger->error("yRelaRMS is nan or inf!!!!!!!");
         _logger->info("yRelaRMS before push_back: {:.6e}", yRelaRMS);
         yRMSs.push_back(yRelaRMS);
         _logger->info("yRelaRMS after push_back: {:.6e}", yRelaRMS);
@@ -434,14 +360,14 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         {
             _logger->info("收敛性测试 数据拟合差list: k:{:4d}, fx:{:.10e}, 0.5*|yRes|_2: {:.10e}, yRelaRMS: {:.6e}, ", i, fxHistory[i], yResNorms[i], yRMSs[i]);
         }
-        if (std::abs(yRelaRMS)<= RMSepsilon)
+        if (yRelaRMS<= RMSepsilon)
         {
-            _logger->info("收敛性测试 通过 数据拟合差 RMSepsilon = {}, condition:  |yRelaRMS| <= RMSepsilon:{}", RMSepsilon, std::abs(yRelaRMS) <= RMSepsilon);
+            _logger->info("收敛性测试 通过 数据拟合差 RMSepsilon = {}, condition:  |yRelaRMS| <= RMSepsilon:{}", RMSepsilon, yRelaRMS <= RMSepsilon);
             return k;
         }
 ///更新迭代参数
 //lambda 应该逐渐变小、、暂时是这样
-        _logger->info("收敛性测试 未通过 数据拟合差 RMSepsilon = {:.4e}, condition:  |yRelaRMS| <= RMSepsilon:{}", RMSepsilon, std::abs(yRelaRMS) <= RMSepsilon);
+        _logger->info("收敛性测试 未通过 数据拟合差 RMSepsilon = {:.4e}, condition:  |yRelaRMS| <= RMSepsilon:{}", RMSepsilon, yRelaRMS <= RMSepsilon);
         if (k<10){//不要让模型权重一直降低，会导致海瑟矩阵太难求解了
             for (int i=0; i<listLambda.size(); i++){
                 _logger->info("模型权重降低:k={}, lambda_{:2d}: {:.6e}==>{:.6e}",k, i, listLambda[i], listLambda[i]*0.1);
