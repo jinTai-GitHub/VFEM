@@ -516,7 +516,7 @@ void test_Obj001_multiPtMPI_hostProcess_inversion(OctreeVFEMmpi &octree, bool is
         octree.logger->info("pEC imag: {},{},{},{},{}", tECplnEC[0].imag(), tECplnEC[1].imag(), tECplnEC[2].imag(), tECplnEC[3].imag(), tECplnEC[4].imag());
 #endif
         octree.logger->info("setlambda...");
-        octree.setlambda(1.0, 0.0, 0.0, 0.0);
+        octree.setlambda(1.0, 1.0, 1.0, 1.0);
         Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);
         octree.getModel(XReal);
         bool saveInvStep = true;

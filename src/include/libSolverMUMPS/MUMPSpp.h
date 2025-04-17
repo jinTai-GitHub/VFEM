@@ -237,9 +237,9 @@ inline void ParallelMumpsSolver<Scalar>::setMatrix(const EigenSparseMatrix &mat)
     mumps_struct_.jcn = col_indices_.data();
     mumps_struct_.a = values_.data();
 
-    this->log(spdlog::level::info, "Matrix set with {} or {} non-zeros, {} rows, {} columns",
-    values_.size(), mat.nonZeros(), mat.rows(), mat.cols());
-    this->log(spdlog::level::info, "irn_last={}, jcn_last={}, a_last={}", mumps_struct_.irn[mumps_struct_.nnz-1], mumps_struct_.jcn[mumps_struct_.nnz-1], mumps_struct_.a[mumps_struct_.nnz-1]);
+    // this->log(spdlog::level::info, "Matrix set with {} or {} non-zeros, {} rows, {} columns",
+    // values_.size(), mat.nonZeros(), mat.rows(), mat.cols());
+    // this->log(spdlog::level::info, "irn_last={}, jcn_last={}, a_last={}", mumps_struct_.irn[mumps_struct_.nnz-1], mumps_struct_.jcn[mumps_struct_.nnz-1], mumps_struct_.a[mumps_struct_.nnz-1]);
 
     // this->log(spdlog::level::info, "Matrix set with {} non-zeros", values_.size());
 }
@@ -306,9 +306,9 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
     }; // 只在主进程上设置矩阵
     
     
-    this->icntl[1]=6; //<=0 : no printing 6:
-    this->icntl[2]=1; //<=0 : no printing
-    this->icntl[3]=6; //<=0 : no printing
+    this->icntl[1]=-1; //<=0 : no printing 6:
+    this->icntl[2]=-1; //<=0 : no printing
+    this->icntl[3]=-1; //<=0 : no printing
     this->icntl[4]=4;//infomation output intel 1~4
 
     this->icntl[5]=0; //(default)assembled format. input Matrix is assembled
