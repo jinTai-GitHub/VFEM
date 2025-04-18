@@ -83,7 +83,10 @@ public:
     explicit ParallelMumpsSolver(const MPI_Comm &COMM = MPI_COMM_WORLD, const int &SYM=2, const int &PAR = 1);
     ~ParallelMumpsSolver();
     void initialize_mumps(const MPI_Comm &COMM, const int &SYM, const int &PAR);//初始化MUMPS
-
+    //移动语义初始化
+    ParallelMumpsSolver(ParallelMumpsSolver&&) = default;
+    ParallelMumpsSolver& operator=(ParallelMumpsSolver&&) = default;
+    
     void set_logger(std::shared_ptr<spdlog::logger> logger) noexcept; // 设置日志器
     // --------------------------
     // 矩阵输入接口（支持Eigen）

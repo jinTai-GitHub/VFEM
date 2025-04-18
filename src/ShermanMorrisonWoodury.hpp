@@ -2,6 +2,7 @@
 #define ShermanMorrisonWoodury_hpp
 #include "base.h"
 #include "TimeCount.hpp"//时间统计
+#include "MUMPSpp.h"
 #include "spdlog/spdlog.h"//日志库
 #include "spdlog/sinks/basic_file_sink.h"//文件日志
 #include "spdlog/sinks/stdout_color_sinks.h"//color need 应该是指多进程多线程之类的
@@ -11,9 +12,7 @@
 #include "include/eigen3/Eigen/Geometry"
 #include "include/eigen3/Eigen/Sparse"
 #include "include/libSolverMUMPS/MUMPSEigen3.h"
-#include "include/libSolverMUMPS/MUMPSpp.h"
 typedef std::complex<double> COMPLEX128_t;
-
 #define USE_COMPLEX_SOLVER false
 
 namespace SMWSOLVER {
