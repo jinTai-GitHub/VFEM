@@ -122,7 +122,7 @@ namespace SMWSOLVER {
     }
     
 #else // double solver 
-    bool ShermanMorrisonWooduryInvOnceHost(Eigen::SparseMatrix<COMPLEX128_t> &matJacobiCOMPLEX, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx,Eigen::VectorXcd &vecX, std::vector<Eigen::VectorXcd> &vecXrefs, std::vector<double> listLambda)
+    bool ShermanMorrisonWooduryInvOnceHost(Eigen::SparseMatrix<COMPLEX128_t> &matJacobiCOMPLEX, Eigen::VectorXcd &vecR, Eigen::VectorXcd &vecUpdateDx_k,Eigen::SparseMatrix<double> &matWy, std::vector<Eigen::SparseMatrix<double>> &listMatWxTWx,Eigen::VectorXcd &vecX, std::vector<Eigen::VectorXcd> &vecXrefs, const Eigen::VectorXd &lambdas)
     {
         bool ifmeetError=false;
         static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
@@ -145,11 +145,11 @@ namespace SMWSOLVER {
         Eigen::SparseMatrix<double> matSimpleA(matJacobi.cols(), matJacobi.cols());
         matSimpleA.setZero();
         //rhs
-        for (int i = 0; i < listLambda.size(); i++){
+        for (int i = 0; i < lambdas.size(); i++){
             assert(matJacobi.cols() == listMatWxTWx[i].cols());
             assert(matJacobi.cols() == listMatWxTWx[i].rows());
-            matSimpleA += listLambda[i] * listMatWxTWx[i];
-            vecNegativeGrad += listLambda[i] *listMatWxTWx[i]*(vecX-vecXrefs[i]).real();
+            matSimpleA += lambdas.coeff(i) * listMatWxTWx[i];
+            vecNegativeGrad += lambdas.coeff(i)  *listMatWxTWx[i]*(vecX-vecXrefs[i]).real();
         }
         vecNegativeGrad = -1*vecNegativeGrad.array(); //右端项 rhs 是 -\nabla_x f(x)
         _logger->info("SWMSolver     Xref[0].re.norm={:.6e},  Xref[0].im.norm={:.6e}", vecXrefs[0].real().norm(), vecXrefs[0].imag().norm());

@@ -196,6 +196,7 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
     std::vector<Eigen::VectorXcd> grad_xOfEachObjFunc;//目标函数中每一项对模型参数的梯度向量
     grad_xOfEachObjFunc.reserve(listLambda.size()+1);
     double g_step; //目标函数对步长stp的导数值
+    Eigen::VectorXd lambdas(listLambda.size());
 ///反演迭代以及收敛控制参数
 //反演迭代
     int max_iterations = 100;
@@ -256,39 +257,26 @@ int GaussNewtonInvInClass(className *targetPtr, Scalar &fx, Eigen::VectorXcd& x,
         //step 6 evaluate test1 & test2
         /// 公式有问题，先放着！！
 #else
-        Eigen::VectorXd lambdas(listLambda.size());
-        for (int i=0; i<listLambda.size(); i++){
-            lambdas[i] = listLambda[i];
-        }
         while(true){
             _logger->info("找更新方向 ShermanMorrisonWooduryInvOnceHost ...");
             _logger->info("SWMSolver     lambda_address = {}", (int)&listLambda[0] );
+            for (int i=0; i<listLambda.size(); i++){
+                lambdas[i] = listLambda[i];
+            }
             SMWSOLVER::ShermanMorrisonWooduryInvOnceHost(matJacobi, yRes, updateDx_k, matWy, listMatWxTWx, x,
-                (k==1)?listVec_xRef:listVec_xRef, listLambda); // k==1 时，x-xRef=0, 所以第一次不用xRef
+                (k==1)?listVec_xRef:listVec_xRef, lambdas); // k==1 时，x-xRef=0, 所以第一次不用xRef
             _logger->info("找更新方向 ShermanMorrisonWoodury : xnorm = {:.10e}, dir.Norm = {:.10e}...", x.norm(), updateDx_k.norm());
             _logger->info("SWMSolver     lambda_address = {}", (int)&listLambda[0] );
             for (auto lambda: listLambda){
                 if(std::isnan(lambda)){_logger->error("lambda is nan, {:.4e}", lambda);} 
                 else if (std::isinf(lambda)) { _logger->error("lambda is inf, {:.4e}", lambda);}
                 else    {
-                    double coeff1=0.1, coeff2=10.0, copylambda=lambda;
-                    _logger->trace("coeff: {}, {}, lambda is {:.4e}, {:.4e}, {:.4e}", coeff1, coeff2, lambda, (double)lambda*coeff1, (double)lambda*coeff2);
-                    _logger->trace("coeff: {}, {}, lambda is {:.4e}, {:.4e}, {:.4e}", coeff1, coeff2, copylambda, (double)coeff1*copylambda, (double)coeff2*copylambda);
+                    double coeff1=0.1, coeff2=10.0;
+                    _logger->trace("coeff: {}, {}, lambda is {}, {}, {},{}", coeff1, coeff2, lambda, (double)lambda*coeff1, (double)lambda*coeff2, lambda*coeff1*coeff2-lambda);
+                    printf("coeff: %f, %f, lambda is %f, %f, %f, %f\n", coeff1, coeff2, lambda, (double)lambda*coeff1, (double)lambda*coeff2, lambda*coeff1*coeff2-lambda);
                 }
+                
             }
-            for(int idx=0; idx<lambdas.size(); idx++){
-                lambdas[idx] = (double)idx;
-                if(std::isnan(lambdas[idx])){_logger->error("lambda is nan, {:.4e}", lambdas[idx]);}
-                else if (std::isinf(lambdas[idx])) { _logger->error("lambda is inf, {:.4e}", lambdas[idx]);}
-                else    {
-                    double coeff1=0.1, coeff2=10.0, copylambda=lambdas[idx];
-                    _logger->trace("coeff: {}, {}, lambda is {:.4e}, {:.4e}, {:.4e}", coeff1, coeff2, lambdas[idx], (double)lambdas[idx]*coeff1, (double)lambdas[idx]*coeff2);
-                }
-            }
-            double test_lambda = 1.0;
-            double coeff1=0.1, coeff2=10.0;
-            _logger->trace("coeff: {}, {}, lambda is {:.4e}, {:.4e}, {:.4e}", coeff1, coeff2, test_lambda, (double)test_lambda*coeff1, (double)test_lambda*coeff2);
-
             //检查更新方向是否为下降方向(g_step<0)
             if(isRightDx(updateDx_k, grad_x, g_step, gama_dx_grad_angle_epsilon)) {
                 updateDx_k = updateDx_k; // 模型更新// 令电导率为复电导率的绝对值

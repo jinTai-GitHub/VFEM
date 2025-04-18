@@ -242,6 +242,49 @@ void makeOctree_obj002_inv(OctreeVFEMmpi &octree){
     octree.updateIndex();
 }
 
+void makeOctree_obj002_homogenious_inv(OctreeVFEMmpi &octree){
+    double rangeXYZ[6]={-360, 360, -360, 360, -50, 50};//注意对称一下 funSource用到了
+    double rangeObj001[6]={-30, 30, -30, 30, 50, 100};
+    double rangeObj002[6]={-50, 50, -50, 50, 0, 30};
+    double rangeSource[6]={-320, 320, -320, 320, -100, 0};
+
+    auto funGround = [&rangeXYZ](double x,double y,double z)->double{
+        // if (std::sqrt(x*x+y*y)<std::sqrt(rangeXYZ[0]*rangeXYZ[0]+rangeXYZ[2]*rangeXYZ[2]) && z>0 && z<5) return -1.0;
+        if (z>-5 && z<5) return -1.0;
+        return 1.0;};
+    auto funObj001 = [&rangeObj001](double x,double y,double z)->double{
+        if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5] ) return -1.0;
+        return 1.0;};
+    auto funObj002 = [&rangeObj002](double x,double y,double z)->double{
+        if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj002[4]  && z<rangeObj002[5] ) return -1.0;
+        return 1.0;};
+
+    auto funSource = [&rangeXYZ](double x,double y,double z)->double{
+        if (z>-25 && z<-15) return -1.0;
+        return 1.0;};
+
+    octree.subdivideWithMetralFunc((uint64_t)7,(uint64_t)7, 0.01, rangeXYZ, 6, funGround);
+    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 1e-6, rangeSource, 6, funSource);
+    // octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.1, rangeObj001, 6, funObj001);
+    int innerDepth = 9;
+    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 0.1, rangeObj002, 6, funObj002, innerDepth);
+
+    int64_t maxDepth=20; int64_t minDepth=4;
+    octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
+    octree.subdivideBalanced();
+    auto funObj002_cellsEC = [&rangeObj001, &rangeObj002](double x,double y,double z)->double{
+        if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj002[4]  && z<rangeObj002[5]){
+            return 0.1;
+        }else if(z>0){
+            return 0.01;
+        }else{
+            return 0.01;
+        }
+    };
+    octree.setMetrialWithFunc(funObj002_cellsEC); 
+    octree.updateIndex();
+}
+
 
 void makeOctree_obj002_homogenious(OctreeVFEMmpi &octree){
     double rangeXYZ[6]={-360, 360, -360, 360, -50, 50};//注意对称一下 funSource用到了
@@ -707,7 +750,11 @@ int main(int argc, char** argv) {
     // char *outGrid = "./outs/makeOctree_beautiful.vtk";
     char* outGrid = "./outs/testOctree.vtk";
     // makeOctree_obj002_inv(octree);
-    makeOctree_obj002_homogenious(octree);
+    if (runINV){
+        makeOctree_obj002_homogenious_inv(octree);
+    }else{
+        makeOctree_obj002_homogenious(octree);
+    }
     // makeOctree_obj001_1W7(octree);
     if (rank == 0) { // output octree
         octree.toVTKFile(outGrid);
