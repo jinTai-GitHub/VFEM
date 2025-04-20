@@ -3,12 +3,11 @@
 #include <Eigen/Dense>
 #include <Eigen/Sparse>
 #include <mpi.h>
-#include "spdlog/spdlog.h"//日志库
-#include "spdlog/sinks/basic_file_sink.h"//文件日志
-#include "spdlog/sinks/stdout_color_sinks.h"//color need 应该是指多进程多线程之类的
+
 #include <vector>
 #include <complex>
 #include "MUMPSpp.h"
+#include "LoggerSpdlog.h"
 
 namespace SMWpp {
     int MPI_TASK_SHIFT = (int)2025041900;
@@ -31,7 +30,7 @@ namespace SMWpp {
     /// @brief (A + U*Vt )−1 = A−1 − A−1U (I + Vt A−1U )−1V T A−1.
     /// @tparam Scalar 
     template<typename Scalar>
-    class ShermanMorrisonWoodburySolver {
+    class ShermanMorrisonWoodburySolver: public LoggerSpdlog::Logger {
     public:
         using EigenDenseMatrix = Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic>;
         using EigenDenseVector = Eigen::Matrix<Scalar, Eigen::Dynamic, 1>;
@@ -42,7 +41,6 @@ namespace SMWpp {
         ShermanMorrisonWoodburySolver(MPI_Comm comm);
         ~ShermanMorrisonWoodburySolver();
         //主节点
-        void set_logger(std::shared_ptr<spdlog::logger> logger) noexcept; // 设置日志器
         void setMatA(const EigenSparseMatrix& simpleMatA);
         void setMatU(const EigenDenseMatrix& diffcultMatU);
         void setMatVt(const EigenDenseMatrix& difficultMatVt);
@@ -56,11 +54,9 @@ namespace SMWpp {
         MPI_Comm comm_;
         int rank_, size_, MUMPS_PAR_ = 1, MUMPS_SYM_=2;
         TaskType taskType_;
-        std::shared_ptr<spdlog::logger> logger_;
         EigenSparseMatrix matA_;
         EigenDenseMatrix matU_, matVt_, rhs_, solution_;
         MUMPSpp::ParallelMumpsSolver<Scalar> mumpsSolver_;
-        void log(spdlog::level::level_enum lvl, const char* fmt, Args&&... args); // 日志记录函数
     };
 
 
@@ -97,16 +93,6 @@ inline ShermanMorrisonWoodburySolver<Scalar>::ShermanMorrisonWoodburySolver(MPI_
 }
 
 template<typename Scalar> inline ShermanMorrisonWoodburySolver<Scalar>::~ShermanMorrisonWoodburySolver() {}
-
-template<typename Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::set_logger(std::shared_ptr<spdlog::logger> logger) noexcept {
-    logger_ = std::move(logger);
-}
-
-template<typename Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::log(spdlog::level::level_enum lvl, const char* fmt, Args&&... args) {
-    if (logger_) {
-        logger_->log(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, lvl, "SMWpp: " + std::string(fmt), std::forward<Args>(args)...);
-    }
-}
 
 template<typename Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::setMatA(const EigenSparseMatrix& simpleMatA) {
     matA_ = simpleMatA;

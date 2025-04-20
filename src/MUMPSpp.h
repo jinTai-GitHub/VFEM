@@ -18,9 +18,7 @@
 #include <stdio.h>
 #include <complex>
 
-#include "spdlog/spdlog.h"//日志库
-#include "spdlog/sinks/basic_file_sink.h"//文件日志
-#include "spdlog/sinks/stdout_color_sinks.h"//color need 应该是指多进程多线程之类的
+#include "LoggerSpdlog.h"// 日志记录器
 
 namespace MUMPSpp {
 //--------------------------
@@ -60,7 +58,8 @@ private:
 
 
 template <typename Scalar>
-class ParallelMumpsSolver {
+class ParallelMumpsSolver: public LoggerSpdlog::Logger //set_logger() , log()
+{
 public:
     // --------------------------
     // 类型别名（核心模板元编程）
@@ -87,11 +86,9 @@ public:
     ParallelMumpsSolver(ParallelMumpsSolver&&) = default;
     ParallelMumpsSolver& operator=(ParallelMumpsSolver&&) = default;
     
-    void set_logger(std::shared_ptr<spdlog::logger> logger) noexcept; // 设置日志器
     // --------------------------
     // 矩阵输入接口（支持Eigen）
     // --------------------------
-    
     // 本地密集矩阵输入（自动分发到MPI进程）//MUMPS不适用于密集矩阵，所以需要将密集矩阵转换为稀疏矩阵(未测试)
     void setMatrix(const EigenDenseMatrix& mat);
     // 本地稀疏矩阵输入（COO格式转换）(未测试)
@@ -136,15 +133,6 @@ private:
     MPI_Comm mpi_comm_;
     int my_rank_, nprocs_, ierr_=0, mpiInit_=false;//MPI进程号和总进程数
     bool is_initialized_ = false, is_analyzed_ = false, is_factorized_ = false, is_solved_ = false; //是否已经初始化了MUMPS实例
-
-    // --------------------------
-    // 日志基础设施
-    // --------------------------
-    std::shared_ptr<spdlog::logger> logger_= nullptr;
-    std::shared_ptr<spdlog::sinks::stdout_color_sink_mt> console_sink_= nullptr;
-    
-    template <typename... Args>
-    void log(spdlog::level::level_enum lvl, const char* fmt, Args&&... args); // 日志记录函数
 
     // 本地数据存储
     Eigen::Matrix<MUMPS_INT, Eigen::Dynamic, 1> row_indices_, col_indices_;

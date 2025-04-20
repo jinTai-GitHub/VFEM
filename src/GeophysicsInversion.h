@@ -5,9 +5,7 @@
 #include <vector>
 #include <functional>
 
-#include "spdlog/spdlog.h"//日志库
-#include "spdlog/sinks/basic_file_sink.h"//文件日志
-#include "spdlog/sinks/stdout_color_sinks.h"//color need 应该是指多进程多线程之类的
+#include "LoggerSpdlog.h"
 
 #include <Eigen/Core>
 #include <Eigen/Sparse>
@@ -62,15 +60,15 @@ public:
 // 核心配置结构体
 template <InversionScalar Scalar>
 struct InversionConfig {
-    using VectorType = Eigen::Matrix<Scalar, Eigen::Dynamic, 1>;
-    using SparseMatrixType = Eigen::SparseMatrix<Scalar>;
+    using EigenDenceVector = Eigen::Matrix<Scalar, Eigen::Dynamic, 1>;
+    using EigenSparseMatrix = Eigen::SparseMatrix<Scalar>;
     
     // 观测数据
-    VectorType observations;
+    EigenDenceVector observations;
     
     // 权重矩阵
-    SparseMatrixType observationWeights;
-    std::vector<SparseMatrixType> modelWeights;
+    EigenSparseMatrix observationWeights;
+    std::vector<EigenSparseMatrix> modelWeights;
     
     // 正则化参数
     std::vector<Scalar> regularizationParams;
@@ -79,7 +77,7 @@ struct InversionConfig {
     // 反演控制参数
     Scalar convergenceTolerance = 1e-6;
     int maxIterations = 100;
-    bool saveIterationSteps = false;
+    bool saveIterationSteps = true;
 };
 
 // 反演结果结构体
@@ -97,7 +95,7 @@ struct InversionResult {
 
 // 核心反演器类
 template <InversionScalar Scalar = double>
-class GaussNewtonInverter {
+class GaussNewtonInverter: public LoggerSpdlog::Logger {
 public:
     explicit GaussNewtonInverter(
         std::shared_ptr<PhysicsStrategy<Scalar>> forwardModel,
@@ -106,27 +104,67 @@ public:
     void configure(const InversionConfig<Scalar>& config);
     InversionResult<Scalar> invert(const Eigen::Matrix<Scalar, Eigen::Dynamic, 1>& initialModel);
     // 并行计算支持
-    void setParallelExecutor(std::function<void(std::function<void()>)> executor);
+    // void setParallelExecutor(std::function<void(std::function<void()>)> executor);
     // 日志记录接口
-    void setLogger(std::shared_ptr<spdlog::logger> logger);
 private:
-    // 内部实现细节...
+    InversionConfig<Scalar> config_;
+    std::shared_ptr<PhysicsStrategy<Scalar>> forwardModel_;
+    std::shared_ptr<IRegularizationStrategy<Scalar>> regularizationStrategy_;
+    // std::function<void(std::function<void()>)> parallelExecutor_;
+    
 };
 
 namespace Utils {
     template <InversionScalar Scalar>
-    bool validateUpdateDirection(
+    bool isDescentDirection(
+        const Eigen::Matrix<Scalar, Eigen::Dynamic, 1>& updateDirection,
+        const Eigen::Matrix<Scalar, Eigen::Dynamic, 1>& gradient);
+
+    template <InversionScalar Scalar>
+    bool isOrthogonal(
         const Eigen::Matrix<Scalar, Eigen::Dynamic, 1>& updateDirection,
         const Eigen::Matrix<Scalar, Eigen::Dynamic, 1>& gradient,
-        Scalar maxAngleDeviation = 0.5*3.141592653589793 - 1e-3
-    );
-    
+        Scalar maxAngleDeviation = 0.5*3.141592653589793 - 1e-3);
+
     template <InversionScalar Scalar>
-    Scalar calculateAngleCos(
-        const Eigen::Matrix<Scalar, Eigen::Dynamic, 1>& a,
-        const Eigen::Matrix<Scalar, Eigen::Dynamic, 1>& b
-    );
+    auto calculateAngleCos(const Eigen::Matrix<Scalar, Eigen::Dynamic, 1>& a,
+                        const Eigen::Matrix<Scalar, Eigen::Dynamic, 1>& b
+    ) -> typename Scalar::value_type;
 } // namespace Utils
+
+
+
+// 实现细节...
+//--------------------------
+// Utils namespace
+// --------------------------
+template <InversionScalar Scalar>
+inline bool Utils::isDescentDirection(const Eigen::Matrix<Scalar, Eigen::Dynamic, 1> &updateDirection, const Eigen::Matrix<Scalar, Eigen::Dynamic, 1> &gradient){
+    if (updateDirection.dot(gradient) < 0) return true;// dx 和 g Hermitian 内积的实部小于0，则认为是下降方向
+    return false;
+}
+
+template <InversionScalar Scalar>
+inline bool Utils::isOrthogonal(const Eigen::Matrix<Scalar, Eigen::Dynamic, 1> &updateDirection, const Eigen::Matrix<Scalar, Eigen::Dynamic, 1> &gradient, Scalar maxAngleDeviation)
+{
+    const auto angleCos = calculateAngleCos(updateDirection, gradient);
+    if (angleCos < maxAngleDeviation) return true; // 夹角小于 maxAngleDeviation，则认为是正交
+    return false;
+}
+
+template <InversionScalar Scalar>
+inline auto Utils::calculateAngleCos(const Eigen::Matrix<Scalar, Eigen::Dynamic, 1> &a, const Eigen::Matrix<Scalar, Eigen::Dynamic, 1> &b) -> typename Scalar::value_type{
+    // 计算 Hermitian 内积（自动处理复数共轭）
+    const auto inner_product = a.dot(b);
+    const auto norm_a = a.norm();
+    const auto norm_b = b.norm();
+    if (norm_a == 0 || norm_b == 0) return 0.0; // 零向量与任何向量的夹角都是 0
+    return std::abs(inner_product) / (a_norm * b_norm); // 计算夹角的余弦值（取绝对值）
+}
+
+//--------------------------
+// GaussNewtonInverter class
+// --------------------------
 
 
 } // namespace GeophysicsInversion
