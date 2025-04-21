@@ -45,6 +45,7 @@ namespace SMWpp {
         void setMatU(const EigenDenseMatrix& diffcultMatU);
         void setMatVt(const EigenDenseMatrix& difficultMatVt);
         void setRhs(const EigenDenseMatrix& rhs);
+        void setRhs(const EigenDenseVector& rhs);
         void getSolution(EigenDenseMatrix& solution);
         void solveHost(); // 求解方程组,主机端
         //工作端节点
@@ -58,9 +59,6 @@ namespace SMWpp {
         EigenDenseMatrix matU_, matVt_, rhs_, solution_;
         MUMPSpp::ParallelMumpsSolver<Scalar> mumpsSolver_;
     };
-
-
-
 
 void SMWpp_task_for_locals(MPI_Comm comm, int dataType){
     //接收任务
@@ -108,6 +106,12 @@ template<typename Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::set
 
 template<typename Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::setRhs(const EigenDenseMatrix& rhs) {
     rhs_ = rhs;
+}
+
+template <typename Scalar>
+inline void ShermanMorrisonWoodburySolver<Scalar>::setRhs(const EigenDenseVector &rhs){
+    //正在重写
+    
 }
 
 template<typename Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::getSolution(EigenDenseMatrix& solution) {
