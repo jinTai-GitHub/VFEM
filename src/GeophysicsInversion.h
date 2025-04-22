@@ -46,7 +46,7 @@ using EigenSparseVector = Eigen::SparseVector<Scalar>;
 
 // 核心物理策略接口,用户定义物理场计算函数(虚拟函数,需要根据问题具体实现)
 template <InversionScalar Scalar>
-class PhysicsStrategy {
+class PhysicsStrategy: public LoggerSpdlog::Logger  {
 public:
     virtual ~PhysicsStrategy() = default;
     virtual Scalar operator()(const EigenDenseVector& x, EigenDenseVector& yPred, EigenSparseMatrix& jacobian) = 0; //计算雅可比
@@ -109,6 +109,7 @@ struct InversionResult {
     std::vector<EigenDenceVector> preds_History;//记录每次迭代的预测值
     std::vector<Scalar> objective_History;
     std::vector<Scalar> RMS_History;
+    Scalar RMS_threshold=1e-3;
     int iterationsPerformed;
     bool converged= false;
     bool linearSearchSuccess = false;
@@ -301,6 +302,9 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
             result_.currentResidual = result_.currentPreds - config_.observedData; //计算初始残差
             result_.objective_History.push_back(result_.currentObjective);
         }
+        //eval RMS
+        result_.currentRMS = (config_.observedDataWeight*result_.currentResidual).squaredNorm() / config_.observedData.size();
+        result_.RMS_History.push_back(result_.currentRMS);
         //可以保存模型
         forwardModel_.saveModel(result_.model_History);
 
@@ -309,8 +313,20 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
             callback->preConvergenceCheck(iter, config_, result_);
         }
         //可以修正为回调函数
+        
+        for(int idIter = 0; idIter < result_.RMS_History.size(); idIter++){
+            log(spdlog::level::info, "iter:{:2d}, Fx={:6e}, RMS: {:.6e}, RMS_threshold:{:.3e}", idIter,result_.objective_History[idIter], result_.RMS_History[idIter], config_.RMS_threshold);
+        }
         //收敛测试
-
+        if (iter > 1 && std::abs(result_.RMS_History.back()-1.0) < config_.RMS_threshold ) {
+            log(spdlog::level::info, "Convergence reached at iteration {}, RMS={:.6e}", iter, result_.RMS_History.back());
+        }else{
+            log(spdlog::level::info, "Convergence not reached at iteration {}, RMS={:.6e}", iter, result_.RMS_History.back());
+            for (int i=0; i<config_.lambdas.size(); i++){
+                _logger->info("未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_.lambdas[i], config_.lambdas[i]*0.1);
+                config_.lambdas[i] *= 0.1;
+            }// end for lambda
+        }//end if 收敛测试
 
     }
 
