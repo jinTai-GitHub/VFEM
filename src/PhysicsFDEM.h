@@ -5,10 +5,11 @@
 #include "OctreeVFEMmpi.h"
 
 template <GeophysicsInversion::InversionScalar Scalar>
-class PhysicsFDEM : public GeophysicsInversion::PhysicsStrategy<Scalar>, public OctreeVFEMmpi{
+class PhysicsFDEM : public GeophysicsInversion::PhysicsStrategy<Scalar>{
 public:
     using EigenDenseVector = typename GeophysicsInversion::EigenDenseVector<Scalar>;
     using EigenDenseMatrix = typename GeophysicsInversion::EigenDenseMatrix<Scalar>;
+    OctreeVFEMmpi octreeVFEM;
     PhysicsFDEM(vec3 center, COMPLEX128_t EC, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth);
     void saveInvModels  (const std::vector<EigenDenseVector>& model_History) override; // save inversion models
     Scalar operator() (const EigenDenseVector& xIn, EigenDenseVector& yPredOut, EigenDenseMatrix& jacobianOut) override; //计算雅可比
@@ -38,7 +39,7 @@ public:
 //实现
 
 template <GeophysicsInversion::InversionScalar Scalar>
-inline PhysicsFDEM<Scalar>::PhysicsFDEM(vec3 center, COMPLEX128_t EC, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth): OctreeVFEMmpi(center, EC, halfSize, maxDepth, minDepth){}
+inline PhysicsFDEM<Scalar>::PhysicsFDEM(vec3 center, COMPLEX128_t EC, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth): octreeVFEM(center, EC, halfSize, maxDepth, minDepth){}
 
 template <GeophysicsInversion::InversionScalar Scalar>
 inline void PhysicsFDEM<Scalar>::saveInvModels(const std::vector<EigenDenseVector> &model_History){
@@ -47,7 +48,7 @@ inline void PhysicsFDEM<Scalar>::saveInvModels(const std::vector<EigenDenseVecto
     for (auto& model : model_History){
         model_History_complex.pushback(model.cast<COMPLEX128_t>());
     }
-    OctreeVFEMmpi::saveSteps(model_History_complex, invStep);
+    octreeVFEM.saveSteps(model_History_complex, invStep);
 }
 
 template <GeophysicsInversion::InversionScalar Scalar>
@@ -55,28 +56,26 @@ inline Scalar PhysicsFDEM::operator() (const EigenDenseVector& xIn, EigenDenseVe
     //计算场值
     int modelSize = xIn.size(), yObsSize;
     Eigen::VectorXcd xIn_Complex = xIn.cast<COMPLEX128_t>();
-    Eigen::VectorXcd vecEC = this->lnEC2EC(xIn_Complex);
-    for(int i=0;i<this->modelSize;i++){
-        if (vecEC(i).real()<this->minSigma) log(spdlog::level::warn, "vecEC({}) is less than minSigma({})", i, this->minSigma);
-        if(vecEC(i).real()>this->maxSigma) log(spdlog::level::warn, "vecEC({}) is greater than maxSigma({})",  i, this->maxSigma);
-        assert(!vecEC(i).real()<this->minSigma || "vecEC is less than minSigma");
-        assert(!vecEC(i).real()>this->maxSigma || "vecEC is greater than maxSigma");
+    Eigen::VectorXcd vecEC = octreeVFEM.lnEC2EC(xIn_Complex);
+    for(int i=0;i< octreeVFEM.modelSize;i++){
+        if (vecEC(i).real()<octreeVFEM.minSigma) log(spdlog::level::warn, "vecEC({}) is less than minSigma({})", i, octreeVFEM.minSigma);
+        if(vecEC(i).real()>octreeVFEM.maxSigma) log(spdlog::level::warn, "vecEC({}) is greater than maxSigma({})",  i, octreeVFEM.maxSigma);
+        assert(!vecEC(i).real()<octreeVFEM.minSigma || "vecEC is less than minSigma");
+        assert(!vecEC(i).real()>octreeVFEM.maxSigma || "vecEC is greater than maxSigma");
     }
-    Eigen::VectorXcd vec_EC_partial_lnEC = this->EC_partial_lnEC(xIn_Complex);
-    this->updateSimulationModel(vecEC);//更新到materials
-    this->gatherModelInfo();//更新模型参数到全部节点
-    this->runPredictionParallel(true, true);//并行正演
+    Eigen::VectorXcd vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xIn_Complex);
+    octreeVFEM.updateSimulationModel(vecEC);//更新到materials
+    octreeVFEM.gatherModelInfo();//更新模型参数到全部节点
+    octreeVFEM.runPredictionParallel(true, true);//并行正演
 
-    yObsSize = this->yObs.size();
+    yObsSize = octreeVFEM.yObs.size();
     yPredOut.resize(yObsSize*2);
     yPredOut.segment(       0, yObsSize) = this->yPred.real();//场值
     yPredOut.segment(yObsSize, yObsSize) = this->yPred.imag();//场值
 
     ///Jacobi Matrix
     Eigen::MatrixXcd matJacobiComplex(yObsSize, modelSize);
-    // matJacobi = ((this->matJacobi_E + this->matJacobi_L)*vec_EC_partial_lnEC.asDiagonal()).sparseView();// 对数化的模型需要作用到雅可比矩阵中
-    matJacobiComplex = ((this->matJacobi_E + this->matJacobi_L)*vec_EC_partial_lnEC.asDiagonal()).sparseView();
-    // matJacobi = (this->matJacobi_L*vec_EC_partial_lnEC.asDiagonal()).sparseView();
+    matJacobiComplex = ((octreeVFEM.matJacobi_E + octreeVFEM.matJacobi_L)*vec_EC_partial_lnEC.asDiagonal()).sparseView();
     matJacobiComplex.makeCompressed();
     jacobianOut.block(0, 0, yObsSize, modelSize) = matJacobiComplex.real();
     jacobianOut.block(yObsSize, 0, yObsSize, modelSize) = matJacobiComplex.imag();
