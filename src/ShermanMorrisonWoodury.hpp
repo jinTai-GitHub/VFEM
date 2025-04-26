@@ -131,6 +131,7 @@ namespace SMWSOLVER {
         matJacobi.block(matJacobiCOMPLEX.rows(), 0, matJacobiCOMPLEX.rows(), matJacobiCOMPLEX.cols()) = matWy*matJacobiCOMPLEX.imag();
 
         Eigen::VectorXd vecNegativeGrad(vecX.size());
+        //这里有问题，雅可比矩阵应该用 [Re[J], Im[J]]^T , vecR是 [Re[vecR是], Im[vecR是]]^T 就不用取实部了
         vecNegativeGrad = (matJacobiCOMPLEX.adjoint()*matWy.transpose()*matWy*vecR).real(); //因为 x虚部全部为0,所以不需要虚部
         _logger->info("SWMSolver     vecNegativeGrad.shape2    = {}, {}", matJacobi.rows(), matJacobi.cols());
         _logger->info("SWMSolver     start.............................", matJacobi.rows(), matJacobi.cols());

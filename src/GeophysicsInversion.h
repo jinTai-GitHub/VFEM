@@ -48,8 +48,9 @@ using EigenSparseVector = Eigen::SparseVector<Scalar>;
 template <InversionScalar Scalar>
 class PhysicsStrategy: public LoggerSpdlog::Logger  {
 public:
-    virtual ~PhysicsStrategy() = default;
-    virtual Scalar operator()(const EigenDenseVector& x, EigenDenseVector& yPred, EigenSparseMatrix& jacobian) = 0; //计算雅可比
+    PhysicsStrategy() = default;
+    ~PhysicsStrategy() = default;
+    virtual Scalar operator()(const EigenDenseVector& xIn, EigenDenseVector& yPredOut, EigenDenseMatrix& jacobianOut) = 0; //计算雅可比
     virtual void saveInvModels(const std::vector<EigenDenseVector>& model_History) = 0;
 };
 
@@ -61,13 +62,10 @@ class IRegularizationStrategy;//前置声明模板类 Forward Declaration
 template <InversionScalar Scalar>
 class IRegularizationStrategy {
 public:
-    virtual void initialize(InversionConfig<Scalar>& config, const EigenSparseMatrix& jacobian) = 0; //需要前置声明
-
+    virtual void initialize(InversionConfig<Scalar>& config, const EigenDenseMatrix& jacobian) = 0; //需要前置声明
     virtual void updateParameters(InversionConfig<Scalar>& config, const EigenDenseVector& gradient, Scalar stepSize) = 0;
-
     virtual Scalar computeObjective(const InversionConfig<Scalar>& config, const EigenDenseVector& xCurrent) = 0;
-
-    virtual EigenDenseVector<Scalar> gradient computeGradient(const InversionConfig<Scalar>& config, const EigenDenseVector& xCurrent) = 0;
+    virtual EigenDenseVector gradient computeGradient(const InversionConfig<Scalar>& config, const EigenDenseVector& xCurrent) = 0;
 };
 
 
@@ -81,13 +79,13 @@ struct InversionConfig {
 
     // 权重矩阵
     EigenSparseMatrix observationWeights;
-    std::vector<EigenSparseMatrix> modelWeights;
+    std::vector<EigenSparseMatrix> modelConstraints;
 
     // 模型参考值
     std::vector<EigenDenceVector> modelRefs;
     
     // 正则化参数
-    std::vector<Scalar> lambdas;
+    EigenDenceVector lambdas;
     // std::shared_ptr<IRegularizationStrategy<Scalar>> regularizationStrategy;
     
     // 反演控制参数
@@ -244,7 +242,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
     linearSearchParam.wolfe = 0.9;
     // 反演过程...
     for(int iter = 1; iter < config_.maxIteration; ++iter){
-        this->log(spdlog::level::info, "Iteration: {}", iter);
+        log(spdlog::level::info, "Iteration: {}", iter);
         //反演计算前回调 preIterationCallback
         for (const auto& callback : callbacks_) {
             callback->preIteration(iter, config_, result_);
@@ -263,8 +261,8 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         //需要改进，加入求解器模块，集成
         SMWpp::ShermanMorrisonWoodburySolver<Scalar> smwSolver(comm);
         simpleA.setZero();
-        for (int i = 0; i < config_.modelWeights.size(); ++i){
-            simpleA += config_.lambdas[i]*config_.modelWeights[i].adjoint()*config_.modelWeights[i];
+        for (int i = 0; i < config_.modelConstraints.size(); ++i){
+            simpleA += config_.lambdas[i]*config_.modelConstraints[i].adjoint()*config_.modelConstraints[i];
         }
         smwSolver.setMatA(simpleA);
         smwSolver.setMatU(result_.jacobian.adjoint()*config_.observedDataWeight.adjoint());
@@ -285,9 +283,9 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         }
         //可以修正为回调函数
         if(!linSearchFlag){
-            this->log(spdlog::level::warn, "Line search failed in iteration {}", iter);
+            log(spdlog::level::warn, "Line search failed in iteration {}", iter);
             for(int i=0; i<config_.lambdas.size(); i++){
-                _logger->info("线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_.lambdas[i], config_.lambdas[i]*20.0);
+                log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_.lambdas[i], config_.lambdas[i]*20.0);
                 config_.lambdas[i] *= 20.0; 
             }
             result_.currentModel = result_.model_History.back();
@@ -323,17 +321,11 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         }else{
             log(spdlog::level::info, "Convergence not reached at iteration {}, RMS={:.6e}", iter, result_.RMS_History.back());
             for (int i=0; i<config_.lambdas.size(); i++){
-                _logger->info("未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_.lambdas[i], config_.lambdas[i]*0.1);
+                log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_.lambdas[i], config_.lambdas[i]*0.1);
                 config_.lambdas[i] *= 0.1;
             }// end for lambda
         }//end if 收敛测试
-
-    }
-
-
-
-
-
+    }//invLoop
     return ;
 }
 
@@ -350,7 +342,7 @@ inline void GaussNewtonInverter<Scalar>::clearCallbacks(){
 template <InversionScalar Scalar>
 inline Scalar GaussNewtonInverter<Scalar>::operater()(const EigenDenseVector& evalModel, EigenDenseVector& gradient){
     EigenDenceVector tempPreds, tempResidual;
-    EigenSparseMatrix tempJacobian;
+    EigenDenseMatrix tempJacobian;
     forwardModel_(evalModel, tempPreds, tempJacobian);//计算初始预测值和雅可比矩阵
     tempResidual = tempPreds - this->config_.observedData; //计算初始残差
     //计算目标函数对模型的梯度

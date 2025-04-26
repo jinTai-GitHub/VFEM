@@ -604,6 +604,8 @@ void test_Obj001_multiPtMPI_localProcess_Inversion(OctreeVFEMmpi &octree, int &r
             NewtonInvOnce_MPI_local(task==-10);
         }else if (task == SMWSOLVER::MPI_TASK_SOLVE_SYM || task == SMWSOLVER::MPI_TASK_SOLVE_NOTSYM) { //反演协同// 对称矩阵，非对称矩阵
             SMWSOLVER::ShermanMorrisonWooduryInvOnceLocal(MPI_COMM_WORLD);
+        }else if (task>= SMWpp::MPI_TASK_SHIFT && task < SMWpp::MPI_TASK_SHIFT + SMWpp::MPI_TASK_TYPE_NUM) { //反演协同// 对称矩阵，非对称矩阵
+            SMWpp::dispatch_by_concept(task-SMWpp::MPI_TASK_SHIFT, MPI_COMM_WORLD);
         }else{
             continue;
         }

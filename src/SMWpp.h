@@ -11,6 +11,7 @@
 
 namespace SMWpp {
     int MPI_TASK_SHIFT = (int)2025041900;
+    int MPI_TASK_TYPE_NUM = (int)4;
     enum class ScalarType :int{Float = 0, Double=1, ComplexFloat=2, ComplexDouble=3};
     // 通用类型映射接口
     template <typename Scaler>
