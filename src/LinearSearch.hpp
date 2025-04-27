@@ -103,7 +103,7 @@ public:
         epsilon_rel    = Scalar(1e-5);
         delta          = Scalar(0);
         max_iterations = 0;
-        linesearch     = LINESEARCH_BACKTRACKING_STRONG_WOLFE;
+        linesearch     = LINE_SEARCH_TERMINATION_CONDITION::LINESEARCH_BACKTRACKING_STRONG_WOLFE;
         max_linesearch = 20;
         min_step       = Scalar(1e-20);
         max_step       = Scalar(1e+20);
@@ -127,7 +127,7 @@ public:
             throw std::invalid_argument("'delta' must be non-negative");
         if (max_iterations < 0)
             throw std::invalid_argument("'max_iterations' must be non-negative");
-        if (linesearch > LBFGS_LINESEARCH_BACKTRACKING_STRONG_WOLFE)
+        if (linesearch > LINE_SEARCH_TERMINATION_CONDITION::LINESEARCH_BACKTRACKING_STRONG_WOLFE)
             throw std::invalid_argument("unsupported line search termination condition");
         if (max_linesearch <= 0)
             throw std::invalid_argument("'max_linesearch' must be positive");
@@ -227,7 +227,7 @@ public:
             throw std::invalid_argument("'step' must be positive");
         }
 
-        if (param.linesearch != LINESEARCH_BACKTRACKING_STRONG_WOLFE){
+        if (param.linesearch != LINE_SEARCH_TERMINATION_CONDITION::LINESEARCH_BACKTRACKING_STRONG_WOLFE){
             _logger->info("LinSearch: Bracketing Phase :'param.linesearch' must be 'LINESEARCH_BACKTRACKING_STRONG_WOLFE' for LineSearchNocedalWright");
             throw std::invalid_argument("'param.linesearch' must be 'LINESEARCH_BACKTRACKING_STRONG_WOLFE' for LineSearchNocedalWright");
         }

@@ -58,7 +58,7 @@ private:
 
 
 template <typename Scalar>
-class ParallelMumpsSolver: public LoggerSpdlog::Logger //set_logger() , log()
+class ParallelMumpsSolver: public logsNS::Logger //set_logger() , log()
 {
 public:
     // --------------------------
@@ -185,19 +185,6 @@ inline ParallelMumpsSolver<Scalar>::~ParallelMumpsSolver(){
     if (this->is_initialized_){
         this->mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::END);
         MumpsTypes<Scalar>::mumps_exec(&this->mumps_struct_);
-    }
-}
-
-template <typename Scalar>
-inline void ParallelMumpsSolver<Scalar>::set_logger(std::shared_ptr<spdlog::logger> logger) noexcept{
-    logger_ = std::move(logger);
-}
-
-template <typename Scalar>
-template <typename... Args>
-inline void ParallelMumpsSolver<Scalar>::log(spdlog::level::level_enum lvl, const char *fmt, Args &&...args){
-    if (logger_) {
-        logger_->log(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, lvl, "[Rank {}] " + std::string(fmt), my_rank_, std::forward<Args>(args)...);
     }
 }
 

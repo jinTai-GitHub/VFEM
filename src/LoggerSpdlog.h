@@ -6,14 +6,13 @@
 #include "spdlog/sinks/stdout_color_sinks.h"//color need 应该是指多进程多线程之类的
 
 
-namespace LOGSPD{
+namespace logsNS{
     class Logger{
     public:
         Logger() = default;
         ~Logger() = default;
         void set_logger(std::shared_ptr<spdlog::logger> logger) noexcept; // 设置日志器
         std::shared_ptr<spdlog::logger> get_logger() noexcept; // 获取日志器
-    private:
         template <typename... Args>
         void log(spdlog::level::level_enum lvl, const char* fmt, Args&&... args); // 日志记录函数
         // --------------------------
@@ -35,7 +34,13 @@ inline std::shared_ptr<spdlog::logger> Logger::get_logger() noexcept{
 template <typename... Args>
 inline void Logger::log(spdlog::level::level_enum lvl, const char* fmt, Args&&... args){
     if (logger_) {
-        logger_->log(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, lvl, std::string(fmt), my_rank_, std::forward<Args>(args)...);
+        //这个用来构造更复杂的fmtt字符串，比如可以插入变量
+        // logger_->log(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, lvl, std::string(fmt).c_str(), std::forward<Args>(args)...);
+        // logger_->log(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, lvl, "[{}]"+std::string(fmt).c_str(), my_rank_, std::forward<Args>(args)...);
+        // 不使用 fmt::runtime 会报错说输入不是常量输入。 fmt::runtime 使他不做编译时检查
+        logger_->log(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, lvl, fmt::runtime(fmt), std::forward<Args>(args)...);
+    }else{//留这个函数是为了在没有logger_的时候，可以调用这个函数，去做一些别的事情。例如 std::cout?
+        return;
     }
 }
 

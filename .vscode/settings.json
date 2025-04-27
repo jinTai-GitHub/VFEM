@@ -4,6 +4,7 @@
         "*.wpy": "vue",
         "*.wxml": "html",
         "*.wxss": "css",
+        "*.hpp": "c",
         "ostream": "cpp",
         "complex": "cpp",
         "dense": "cpp",
@@ -119,7 +120,9 @@
         "orderingmethods": "cpp",
         "sparsecholesky": "cpp",
         "mumpseigen3.h": "c",
-        "linearsearch.hpp": "c"
+        "linearsearch.hpp": "c",
+        "smwpp.h": "c",
+        "loggerspdlog.h": "c"
     },
     "cmake.configureOnOpen": true,
     "cmake.ignoreCMakeListsMissing": true,

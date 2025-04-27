@@ -132,7 +132,23 @@ namespace SMWSOLVER {
 
         Eigen::VectorXd vecNegativeGrad(vecX.size());
         //这里有问题，雅可比矩阵应该用 [Re[J], Im[J]]^T , vecR是 [Re[vecR是], Im[vecR是]]^T 就不用取实部了
-        vecNegativeGrad = (matJacobiCOMPLEX.adjoint()*matWy.transpose()*matWy*vecR).real(); //因为 x虚部全部为0,所以不需要虚部
+
+        Eigen::VectorXd vecR_2d(2*vecR.size());
+        vecR_2d.segment(0, vecR.size()) = vecR.real();
+        vecR_2d.segment(vecR.size(), vecR.size()) = vecR.imag();
+        Eigen::SparseMatrix<double> Wy2d(2*matWy.rows(), 2*matWy.cols());
+        for (int i = 0; i < matWy.rows(); ++i){
+            Wy2d.coeffRef(i, i) = matWy.coeffRef(i, i);
+            Wy2d.coeffRef(i+matWy.rows(), i+matWy.rows()) = matWy.coeffRef(i, i);
+        }
+
+        // Wy2d.block(0, 0, matWy.rows(), matWy.cols()) = matWy;
+        // Wy2d.block(matWy.rows(), matWy.cols(), matWy.rows(), matWy.cols()) = matWy;
+        vecNegativeGrad = matJacobi.adjoint()*Wy2d.adjoint()*Wy2d*vecR_2d;
+
+        // vecNegativeGrad = (matJacobiCOMPLEX.adjoint()*matWy.transpose()*matWy*vecR).real(); //因为 x虚部全部为0,所以不需要虚部
+
+
         _logger->info("SWMSolver     vecNegativeGrad.shape2    = {}, {}", matJacobi.rows(), matJacobi.cols());
         _logger->info("SWMSolver     start.............................", matJacobi.rows(), matJacobi.cols());
         _logger->info("SWMSolver     Jacobi_double.shape    = {}, {}", matJacobi.rows(), matJacobi.cols());

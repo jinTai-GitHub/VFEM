@@ -1,5 +1,6 @@
 #ifndef GeophysicsInversion_h
 #define GeophysicsInversion_h
+#include <cstddef>
 #include <concepts>
 #include <memory>
 #include <vector>
@@ -46,7 +47,7 @@ using EigenSparseVector = Eigen::SparseVector<Scalar>;
 
 // 核心物理策略接口,用户定义物理场计算函数(虚拟函数,需要根据问题具体实现)
 template <InversionScalar Scalar>
-class PhysicsStrategy: public LoggerSpdlog::Logger  {
+class PhysicsStrategy: public logsNS::Logger  {
 public:
     PhysicsStrategy() = default;
     ~PhysicsStrategy() = default;
@@ -132,7 +133,7 @@ public:
 
 // 核心反演器类
 template <InversionScalar Scalar = double>
-class GaussNewtonInverter: public LoggerSpdlog::Logger {
+class GaussNewtonInverter: public logsNS::Logger {
 public:
     explicit GaussNewtonInverter(
         std::shared_ptr<PhysicsStrategy<Scalar>> forwardModel,
