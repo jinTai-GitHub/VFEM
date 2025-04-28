@@ -10,7 +10,7 @@
 #include "../src/GeophysicsInversion.h"
 #include "../src/PhysicsFDEM.h"
 
-void gen_FWD_Grid(PhysicsFDEM& physics){
+void set_FWD_Grid(PhysicsFDEM& physics){
     OctreeVFEMmpi& octree = physics.octreeVFEM;
     double rangeXYZ[6]    = {-360, 360, -360, 360, -50, 50};//注意对称一下 funSource用到了
     double rangeObj001[6] = {-30, 30, -30, 30, 50, 100};
@@ -55,8 +55,7 @@ void gen_FWD_Grid(PhysicsFDEM& physics){
     octree.updateIndex();
 }
 
-
-void gen_INV_Grid(PhysicsFDEM& physics){
+void set_INV_Grid(PhysicsFDEM& physics){
     OctreeVFEMmpi& octree = physics.octreeVFEM;
     // 注意对称一下 funSource用到了
     double rangeXYZ[6]    = {-360, 360, -360, 360, -50, 50};
@@ -99,6 +98,78 @@ void gen_INV_Grid(PhysicsFDEM& physics){
     octree.updateIndex();
 }
 
+void set_source_state(PhysicsFDEM& physics){
+    OctreeVFEMmpi& octree = physics.octreeVFEM;
+    uint64_t nPt = 1;
+    uint64_t nFreqs = 1;
+    bool runLoop = true;
+    bool Freq_More = true;
+    if (runLoop) nPt=21*21;
+    if (Freq_More) nFreqs=2;
+       
+    double *multiSource_Loc = new double[3*nPt]{0.0};
+    double *multiSource_Dir = new double[3*nPt]{0.0};
+    double *multiTarget_Loc = new double[3*nPt]{0.0};
+    double *multiTarget_Dir = new double[3*nPt]{0.0};
+    int *multiSource_IsMagDipole = new int[nPt]{1};
+
+    double x,y;
+    for(uint64_t i=0; i<nPt; i++){
+        y = ((int)(i/21))*30-300;
+        x = ((int)(i%21))*30-300;
+
+        multiSource_Loc[3*i+0] = 0.0;//x
+        multiSource_Loc[3*i+1] = 0.0;//y
+        multiSource_Loc[3*i+2] = -20.0;//z
+        if (runLoop) multiSource_Loc[3*i+0] = x;//x
+        if (runLoop) multiSource_Loc[3*i+1] = y;//y
+
+
+        multiSource_Dir[3*i+0] = 0.0;//x
+        multiSource_Dir[3*i+1] = 0.0;//y
+        multiSource_Dir[3*i+2] = 1.0;//z
+
+        multiTarget_Loc[3*i+0] = 10.0;//x
+        multiTarget_Loc[3*i+1] = 0.0;//y
+        multiTarget_Loc[3*i+2] = -20.0;//z
+        if (runLoop) multiTarget_Loc[3*i+0] = x+10;//x
+        if (runLoop) multiTarget_Loc[3*i+1] = y;//y
+
+        multiTarget_Dir[3*i+0] = 0.0;//x
+        multiTarget_Dir[3*i+1] = 0.0;//y
+        multiTarget_Dir[3*i+2] = 1.0;//z
+        multiSource_IsMagDipole[i] = (int)true;
+    }
+    //==========================================
+    octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiSource_Dir, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiTarget_Loc, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiTarget_Dir, 3, nPt),
+                        Eigen::Map<Eigen::MatrixXi> (multiSource_IsMagDipole, 1, nPt));
+    
+    double *multi_momentForEachSource = new double[nFreqs]{1.0};
+    double *multi_freqsForEachSource = new double[nFreqs]{900.0};
+    if (Freq_More){
+        multi_freqsForEachSource[0] = 900.0;
+        multi_freqsForEachSource[1] = 100.0;
+        multi_momentForEachSource[0] = 1.0;
+        multi_momentForEachSource[1] = 1.0;
+    }else{
+        multi_freqsForEachSource[0] = 900.0;
+        multi_momentForEachSource[0] = 1.0;
+    }
+    octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
+                            Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
+    octree.setBackgroundEC(1e-6);
+    octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 300);//x_min, x_max, y_min, y_max, z_min, z_max
+    delete[] multiTarget_Dir;
+    delete[] multiSource_IsMagDipole;
+    delete[] multiSource_Dir;
+    delete[] multiSource_Loc;
+    delete[] multiTarget_Loc;
+    delete[] multi_momentForEachSource;
+    delete[] multi_freqsForEachSource;
+}
 
 int main(int argc, char *argv[]){
     // 初始化 MPI
@@ -154,22 +225,70 @@ int main(int argc, char *argv[]){
     
     //init_Grid
     char* outGrid = "./outs/testOctree.vtk";
-    if (runINV){
-        makeOctree_obj002_homogenious_inv(physics);
-    }else{
-        makeOctree_obj002_homogenious(physics);
+    if (runINV){set_INV_Grid(physics);
+    }else{      set_FWD_Grid(physics);
     }
+
     if (rank == 0) { // output octree
         physics.octreeVFEM.toVTKFile(outGrid);
         physics.log(spdlog::level::info, "outGrid is:{}", outGrid);
     }
 
-    if (rank == 0) {
-        my_logger->info("================================================================");
-        my_logger->info("==========               QUEST START               =============");
-        my_logger->info("================================================================");
-        my_logger->info("执行反演？ runINV: {}", runINV);
-        test_Obj001_multiPtMPI_hostProcess_inversion(octree, runINV);
+    if (rank == 0 && !runINV) {//生成数据
+        physics.octreeVFEM.logger->info("========================================");
+        physics.octreeVFEM.logger->info("==========!!!   Forward   !!!===========");
+        physics.octreeVFEM.logger->info("========================================");
+        physics.octreeVFEM.logger->info("setTotalSource_obj001_inversion");//手动设置信息
+        set_source_state(octree);
+        physics.octreeVFEM.logger->info("gatherSimulationInfo");//测点信息同步到全部节点
+        physics.octreeVFEM.gatherSimulationInfo();
+        physics.octreeVFEM.logger->info("runPredictionParallel");
+        physics.octreeVFEM.runPredictionParallel(IsSymmetric, true);
+        physics.octreeVFEM.saveObsData("./outs/obj002_multi_obsData.csv");
+    }else if (rank == 0 && runINV) {
+        // physics.octreeVFEM.logger->info("========================================");
+        // physics.octreeVFEM.logger->info("==========!!!  Inversion  !!!===========");
+        // physics.octreeVFEM.logger->info("========================================");
+        // //读取数据（包括源位置频率）
+        // physics.octreeVFEM.logger->info("readObsData and sourceInfo...");
+        // physics.octreeVFEM.readObsData("./outs/obj002_multi_obsData.csv");
+        // double xyFootPrint=300.0;
+        // physics.octreeVFEM.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 0, 300);//设置积分区间
+        // physics.octreeVFEM.setBackgroundEC(1e-6);//设置背景电导率
+        // //测点信息同步到全部节点
+        // physics.octreeVFEM.gatherSimulationInfo();
+        // physics.octreeVFEM.logger->info("setECrange...");
+        // physics.octreeVFEM.setECrange(0.5, 1e-3);//设置电导率变化范围（）必须首先，初始模型和参考模型会根据这两个值改变
+        // Eigen::MatrixXcd XRef(octree.modelSize, 1);
+        // physics.octreeVFEM.setObsDataFilename("./outs/reConstructedData/reconData.csv");
+        // XRef.setOnes();
+        // XRef *= 1e-2;//背景电导率
+        // physics.octreeVFEM.logger->info("setRefModel...");
+        // physics.octreeVFEM.setRefModel(XRef);//设置参考模型@ 第一次反演不能用
+        // physics.octreeVFEM.logger->info("setInvInitModel...");
+        // Eigen::MatrixXcd XInit(octree.modelSize, 1);
+        // XInit.setOnes();
+        // XInit *= 0.02;//初始电导率
+        // octree.setInvInitModel(XInit);//设置初始模型
+        // octree.logger->info("setlambda...");
+        // octree.setlambda(1.0, 1.0, 1.0, 1.0);
+        // Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);
+        // octree.getModel(XReal);
+        // bool saveInvStep = true;
+        // char *vtkFile = "./outs/obj001_multi_InvRes.vtk";
+        // octree.logger->info("gaussNewtonInversion...");
+        // octree.gaussNewtonInversion(saveInvStep, vtkFile);
+        // octree.logger->info("getModel...");
+        // octree.getModel(XOut);
+        
+        // octree.logger->info("outputmodel in {}...", "./outs/obj001_multi_InvRes.csv");
+        // std::ofstream file2("./outs/obj001_multi_InvRes.csv");
+        // Eigen::MatrixXcd modelComp;
+        // modelComp.resize(octree.modelSize, 2);
+        // modelComp.block(0, 0, octree.modelSize, 1) = XReal;
+        // modelComp.block(0, 1, octree.modelSize, 1) = XOut;
+        // file2 << modelComp << std::endl;
+        // file2.close();
     }else{
         while (1){// 其他进程接收任务
             int task;
@@ -204,7 +323,7 @@ int main(int argc, char *argv[]){
         int task = -1;
         MPI_Bcast(&task, 1, MPI_INT, 0, MPI_COMM_WORLD);
     }
-    
+
     MPI_Finalize();
     return 0;
 }
