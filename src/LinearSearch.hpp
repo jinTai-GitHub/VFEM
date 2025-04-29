@@ -284,7 +284,8 @@ public:
             _logger->info("LinSearch: Bracketing Phase evaluate: iter:{}, fx and dg at step:{}, xp.size()={}, drt.size()={}", iter, step, xp.size(), drt.size());
             // Evaluate the current step size
             x.noalias() = xp + step * drt;
-            fx = f(x, grad, drt, dg);
+            fx = f(x, grad);
+            dg = drt.dot(grad);
             _logger->info("LinSearch: Bracketing Phase finished: iter:{}, step:{}, fx:{:.4e}, dg:{:.4e}", iter, step, fx, dg);
 
             // Test the sufficient decrease condition
@@ -370,7 +371,8 @@ public:
             _logger->info("LinSearch: Zoom Phase.   new state: iter:{}, step:{}, fx:{:.4e}, dg:{:.4e}", iter, step, fx, dg);
             // Evaluate the current step size
             x.noalias() = xp + step * drt;
-            fx = f(x, grad, drt, dg);
+            fx = f(x, grad);
+            dg = drt.dot(grad);
 
             // Test the sufficient decrease condition
             if (fx - fx_init > step * test_decr || fx >= fx_lo)

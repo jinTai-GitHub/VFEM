@@ -4,14 +4,13 @@
 #include <cmath>
 #include "../src/Octree.cpp"
 #include "../src/OctreeVFEMmpi.cpp"
-#include "test_inversion.hpp"
-#include "./data/geoFieldMod.h" //加载地形的多项式函数
 #include "../src/SMWpp.h"
 #include "../src/GeophysicsInversion.h"
 #include "../src/PhysicsFDEM.h"
 
-void set_FWD_Grid(PhysicsFDEM& physics){
-    OctreeVFEMmpi& octree = physics.octreeVFEM;
+template <GeophysicsInversion::InversionScalar Scalar>
+void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
+    OctreeVFEMmpi& octree = physics->octreeVFEM;
     double rangeXYZ[6]    = {-360, 360, -360, 360, -50, 50};//注意对称一下 funSource用到了
     double rangeObj001[6] = {-30, 30, -30, 30, 50, 100};
     double rangeObj002[6] = {-30, 30, -30, 30, 50, 100};
@@ -55,8 +54,9 @@ void set_FWD_Grid(PhysicsFDEM& physics){
     octree.updateIndex();
 }
 
-void set_INV_Grid(PhysicsFDEM& physics){
-    OctreeVFEMmpi& octree = physics.octreeVFEM;
+template <GeophysicsInversion::InversionScalar Scalar>
+void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
+    OctreeVFEMmpi& octree = physics->octreeVFEM;
     // 注意对称一下 funSource用到了
     double rangeXYZ[6]    = {-360, 360, -360, 360, -50, 50};
     double rangeObj001[6] = {-30, 30, -30, 30, 50, 100};
@@ -98,8 +98,9 @@ void set_INV_Grid(PhysicsFDEM& physics){
     octree.updateIndex();
 }
 
-void set_source_state(PhysicsFDEM& physics){
-    OctreeVFEMmpi& octree = physics.octreeVFEM;
+template <GeophysicsInversion::InversionScalar Scalar>
+void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
+    OctreeVFEMmpi& octree = physics->octreeVFEM;
     uint64_t nPt = 1;
     uint64_t nFreqs = 1;
     bool runLoop = true;
@@ -219,76 +220,112 @@ int main(int argc, char *argv[]){
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
-    PhysicsFDEM physics(center, 1e-6, halfSize, maxDepth, minDepth);
-    physics.octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
-    physics.set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
+    // auto std::shared_ptr<PhysicsFDEM<double>> physicsPtr = std::make_shared<PhysicsFDEM<double>>(center, 1e-6, halfSize, maxDepth, minDepth);
+    auto physicsPtr = std::make_shared<PhysicsFDEM<double>>(center, 1e-6, halfSize, maxDepth, minDepth);
+    physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+    physicsPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
     
     //init_Grid
     char* outGrid = "./outs/testOctree.vtk";
-    if (runINV){set_INV_Grid(physics);
-    }else{      set_FWD_Grid(physics);
+    if (runINV){set_INV_Grid(physicsPtr);
+    }else{      set_FWD_Grid(physicsPtr);
     }
 
     if (rank == 0) { // output octree
-        physics.octreeVFEM.toVTKFile(outGrid);
-        physics.log(spdlog::level::info, "outGrid is:{}", outGrid);
+        physicsPtr->octreeVFEM.toVTKFile(outGrid);
+        physicsPtr->log(spdlog::level::info, "outGrid is:{}", outGrid);
     }
 
     if (rank == 0 && !runINV) {//生成数据
-        physics.octreeVFEM.logger->info("========================================");
-        physics.octreeVFEM.logger->info("==========!!!   Forward   !!!===========");
-        physics.octreeVFEM.logger->info("========================================");
-        physics.octreeVFEM.logger->info("setTotalSource_obj001_inversion");//手动设置信息
-        set_source_state(octree);
-        physics.octreeVFEM.logger->info("gatherSimulationInfo");//测点信息同步到全部节点
-        physics.octreeVFEM.gatherSimulationInfo();
-        physics.octreeVFEM.logger->info("runPredictionParallel");
-        physics.octreeVFEM.runPredictionParallel(IsSymmetric, true);
-        physics.octreeVFEM.saveObsData("./outs/obj002_multi_obsData.csv");
+        physicsPtr->octreeVFEM.logger->info("========================================");
+        physicsPtr->octreeVFEM.logger->info("==========!!!   Forward   !!!===========");
+        physicsPtr->octreeVFEM.logger->info("========================================");
+        physicsPtr->octreeVFEM.logger->info("setTotalSource_obj001_inversion");//手动设置信息
+        set_source_state(physicsPtr);
+        physicsPtr->octreeVFEM.logger->info("gatherSimulationInfo");//测点信息同步到全部节点
+        physicsPtr->octreeVFEM.gatherSimulationInfo();
+        physicsPtr->octreeVFEM.logger->info("runPredictionParallel");
+        bool IsSymmetric =true; //是否对称
+        physicsPtr->octreeVFEM.runPredictionParallel(IsSymmetric, true);
+        physicsPtr->octreeVFEM.saveObsData("./outs/obj002_multi_obsData.csv");
     }else if (rank == 0 && runINV) {
-        // physics.octreeVFEM.logger->info("========================================");
-        // physics.octreeVFEM.logger->info("==========!!!  Inversion  !!!===========");
-        // physics.octreeVFEM.logger->info("========================================");
-        // //读取数据（包括源位置频率）
-        // physics.octreeVFEM.logger->info("readObsData and sourceInfo...");
-        // physics.octreeVFEM.readObsData("./outs/obj002_multi_obsData.csv");
-        // double xyFootPrint=300.0;
-        // physics.octreeVFEM.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 0, 300);//设置积分区间
-        // physics.octreeVFEM.setBackgroundEC(1e-6);//设置背景电导率
-        // //测点信息同步到全部节点
-        // physics.octreeVFEM.gatherSimulationInfo();
-        // physics.octreeVFEM.logger->info("setECrange...");
-        // physics.octreeVFEM.setECrange(0.5, 1e-3);//设置电导率变化范围（）必须首先，初始模型和参考模型会根据这两个值改变
-        // Eigen::MatrixXcd XRef(octree.modelSize, 1);
-        // physics.octreeVFEM.setObsDataFilename("./outs/reConstructedData/reconData.csv");
-        // XRef.setOnes();
-        // XRef *= 1e-2;//背景电导率
-        // physics.octreeVFEM.logger->info("setRefModel...");
-        // physics.octreeVFEM.setRefModel(XRef);//设置参考模型@ 第一次反演不能用
-        // physics.octreeVFEM.logger->info("setInvInitModel...");
-        // Eigen::MatrixXcd XInit(octree.modelSize, 1);
-        // XInit.setOnes();
-        // XInit *= 0.02;//初始电导率
-        // octree.setInvInitModel(XInit);//设置初始模型
-        // octree.logger->info("setlambda...");
-        // octree.setlambda(1.0, 1.0, 1.0, 1.0);
-        // Eigen::VectorXcd XReal(octree.modelSize, 1), XOut(octree.modelSize, 1);
-        // octree.getModel(XReal);
-        // bool saveInvStep = true;
-        // char *vtkFile = "./outs/obj001_multi_InvRes.vtk";
-        // octree.logger->info("gaussNewtonInversion...");
-        // octree.gaussNewtonInversion(saveInvStep, vtkFile);
-        // octree.logger->info("getModel...");
-        // octree.getModel(XOut);
+        physicsPtr->octreeVFEM.logger->info("========================================");
+        physicsPtr->octreeVFEM.logger->info("==========!!!  Inversion  !!!===========");
+        physicsPtr->octreeVFEM.logger->info("========================================");
+
+        //parameters
+        double xyFootPrint=300.0;
+        double background_airSigma = 1e-6;//设置背景电导率 空气
+        double ECmax = 0.5, ECmin = 1e-3;
+
+        Eigen::MatrixXcd XRef, XInit, modelComp; //设置真实模型
+        Eigen::VectorXcd XReal, XOut;
         
-        // octree.logger->info("outputmodel in {}...", "./outs/obj001_multi_InvRes.csv");
-        // std::ofstream file2("./outs/obj001_multi_InvRes.csv");
-        // Eigen::MatrixXcd modelComp;
-        // modelComp.resize(octree.modelSize, 2);
-        // modelComp.block(0, 0, octree.modelSize, 1) = XReal;
-        // modelComp.block(0, 1, octree.modelSize, 1) = XOut;
-        // file2 << modelComp << std::endl;
-        // file2.close();
+        //生成正则化策略
+        // RegularizationFDEM<double> smoothReg = RegularizationFDEM<double>();
+        auto smoothRegPtr = std::make_shared<RegularizationFDEM<double>>();
+        smoothRegPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
+
+        //生成反演策略
+        GeophysicsInversion::GaussNewtonInverter<double> GNinvter(physicsPtr, smoothRegPtr);
+        GNinvter.set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
+
+        //读取数据
+        GNinvter.log(spdlog::level::info, "readObsData and sourceInfo...");
+        physicsPtr->octreeVFEM.readObsData("./outs/obj002_multi_obsData.csv");
+        //设置积分区间
+        physicsPtr->octreeVFEM.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 0, xyFootPrint);//设置积分区间
+        physicsPtr->octreeVFEM.setBackgroundEC(background_airSigma);
+        //测点信息同步到全部节点
+        physicsPtr->octreeVFEM.gatherSimulationInfo();
+
+        //根据参数调整（模型大小现在才有）
+        XRef  = 1e-2*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置参考模型,
+        XInit = 0.02*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
+        modelComp.resize(physicsPtr->octreeVFEM.modelSize, 3);
+        //设置电导率变化范围（）必须首先，初始模型和参考模型会根据这两个值改变
+        physicsPtr->octreeVFEM.setECrange(ECmax, ECmin);
+        //设置参考模型@ 第一次反演不能用
+        physicsPtr->octreeVFEM.setRefModel(XRef);
+        physicsPtr->octreeVFEM.setInvInitModel(XInit);
+
+        physicsPtr->octreeVFEM.setObsDataFilename("./outs/reConstructedData/reconData.csv");
+        
+        //设置lambda
+        physicsPtr->octreeVFEM.setlambda(1.0, 1.0, 1.0, 1.0);
+        physicsPtr->octreeVFEM.getModel(XReal);
+        //设置反演参数
+        double configModSize = physicsPtr->octreeVFEM.modelSize;// 辅助变量
+        double configDataSize = physicsPtr->octreeVFEM.yObs.size();// 辅助变量
+        GeophysicsInversion::InversionConfig<double> config;
+        auto configPtr = std::make_shared<GeophysicsInversion::InversionConfig<double>>();
+        configPtr->observations.resize(configDataSize*2);
+        configPtr->observations.segment(0, configDataSize) = physicsPtr->octreeVFEM.yObs.real();
+        configPtr->observations.segment(configDataSize, configDataSize) = physicsPtr->octreeVFEM.yObs.imag();
+        configPtr->initialModel.resize(configModSize);
+        configPtr->initialModel = XInit.real();
+        configPtr->observationWeights = (100.0/configPtr->observations.array().abs()).matrix().asDiagonal();
+        configPtr->modelRefs.push_back(XRef.real());
+        configPtr->modelRefs.push_back(XRef.real());
+        configPtr->modelRefs.push_back(XRef.real());
+        configPtr->modelRefs.push_back(XRef.real());
+        configPtr->lambdas = Eigen::Vector4d(1.0, 1.0, 1.0, 1.0);
+        physicsPtr->octreeVFEM.genConstraintWm();
+        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWmTWm);
+        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWmTWm_diff1_x);
+        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWmTWm_diff1_y);
+        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWmTWm_diff1_z);
+        GNinvter.setConfigure(configPtr);
+        GNinvter.iterationLoop();//反演
+
+        GNinvter.log(spdlog::level::info, "outputmodel in {}...", "./outs/obj001_multi_InvRes.csv");
+        physicsPtr->octreeVFEM.getModel(XOut);
+        std::ofstream file2("./outs/obj001_multi_InvRes.csv");
+        modelComp.col(0) = XReal;
+        modelComp.col(1) = XOut;
+        modelComp.col(2) = XOut-XReal;
+        file2 << modelComp << std::endl;
+        file2.close();
     }else{
         while (1){// 其他进程接收任务
             int task;
@@ -298,17 +335,13 @@ int main(int argc, char *argv[]){
             //等待任务
             MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
             if (task == 1 || task==2) {//run 并行任务
-                octree.runPredictionParallel(true, task==2);
+                physicsPtr->octreeVFEM.runPredictionParallel(true, task==2);
             }else if (task == -1) {//终止
                 break;
             }else if (task == 3) {//同步仿真源和位置参数
-                octree.gatherSimulationInfo();
+                physicsPtr->octreeVFEM.gatherSimulationInfo();
             }else if (task == 4) {//同步模型参数
-                octree.gatherModelInfo();
-            }else if (task == -11 || task == -10) {//反演协同//-10对称矩阵，-11非对称矩阵
-                NewtonInvOnce_MPI_local(task==-10);
-            }else if (task == SMWSOLVER::MPI_TASK_SOLVE_SYM || task == SMWSOLVER::MPI_TASK_SOLVE_NOTSYM) { //反演协同// 对称矩阵，非对称矩阵
-                SMWSOLVER::ShermanMorrisonWooduryInvOnceLocal(MPI_COMM_WORLD);
+                physicsPtr->octreeVFEM.gatherModelInfo();
             }else if (task>= SMWpp::MPI_TASK_SHIFT && task < SMWpp::MPI_TASK_SHIFT + SMWpp::MPI_TASK_TYPE_NUM) { //反演协同// 对称矩阵，非对称矩阵
                 SMWpp::dispatch_by_concept(task-static_cast<int>(SMWpp::MPI_TASK_SHIFT), MPI_COMM_WORLD);
             }else{

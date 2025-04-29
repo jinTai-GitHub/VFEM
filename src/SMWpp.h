@@ -45,10 +45,10 @@ namespace SMWpp {
     template<SupportedScalar Scalar>
     class ShermanMorrisonWoodburySolver: public logsNS::Logger {
     public:
-        using EigenDenseMatrix = Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic>;
-        using EigenDenseVector = Eigen::Matrix<Scalar, Eigen::Dynamic, 1>;
-        using EigenSparseMatrix = Eigen::SparseMatrix<Scalar>;
-        using EigenSparseVector = Eigen::SparseVector<Scalar>;
+        using EigenDenseMatrix  = typename Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic>;
+        using EigenDenseVector  = typename Eigen::Matrix<Scalar, Eigen::Dynamic, 1>;
+        using EigenSparseMatrix = typename Eigen::SparseMatrix<Scalar>;
+        using EigenSparseVector = typename Eigen::SparseVector<Scalar>;
     
         ShermanMorrisonWoodburySolver(MPI_Comm comm);
         ~ShermanMorrisonWoodburySolver();
@@ -59,6 +59,7 @@ namespace SMWpp {
         void setRhs(const EigenDenseMatrix& rhs);
         void setRhs(const EigenDenseVector& rhs);
         void getSolution(EigenDenseMatrix& solution);
+        void getSolution(EigenDenseVector& solution);
         void solveHost(); // 求解方程组,主机端
         //工作端节点
         void solveWorkerInit(); // 求解方程组,工作端
@@ -103,32 +104,39 @@ inline ShermanMorrisonWoodburySolver<Scalar>::ShermanMorrisonWoodburySolver(MPI_
 
 template<SupportedScalar Scalar> inline ShermanMorrisonWoodburySolver<Scalar>::~ShermanMorrisonWoodburySolver() {}
 
-template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::setMatA(const EigenSparseMatrix& simpleMatA) {
+template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::setMatA(const ShermanMorrisonWoodburySolver<Scalar>::EigenSparseMatrix& simpleMatA) {
     matA_ = simpleMatA;
 }
 
-template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::setMatU(const EigenDenseMatrix& diffcultMatU) {
+template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::setMatU(const ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix& diffcultMatU) {
     matU_ = diffcultMatU;
 }
 
-template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::setMatVt(const EigenDenseMatrix& difficultMatVt) {
+template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::setMatVt(const ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix& difficultMatVt) {
     matVt_ = difficultMatVt;
 }
 
-template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::setRhs(const EigenDenseMatrix& rhs) {
+template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::setRhs(const ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix& rhs) {
     rhs_ = rhs;
 }
 
 template <SupportedScalar Scalar>
-inline void ShermanMorrisonWoodburySolver<Scalar>::setRhs(const EigenDenseVector &rhs){
+inline void ShermanMorrisonWoodburySolver<Scalar>::setRhs(const ShermanMorrisonWoodburySolver<Scalar>::EigenDenseVector &rhs){
     //正在重写
     rhs_.resize(rhs.rows(), 1);
     rhs_ << rhs;
 }
 
-template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::getSolution(EigenDenseMatrix& solution) {
+template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::getSolution(ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix& solution) {
     solution = solution_;
 }
+
+template <SupportedScalar Scalar>
+inline void ShermanMorrisonWoodburySolver<Scalar>::getSolution(EigenDenseVector &solution)
+{
+    solution = solution_.col(0);
+}
+
 template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::solveHost() {
     assert(rank_ == 0 && "rank_ != 0 为主机节点, 不能调用solveHost, 而应该调用 solveWorker");
     assert(matU_.rows() == rhs_.rows() && "matU_.rows() != rhs_.rows()");
@@ -142,7 +150,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     MPI_Bcast(&MUMPS_PAR_, 1, MPI_INT, 0, comm_);//通知其他节点 MUMPS_PAR_
     MPI_Bcast(&MUMPS_SYM_, 1, MPI_INT, 0, comm_);//通知其他节点 MUMPS_SYM_
     //eq01 and eq02
-    EigenDenseMatrix rhsAndU = EigenDenseMatrix(rhs_.rows(), rhs_.cols() + matU_.cols());
+    ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix rhsAndU = ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix(rhs_.rows(), rhs_.cols() + matU_.cols());
     rhsAndU << rhs_, matU_;
     mumpsSolver_.setMatrix(matA_);
     mumpsSolver_.analyzeAndFactorize();
@@ -153,16 +161,16 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     for (int i = 0; i < groupsNum; i++) {//求解
         nCols = (i<(groupsNum-1)) ? size_ : rhsAndU.cols() - i * size_;
         log(spdlog::level::info,"smwpp: solve eq01 & eq02,   total cols:{}, groupsNum:{}/{}, cols:{}", rhsAndU.cols(), i+1,  groupsNum, nCols);
-        mumpsSolver_.setRhs(Eigen::Map<EigenDenseMatrix>(rhsAndU.data()+i*size_*rhsAndU.rows(), rhsAndU.rows(), nCols));
+        mumpsSolver_.setRhs(Eigen::Map<ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix>(rhsAndU.data()+i*size_*rhsAndU.rows(), rhsAndU.rows(), nCols));
         bool isAllRight = mumpsSolver_.solve();
         if(!isAllRight) log(spdlog::level::err, "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
         assert(isAllRight && "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
     }
     //eq03
     log(spdlog::level::info, "smwpp: 开始计算 eq03 invertAbleEq3MatA by Eigen...");
-    EigenDenseMatrix invertAbleEq3MatA = EigenDenseMatrix::Identity(matU_.cols(), matU_.cols())+matVt_*rhsAndU.block(0, rhs_.cols(), matU_.rows(), matU_.cols());
-    Eigen::PartialPivLU<EigenDenseMatrix> lu(invertAbleEq3MatA);
-    EigenDenseMatrix rhsX3 = lu.solve(matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols()));
+    ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix invertAbleEq3MatA = ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix::Identity(matU_.cols(), matU_.cols())+matVt_*rhsAndU.block(0, rhs_.cols(), matU_.rows(), matU_.cols());
+    Eigen::PartialPivLU<ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix> lu(invertAbleEq3MatA);
+    ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix rhsX3 = lu.solve(matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols()));
     log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.");
     // solution = vecX1 - matX2*vecX3
     solution_ = rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols()) - rhsAndU.block(0, rhs_.cols(), matU_.rows(), matU_.cols())*rhsX3;

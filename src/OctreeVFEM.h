@@ -1,6 +1,7 @@
 #ifndef OctreeVFEM_h
 #define OctreeVFEM_h
 #include "Octree.h"
+#include "AEMInfo.h" //AEM源信息模块
 class OctreeVFEM: public Octree{
     public:
     Eigen::Vector3d sourceDipoleLoc, sourceDipoleDir, receiverLoc, receiverDir;

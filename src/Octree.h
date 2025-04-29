@@ -1,8 +1,6 @@
 ﻿#ifndef Octree_h
 #define Octree_h
 #include "OctreeSupport.h"
-#include "inversion.hpp" //反演模块
-#include "AEMInfo.h" //AEM源信息模块
 #include <iostream>
 #include <string>
 #include <fstream>//文件流

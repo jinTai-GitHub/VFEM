@@ -64,10 +64,10 @@ public:
     // --------------------------
     // 类型别名（核心模板元编程）
     // --------------------------
-    using EigenDenseMatrix = Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic>;
-    using EigenDenseVector = Eigen::Matrix<Scalar, Eigen::Dynamic, 1>;
-    using EigenSparseMatrix = Eigen::SparseMatrix<Scalar>;
-    using EigenSparseVector = Eigen::SparseVector<Scalar>;
+    using EigenDenseMatrix = typename Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic>;
+    using EigenDenseVector = typename Eigen::Matrix<Scalar, Eigen::Dynamic, 1>;
+    using EigenSparseMatrix = typename Eigen::SparseMatrix<Scalar>;
+    using EigenSparseVector = typename Eigen::SparseVector<Scalar>;
     using MUMPS_STRUC = typename MumpsTypes<Scalar>::MUMPS_STRUC;
     static constexpr auto& mumps_exec = MumpsTypes<Scalar>::mumps_exec;
     static constexpr MPI_Datatype mpi_type = MumpsTypes<Scalar>::mpi_type;
@@ -189,7 +189,7 @@ inline ParallelMumpsSolver<Scalar>::~ParallelMumpsSolver(){
 }
 
 template <typename Scalar>
-inline void ParallelMumpsSolver<Scalar>::setMatrix(const EigenSparseMatrix &mat){
+inline void ParallelMumpsSolver<Scalar>::setMatrix(const ParallelMumpsSolver<Scalar>::EigenSparseMatrix &mat){
     if(my_rank_!=0) {this->log(spdlog::level::warn, "call setMatrix in non-master process"); return;}; // 只在主进程上设置矩阵
     assert(mat.rows() == mat.cols());
     if (!this->is_initialized_) {
@@ -202,7 +202,7 @@ inline void ParallelMumpsSolver<Scalar>::setMatrix(const EigenSparseMatrix &mat)
     values_.resize(mat.nonZeros());
     uint64_t idelem=0;
     for (int k = 0; k < mat.outerSize(); ++k) {
-        for (typename EigenSparseMatrix::InnerIterator it(mat, k); it; ++it) {
+        for (typename ParallelMumpsSolver<Scalar>::EigenSparseMatrix::InnerIterator it(mat, k); it; ++it) {
             row_indices_.coeffRef(idelem) = it.row() + 1;
             col_indices_.coeffRef(idelem) = it.col() + 1;
             values_.coeffRef(idelem)      = it.value();
@@ -223,7 +223,7 @@ inline void ParallelMumpsSolver<Scalar>::setMatrix(const EigenSparseMatrix &mat)
 }
 
 template <typename Scalar>
-inline void ParallelMumpsSolver<Scalar>::setMatrix(const EigenDenseMatrix &mat)
+inline void ParallelMumpsSolver<Scalar>::setMatrix(const ParallelMumpsSolver<Scalar>::EigenDenseMatrix &mat)
 {
     if(my_rank_!=0) {this->log(spdlog::level::warn, "call setMatrix in non-master process"); return;}; // 只在主进程上设置矩阵
     assert(mat.rows() == mat.cols());
@@ -231,12 +231,12 @@ inline void ParallelMumpsSolver<Scalar>::setMatrix(const EigenDenseMatrix &mat)
         this->log(spdlog::level::err, "Solver not initialized!");
     }
     // 转换稠密矩阵到稀疏矩阵
-    EigenSparseMatrix mat_sparse = mat.sparseView();
+    ParallelMumpsSolver<Scalar>::EigenSparseMatrix mat_sparse = mat.sparseView();
     this->setMatrix(mat_sparse);
 }
 
 template <typename Scalar>
-inline void ParallelMumpsSolver<Scalar>::setRhs(EigenDenseMatrix &rhs){
+inline void ParallelMumpsSolver<Scalar>::setRhs(ParallelMumpsSolver<Scalar>::EigenDenseMatrix &rhs){
     if(my_rank_!=0) {this->log(spdlog::level::warn, "call setRhs in non-master process"); return;}; // 只在主进程上设置矩阵
     this->icntl[20] =0; // 0: in dense format
     this->icntl[21] =0; // 0: the solution vector is assembled and stored in the structure component RHS
@@ -247,7 +247,7 @@ inline void ParallelMumpsSolver<Scalar>::setRhs(EigenDenseMatrix &rhs){
 }
 
 template <typename Scalar>
-inline void ParallelMumpsSolver<Scalar>::setRhs(Eigen::Map<EigenDenseMatrix> rhs)
+inline void ParallelMumpsSolver<Scalar>::setRhs(Eigen::Map<ParallelMumpsSolver<Scalar>::EigenDenseMatrix> rhs)
 {
     if(my_rank_!=0) {this->log(spdlog::level::warn, "call setRhs in non-master process"); return;}; // 只在主进程上设置矩阵
     this->icntl[20] =0; // 0: in dense format

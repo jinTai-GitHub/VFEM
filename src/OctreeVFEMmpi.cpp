@@ -3018,6 +3018,10 @@ void OctreeVFEMmpi::saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs,
 
 int OctreeVFEMmpi::gaussNewtonInversion(bool &saveInvStep, const char *vtkFile)
 {
+    this->logger->trace("正在调试中，不要运行这个函数");
+    this->logger->trace("DO not run OctreeVFEMmpi::gaussNewtonInversion!!!!!!");
+#define NEW_GEO_INV_ false
+#if NEW_GEO_INV_
     this->logger->trace("Start Gauss-Newton inversion...");
     strcpy(this->invVtkFile, vtkFile);
     this->logger->trace("   genDataConstraintWy...");
@@ -3045,6 +3049,8 @@ int OctreeVFEMmpi::gaussNewtonInversion(bool &saveInvStep, const char *vtkFile)
     this->logger->trace("   GaussNewtonInvInClass...");
     k = GaussNewtonInvInClass(this, fmin, this->xInv_ln, this->yObs, this->yPred, this->yRes, this->matWy, listMatWxTWx, listVec_xRef, listLambda, xInvLogs, saveInvStep);
     return k;
+#endif
+
 }
 
 void OctreeVFEMmpi::setECrange(double maxSigma, double minSigma)

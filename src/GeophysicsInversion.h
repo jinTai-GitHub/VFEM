@@ -36,13 +36,13 @@ concept InversionMatrix = requires(M m) {
 
 // 定义类型别名
 template <InversionScalar Scalar> 
-using EigenDenseMatrix = Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic>;
+using EigenDenseMatrix = typename Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic>;
 template <InversionScalar Scalar> 
-using EigenDenseVector = Eigen::Matrix<Scalar, Eigen::Dynamic, 1>;
+using EigenDenseVector = typename Eigen::Matrix<Scalar, Eigen::Dynamic, 1>;
 template <InversionScalar Scalar> 
-using EigenSparseMatrix = Eigen::SparseMatrix<Scalar>;
+using EigenSparseMatrix = typename Eigen::SparseMatrix<Scalar>;
 template <InversionScalar Scalar> 
-using EigenSparseVector = Eigen::SparseVector<Scalar>;
+using EigenSparseVector = typename Eigen::SparseVector<Scalar>;
 
 
 // 核心物理策略接口,用户定义物理场计算函数(虚拟函数,需要根据问题具体实现)
@@ -51,22 +51,22 @@ class PhysicsStrategy: public logsNS::Logger  {
 public:
     PhysicsStrategy() = default;
     ~PhysicsStrategy() = default;
-    virtual Scalar operator()(const EigenDenseVector& xIn, EigenDenseVector& yPredOut, EigenDenseMatrix& jacobianOut) = 0; //计算雅可比
-    virtual void saveInvModels(const std::vector<EigenDenseVector>& model_History) = 0;
+    virtual Scalar operator()(const EigenDenseVector<Scalar>& xIn, EigenDenseVector<Scalar>& yPredOut, EigenDenseMatrix<Scalar>& jacobianOut) = 0; //计算雅可比
+    virtual void saveInvModels(const std::vector<EigenDenseVector<Scalar>>& model_History) = 0;
 };
 
 
 // 正则化策略(虚拟函数,需要根据问题具体实现)
 template <InversionScalar Scalar>
-class IRegularizationStrategy;//前置声明模板类 Forward Declaration
+class InversionConfig;//前置声明模板类 Forward Declaration
 
 template <InversionScalar Scalar>
-class IRegularizationStrategy {
+class IRegularizationStrategy: public logsNS::Logger {
 public:
-    virtual void initialize(InversionConfig<Scalar>& config, const EigenDenseMatrix& jacobian) = 0; //需要前置声明
-    virtual void updateParameters(InversionConfig<Scalar>& config, const EigenDenseVector& gradient, Scalar stepSize) = 0;
-    virtual Scalar computeObjective(const InversionConfig<Scalar>& config, const EigenDenseVector& xCurrent) = 0;
-    virtual EigenDenseVector gradient computeGradient(const InversionConfig<Scalar>& config, const EigenDenseVector& xCurrent) = 0;
+    virtual void initialize(std::shared_ptr<InversionConfig<Scalar>>& config, const EigenDenseMatrix<Scalar>& jacobian) = 0; //需要前置声明
+    virtual void updateParameters(std::shared_ptr<InversionConfig<Scalar>>& config, const EigenDenseVector<Scalar>& gradient, Scalar stepSize) = 0;
+    virtual Scalar computeObjective(const std::shared_ptr<InversionConfig<Scalar>>& config, const EigenDenseVector<Scalar>& xCurrent) = 0;
+    virtual EigenDenseVector<Scalar> computeGradient(const std::shared_ptr<InversionConfig<Scalar>>& config, const EigenDenseVector<Scalar>& xCurrent) = 0;
 };
 
 
@@ -74,19 +74,19 @@ public:
 template <InversionScalar Scalar>
 struct InversionConfig {
     // 观测数据
-    EigenDenceVector observations;
+    EigenDenseVector<Scalar> observations;
     // 模型初始值
-    EigenDenceVector initialModel;
+    EigenDenseVector<Scalar> initialModel;
 
     // 权重矩阵
-    EigenSparseMatrix observationWeights;
-    std::vector<EigenSparseMatrix> modelConstraints;
+    EigenSparseMatrix<Scalar> observationWeights;
+    std::vector<EigenDenseVector<Scalar>> modelConstraints;
 
     // 模型参考值
-    std::vector<EigenDenceVector> modelRefs;
+    std::vector<EigenDenseVector<Scalar>> modelRefs;
     
     // 正则化参数
-    EigenDenceVector lambdas;
+    EigenDenseVector<Scalar> lambdas;
     // std::shared_ptr<IRegularizationStrategy<Scalar>> regularizationStrategy;
     
     // 反演控制参数
@@ -99,13 +99,14 @@ struct InversionConfig {
 // 反演结果结构体
 template <InversionScalar Scalar>
 struct InversionResult {
-    EigenDenceVector currentPreds, currentResidual;
-    EigenDenceVector currentModel, currentGradient, currentDx, newModel;
+    EigenDenseVector<Scalar> currentPreds, currentResidual;
+    EigenDenseVector<Scalar> currentModel, currentGradient, currentDx, nextModel, currentNegaGradient;
 
-    EigenDenceMatrix<Scalar> jacobian;//雅可比矩阵, 太大了只保存一个！
-    Scalar finalObjectiveValue, gradient_step;//gradient_step: grad.dot(Dx)<0
-    std::vector<EigenDenceVector> model_History;//记录每次迭代的模型
-    std::vector<EigenDenceVector> preds_History;//记录每次迭代的预测值
+    Scalar currentObjective, finalObjectiveValue, gradient_step, currentRMS;//gradient_step: grad.dot(Dx)<0
+
+    EigenDenseMatrix<Scalar> jacobian;//雅可比矩阵, 太大了只保存一个！
+    std::vector<EigenDenseVector<Scalar>> model_History;//记录每次迭代的模型
+    std::vector<EigenDenseVector<Scalar>> preds_History;//记录每次迭代的预测值
     std::vector<Scalar> objective_History;
     std::vector<Scalar> RMS_History;
     Scalar RMS_threshold=1e-3;
@@ -120,11 +121,11 @@ class InversionCallback {
 public:
     virtual ~InversionCallback() = default;
     // 迭代开始前触发
-    virtual void preIteration(int /*iter*/, InversionConfig<Scalar>&, const InversionResult<Scalar>& /*state*/) {}
+    virtual void preIteration(int /*iter*/, std::shared_ptr<InversionConfig<Scalar>>&, const InversionResult<Scalar>& /*state*/) {}
     // 迭代结束后触发
-    virtual void postIteration(int /*iter*/, InversionConfig<Scalar>&, const InversionResult<Scalar>& /*state*/) {}
+    virtual void postIteration(int /*iter*/, std::shared_ptr<InversionConfig<Scalar>>&, const InversionResult<Scalar>& /*state*/) {}
     // 收敛检查前触发
-    virtual bool preConvergenceCheck(int /*iter*/, InversionConfig<Scalar>&, const InversionResult<Scalar>& /*state*/) { 
+    virtual bool preConvergenceCheck(int /*iter*/, std::shared_ptr<InversionConfig<Scalar>>&, const InversionResult<Scalar>& /*state*/) { 
         return true; // 返回false可跳过本次收敛检查
     }
     // 反演异常时触发
@@ -139,16 +140,17 @@ public:
         std::shared_ptr<PhysicsStrategy<Scalar>> forwardModel,
         std::shared_ptr<IRegularizationStrategy<Scalar>> regStrategy = nullptr
     );
-    void setConfigure(const InversionConfig<Scalar>& config);
+    // void setConfigure(const InversionConfig<Scalar>& config);
+    void setConfigure(std::shared_ptr<InversionConfig<Scalar>> config);
     void iterationLoop();
     void addCallback(std::shared_ptr<InversionCallback<Scalar>> callback);
     void clearCallbacks();
-    Scalar operater()(const EigenDenseVector& evalModel, EigenDenseVector& gradient); //正演计算//用于线搜索
+    Scalar operator()(const EigenDenseVector<Scalar>& evalModel, EigenDenseVector<Scalar>& gradient); //正演计算//用于线搜索
     // 并行计算支持
     // void setParallelExecutor(std::function<void(std::function<void()>)> executor);
     // 日志记录接口
 private:
-    InversionConfig<Scalar> config_;
+    std::shared_ptr<InversionConfig<Scalar>> config_;
     InversionResult<Scalar> result_;
     std::shared_ptr<PhysicsStrategy<Scalar>> forwardModel_;//物理场计算策略
     std::shared_ptr<IRegularizationStrategy<Scalar>> reguStrategy_;//正则化策略
@@ -159,17 +161,17 @@ private:
 namespace Utils {
     template <InversionScalar Scalar>
     bool isDescentDirection(
-        const EigenDenceVector& updateDirection,
-        const EigenDenceVector& gradient);
+        const EigenDenseVector<Scalar>& updateDirection,
+        const EigenDenseVector<Scalar>& gradient);
 
     template <InversionScalar Scalar>
     bool isOrthogonal(
-        const EigenDenceVector& updateDirection,
-        const EigenDenceVector& gradient,
+        const EigenDenseVector<Scalar>& updateDirection,
+        const EigenDenseVector<Scalar>& gradient,
         Scalar maxAngleDeviation = 0.5*3.141592653589793 - 1e-3);
 
     template <InversionScalar Scalar>
-    auto calculateAngleCos(const EigenDenceVector& a, const EigenDenceVector& b
+    auto calculateAngleCos(const EigenDenseVector<Scalar>& a, const EigenDenseVector<Scalar>& b
     ) -> typename Scalar::value_type;
 } // namespace Utils
 
@@ -180,13 +182,13 @@ namespace Utils {
 // Utils namespace
 // --------------------------
 template <InversionScalar Scalar>
-inline bool Utils::isDescentDirection(const EigenDenceVector& updateDirection, const EigenDenceVector& gradient){
+inline bool Utils::isDescentDirection(const EigenDenseVector<Scalar>& updateDirection, const EigenDenseVector<Scalar>& gradient){
     if (gradient.dot(updateDirection) < 0) return true;// dx 和 g Hermitian 内积的实部小于0，则认为是下降方向
     return false;
 }
 
 template <InversionScalar Scalar>
-inline bool Utils::isOrthogonal(const EigenDenceVector& updateDirection, const EigenDenceVector& gradient, Scalar maxAngleDeviation)
+inline bool Utils::isOrthogonal(const EigenDenseVector<Scalar>& updateDirection, const EigenDenseVector<Scalar>& gradient, Scalar maxAngleDeviation)
 {
     const auto angleCos = calculateAngleCos(updateDirection, gradient);
     if (angleCos < maxAngleDeviation) return true; // 夹角小于 maxAngleDeviation，则认为是正交
@@ -194,13 +196,13 @@ inline bool Utils::isOrthogonal(const EigenDenceVector& updateDirection, const E
 }
 
 template <InversionScalar Scalar>
-inline auto Utils::calculateAngleCos(const EigenDenceVector& a, const EigenDenceVector& b) -> typename Scalar::value_type{
+inline auto Utils::calculateAngleCos(const EigenDenseVector<Scalar>& a, const EigenDenseVector<Scalar>& b) -> typename Scalar::value_type{
     // 计算 Hermitian 内积（自动处理复数共轭）
     const auto inner_product = a.dot(b);
     const auto norm_a = a.norm();
     const auto norm_b = b.norm();
     if (norm_a == 0 || norm_b == 0) return 0.0; // 零向量与任何向量的夹角都是 0
-    return std::abs(inner_product) / (a_norm * b_norm); // 计算夹角的余弦值（取绝对值）
+    return std::abs(inner_product) / (norm_a * norm_b); // 计算夹角的余弦值（取绝对值）
 }
 
 //--------------------------
@@ -213,7 +215,7 @@ inline GaussNewtonInverter<Scalar>::GaussNewtonInverter(std::shared_ptr<PhysicsS
 }
 
 template <InversionScalar Scalar>
-inline void GaussNewtonInverter<Scalar>::setConfigure(const InversionConfig<Scalar> &config){
+inline void GaussNewtonInverter<Scalar>::setConfigure(std::shared_ptr<InversionConfig<Scalar>> config){
     config_ = config;
 }
 
@@ -229,10 +231,10 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
     }
 
     // 初始化参数...
-    result_.currentModel = config_.initModel; //装填初始模型
+    result_.currentModel = config_->initialModel; //装填初始模型
     int modelSize = result_.currentModel.size();
-    int dataSize = config_.observedData.size();
-    EigenSparseMatrix simpleA(modelSize, modelSize);
+    int dataSize = config_->observations.size();
+    EigenSparseMatrix<Scalar> simpleA(modelSize, modelSize);
     int rank_, size_;
     MPI_Comm comm = MPI_COMM_WORLD;
     MPI_Comm_rank(comm, &rank_);
@@ -242,40 +244,40 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
     linearSearchParam.ftol = 1e-6;
     linearSearchParam.wolfe = 0.9;
     // 反演过程...
-    for(int iter = 1; iter < config_.maxIteration; ++iter){
+    for(int iter = 1; iter < config_->maxIterations; ++iter){
         log(spdlog::level::info, "Iteration: {}", iter);
         //反演计算前回调 preIterationCallback
         for (const auto& callback : callbacks_) {
             callback->preIteration(iter, config_, result_);
         }
         // loop works
-        forwardModel_(result_.currentModel, result_.currentPreds, result_.jacobian);//计算初始预测值和雅可比矩阵
-        result_.currentResidual = result_.currentPreds - config_.observedData; //计算初始残差
+        (*forwardModel_)(result_.currentModel, result_.currentPreds, result_.jacobian);//计算初始预测值和雅可比矩阵
+        result_.currentResidual = result_.currentPreds - config_->observations; //计算初始残差
         //第一次迭代时。初始化正则化因子
-        if (iter == 1) reguStrategy_.initialize(config_, result_.jacobian);
+        if (iter == 1) reguStrategy_->initialize(config_, result_.jacobian);
         //计算目标函数值。 残差二范数 + 正则化项
-        result_.currentObjective = result_.currentResidual.squaredNorm() + reguStrategy_.computeObjective(config_, result_.currentModel);
+        result_.currentObjective = result_.currentResidual.squaredNorm() + reguStrategy_->computeObjective(config_, result_.currentModel);
         //计算目标函数对模型的梯度
-        result_.currentGradient = result_.jacobian.adjoint()*config_.observedDataWeight.adjoint()*config_.observedDataWeight*result_.currentResidual + reguStrategy_.computeGradient(config_, result_.currentModel, result_.currentResidual, result_.jacobian);
-        
+        result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*result_.currentResidual + reguStrategy_->computeGradient(config_, result_.currentModel);
+        result_.currentNegaGradient = -result_.currentGradient;
         //计算更新方向 调用SMW solver 求解线性方程组 
         //需要改进，加入求解器模块，集成
         SMWpp::ShermanMorrisonWoodburySolver<Scalar> smwSolver(comm);
         simpleA.setZero();
-        for (int i = 0; i < config_.modelConstraints.size(); ++i){
-            simpleA += config_.lambdas[i]*config_.modelConstraints[i].adjoint()*config_.modelConstraints[i];
+        for (int i = 0; i < config_->modelConstraints.size(); ++i){
+            simpleA += config_->lambdas[i]*config_->modelConstraints[i].adjoint()*config_->modelConstraints[i];
         }
         smwSolver.setMatA(simpleA);
-        smwSolver.setMatU(result_.jacobian.adjoint()*config_.observedDataWeight.adjoint());
-        smwSolver.setMatVt(config_.observedDataWeight*result_.jacobian);
-        smwSolver.setRhs(-result_.currentGradient); // 设置方程组的右侧向量
+        smwSolver.setMatU(result_.jacobian.adjoint()*config_->observationWeights.adjoint());
+        smwSolver.setMatVt(config_->observationWeights*result_.jacobian);
+        smwSolver.setRhs(result_.currentNegaGradient); // 设置方程组的右侧向量
         smwSolver.solveHost(); // 求解方程组
         smwSolver.getSolution(result_.currentDx); // 获取解
         //计算是否为下降方向
         result_.gradient_step = result_.currentGradient.dot(result_.currentDx);//应该小于0
         //计算更新步长
         double step=1.0; //一般来说。初始步长为1总是好的。
-        result_.linearSearchSuccess = GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch(*this, linearSearchParam, result_.currentModel, result_.currentDx, config_.linearSearchStepMax, config_.linearSearchStepExpand, result_.currentObjective, result_.currentGradient, result_.gradient_step, newModel, this->get_logger());
+        result_.linearSearchSuccess = GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch(*this, linearSearchParam, result_.currentModel, result_.currentDx, config_->linearSearchStepMax, config_->linearSearchStepExpand, result_.currentObjective, result_.currentGradient, result_.gradient_step, result_.nextModel, this->get_logger());
 
 
         //反演计算后回调 postIterationCallback
@@ -283,29 +285,29 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
             callback->postIteration(iter, config_, result_);
         }
         //可以修正为回调函数
-        if(!linSearchFlag){
+        if(!result_.linearSearchSuccess){
             log(spdlog::level::warn, "Line search failed in iteration {}", iter);
-            for(int i=0; i<config_.lambdas.size(); i++){
-                log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_.lambdas[i], config_.lambdas[i]*20.0);
-                config_.lambdas[i] *= 20.0; 
+            for(int i=0; i<config_->lambdas.size(); i++){
+                log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*20.0);
+                config_->lambdas[i] *= 20.0; 
             }
             result_.currentModel = result_.model_History.back();
             result_.model_History.push_back(result_.model_History.back());
             result_.preds_History.push_back(result_.currentPreds.back());
             result_.objective_History.push_back(result_.currentObjective.back());
-            result_.currentResidual = result_.preds_History.back() - config_.observedData; //计算初始残差
+            result_.currentResidual = result_.preds_History.back() - config_->observedData; //计算初始残差
         }else{
-            result_.currentModel = newModel;
+            result_.currentModel = result_.nextModel;
             result_.model_History.push_back(result_.currentModel);
             result_.preds_History.push_back(result_.currentPreds);
-            result_.currentResidual = result_.currentPreds - config_.observedData; //计算初始残差
+            result_.currentResidual = result_.currentPreds - config_->observedData; //计算初始残差
             result_.objective_History.push_back(result_.currentObjective);
         }
         //eval RMS
-        result_.currentRMS = (config_.observedDataWeight*result_.currentResidual).squaredNorm() / config_.observedData.size();
+        result_.currentRMS = (config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observedData.size();
         result_.RMS_History.push_back(result_.currentRMS);
         //可以保存模型
-        forwardModel_.saveModel(result_.model_History);
+        forwardModel_->saveModel(result_.model_History);
 
         //收敛检查前回调 preConvergenceCheckCallback
         for (const auto& callback : callbacks_) {
@@ -314,16 +316,16 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         //可以修正为回调函数
         
         for(int idIter = 0; idIter < result_.RMS_History.size(); idIter++){
-            log(spdlog::level::info, "iter:{:2d}, Fx={:6e}, RMS: {:.6e}, RMS_threshold:{:.3e}", idIter,result_.objective_History[idIter], result_.RMS_History[idIter], config_.RMS_threshold);
+            log(spdlog::level::info, "iter:{:2d}, Fx={:6e}, RMS: {:.6e}, RMS_threshold:{:.3e}", idIter,result_.objective_History[idIter], result_.RMS_History[idIter], config_->RMS_threshold);
         }
         //收敛测试
-        if (iter > 1 && std::abs(result_.RMS_History.back()-1.0) < config_.RMS_threshold ) {
+        if (iter > 1 && std::abs(result_.RMS_History.back()-1.0) < config_->RMS_threshold ) {
             log(spdlog::level::info, "Convergence reached at iteration {}, RMS={:.6e}", iter, result_.RMS_History.back());
         }else{
             log(spdlog::level::info, "Convergence not reached at iteration {}, RMS={:.6e}", iter, result_.RMS_History.back());
-            for (int i=0; i<config_.lambdas.size(); i++){
-                log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_.lambdas[i], config_.lambdas[i]*0.1);
-                config_.lambdas[i] *= 0.1;
+            for (int i=0; i<config_->lambdas.size(); i++){
+                log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*0.1);
+                config_->lambdas[i] *= 0.1;
             }// end for lambda
         }//end if 收敛测试
     }//invLoop
@@ -341,15 +343,15 @@ inline void GaussNewtonInverter<Scalar>::clearCallbacks(){
 }
 
 template <InversionScalar Scalar>
-inline Scalar GaussNewtonInverter<Scalar>::operater()(const EigenDenseVector& evalModel, EigenDenseVector& gradient){
-    EigenDenceVector tempPreds, tempResidual;
-    EigenDenseMatrix tempJacobian;
-    forwardModel_(evalModel, tempPreds, tempJacobian);//计算初始预测值和雅可比矩阵
-    tempResidual = tempPreds - this->config_.observedData; //计算初始残差
+inline Scalar GaussNewtonInverter<Scalar>::operator()(const EigenDenseVector<Scalar>& evalModel, EigenDenseVector<Scalar>& gradient){
+    EigenDenseVector<Scalar> tempPreds, tempResidual;
+    EigenDenseMatrix<Scalar> tempJacobian;
+    (*forwardModel_)(evalModel, tempPreds, tempJacobian);//计算初始预测值和雅可比矩阵
+    tempResidual = tempPreds - this->config_->observedData; //计算初始残差
     //计算目标函数对模型的梯度
-    gradient = tempJacobian.adjoint()*this->config_.observedDataWeight.adjoint()*this->config_.observedDataWeight*result_.currentResidual + this->reguStrategy_.computeGradient(this->config_, evalModel, tempResidual, tempJacobian);
+    gradient = tempJacobian.adjoint()*this->config_->observationWeights.adjoint()*this->config_->observationWeights*tempResidual + this->reguStrategy_->computeGradient(this->config_, evalModel);
     //计算目标函数值。 残差二范数 + 正则化项
-    return tempResidual.squaredNorm() + this->reguStrategy_.computeObjective(config_, evalModel);
+    return Scalar(tempResidual.squaredNorm() + this->reguStrategy_->computeObjective(config_, evalModel));
 }
 
 } // namespace GeophysicsInversion

@@ -1863,6 +1863,7 @@ void OctreeVFEM::setInvInitModel(const Eigen::VectorXcd &xInv){
 
 void OctreeVFEM::getModel(Eigen::VectorXcd & model)
 {
+    model.resize(this->modelSize);
     Eigen::Map<Eigen::VectorXcd> modthis(this->materials[this->MODEL], this->modelSize);
     model = modthis;
 }
