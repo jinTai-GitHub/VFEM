@@ -11,7 +11,7 @@ public:
     using EigenDenseMatrix = typename GeophysicsInversion::EigenDenseMatrix<Scalar>;
     OctreeVFEMmpi octreeVFEM;
     PhysicsFDEM(vec3 center, COMPLEX128_t EC, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth);
-    void saveInvModels  (const std::vector<EigenDenseVector>& model_History) override; // save inversion models
+    void saveModels (const std::vector<EigenDenseVector>& model_History) override; // save inversion models
     Scalar operator() (const EigenDenseVector& xIn, EigenDenseVector& yPredOut, EigenDenseMatrix& jacobianOut) override; //计算雅可比
 };
 
@@ -42,7 +42,7 @@ template <GeophysicsInversion::InversionScalar Scalar>
 inline PhysicsFDEM<Scalar>::PhysicsFDEM(vec3 center, COMPLEX128_t EC, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth): octreeVFEM(center, EC, halfSize, maxDepth, minDepth){}
 
 template <GeophysicsInversion::InversionScalar Scalar>
-inline void PhysicsFDEM<Scalar>::saveInvModels(const std::vector<PhysicsFDEM<Scalar>::EigenDenseVector> &model_History){
+inline void PhysicsFDEM<Scalar>::saveModels(const std::vector<PhysicsFDEM<Scalar>::EigenDenseVector> &model_History){
     std::vector<Eigen::VectorXcd> model_History_complex;
     int invStep = model_History.size();
     for (auto& model : model_History){
@@ -54,6 +54,7 @@ inline void PhysicsFDEM<Scalar>::saveInvModels(const std::vector<PhysicsFDEM<Sca
 template <GeophysicsInversion::InversionScalar Scalar>
 inline Scalar PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDenseVector& xIn, PhysicsFDEM<Scalar>::EigenDenseVector& yPredOut, PhysicsFDEM<Scalar>::EigenDenseMatrix& jacobianOut){
     //计算场值
+    
     int modelSize = xIn.size(), yObsSize;
     Eigen::VectorXcd xIn_Complex = xIn.cast<COMPLEX128_t>();
     Eigen::VectorXcd vecEC = octreeVFEM.lnEC2EC(xIn_Complex);
@@ -65,15 +66,22 @@ inline Scalar PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenD
     }
     Eigen::VectorXcd vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xIn_Complex);
     octreeVFEM.updateSimulationModel(vecEC);//更新到materials
+    log(spdlog::level::info, "gatherModelInfo...");
     octreeVFEM.gatherModelInfo();//更新模型参数到全部节点
+    log(spdlog::level::info, "gatherModelInfo finished...");
+    log(spdlog::level::info, "runPredictionParallel...");
     octreeVFEM.runPredictionParallel(true, true);//并行正演
+    log(spdlog::level::info, "runPredictionParallel finished...");
 
+    // log(spdlog::level::info, "yObsSize = {}", octreeVFEM.yObs.size());
     yObsSize = octreeVFEM.yObs.size();
     yPredOut.resize(yObsSize*2);
     yPredOut.segment(       0, yObsSize) = octreeVFEM.yPred.real();//场值
     yPredOut.segment(yObsSize, yObsSize) = octreeVFEM.yPred.imag();//场值
 
     ///Jacobi Matrix
+    jacobianOut.resize(yObsSize*2, modelSize);
+    // log(spdlog::level::info, "jacobianOut.rows() = {}, jacobianOut.cols() = {}", jacobianOut.rows(), jacobianOut.cols());
     Eigen::MatrixXcd matJacobiComplex(yObsSize, modelSize);
     matJacobiComplex = ((octreeVFEM.matJacobi_E + octreeVFEM.matJacobi_L)*vec_EC_partial_lnEC.asDiagonal()).sparseView();
     jacobianOut.block(0, 0, yObsSize, modelSize) = matJacobiComplex.real();

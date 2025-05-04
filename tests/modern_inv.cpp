@@ -7,6 +7,7 @@
 #include "../src/SMWpp.h"
 #include "../src/GeophysicsInversion.h"
 #include "../src/PhysicsFDEM.h"
+#include <cstdlib> // 包含exit函数所需的头文件
 
 template <GeophysicsInversion::InversionScalar Scalar>
 void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
@@ -189,8 +190,11 @@ int main(int argc, char *argv[]){
     // 创建一个日志记录器，将文件输出目标和控制台输出目标都传递给它
     auto my_logger = std::make_shared<spdlog::logger>(GLOBAL_LOGGER_JINTAI, spdlog::sinks_init_list{file_sink, console_sink});
     // my_logger->set_pattern("[%n] [%Y-%m-%d %H:%M:%S.%e] [%L] [%t]  %v"); // %l 是日志类型， %L是日志级别缩写
-    //%5!l 长度5截断
-    my_logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%5!l] [%t]  %v");
+    my_logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%5!l] [%t]  %v"); //%5!l 长度5截断
+    my_logger->set_level(spdlog::level::trace);
+    spdlog::flush_every(std::chrono::seconds(1)); // 定期刷新日志缓冲区
+    my_logger->flush_on(spdlog::level::trace); 
+    spdlog::register_logger(my_logger); // 注册日志记录器
 
     if (rank==0){
         my_logger->info("================================================================");
@@ -222,13 +226,16 @@ int main(int argc, char *argv[]){
     int64_t minDepth=4;
     // auto std::shared_ptr<PhysicsFDEM<double>> physicsPtr = std::make_shared<PhysicsFDEM<double>>(center, 1e-6, halfSize, maxDepth, minDepth);
     auto physicsPtr = std::make_shared<PhysicsFDEM<double>>(center, 1e-6, halfSize, maxDepth, minDepth);
-    physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     physicsPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
-    
+    physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     //init_Grid
     char* outGrid = "./outs/testOctree.vtk";
-    if (runINV){set_INV_Grid(physicsPtr);
-    }else{      set_FWD_Grid(physicsPtr);
+    if (runINV){
+        if (rank==0) physicsPtr->log(spdlog::level::info, "set_INV_Grid...");
+        set_INV_Grid(physicsPtr);
+    }else{      
+        if (rank==0) physicsPtr->log(spdlog::level::info, "set_FWD_Grid...");
+        set_FWD_Grid(physicsPtr);
     }
 
     if (rank == 0) { // output octree
@@ -333,6 +340,7 @@ int main(int argc, char *argv[]){
             int root = 0;
             int tagIcan = 0;
             //等待任务
+            my_logger->info("rank [], wait for task...", rank);
             MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
             if (task == 1 || task==2) {//run 并行任务
                 physicsPtr->octreeVFEM.runPredictionParallel(true, task==2);

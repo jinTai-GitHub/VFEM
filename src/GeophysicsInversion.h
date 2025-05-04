@@ -52,7 +52,7 @@ public:
     PhysicsStrategy() = default;
     ~PhysicsStrategy() = default;
     virtual Scalar operator()(const EigenDenseVector<Scalar>& xIn, EigenDenseVector<Scalar>& yPredOut, EigenDenseMatrix<Scalar>& jacobianOut) = 0; //计算雅可比
-    virtual void saveInvModels(const std::vector<EigenDenseVector<Scalar>>& model_History) = 0;
+    virtual void saveModels(const std::vector<EigenDenseVector<Scalar>>& model_History) = 0;
 };
 
 
@@ -80,7 +80,7 @@ struct InversionConfig {
 
     // 权重矩阵
     EigenSparseMatrix<Scalar> observationWeights;
-    std::vector<EigenDenseVector<Scalar>> modelConstraints;
+    std::vector<EigenSparseMatrix<Scalar>> modelConstraints;
 
     // 模型参考值
     std::vector<EigenDenseVector<Scalar>> modelRefs;
@@ -90,7 +90,7 @@ struct InversionConfig {
     // std::shared_ptr<IRegularizationStrategy<Scalar>> regularizationStrategy;
     
     // 反演控制参数
-    Scalar convergenceTolerance = 1e-6;
+    Scalar convergenceTolerance = 1e-6, RMS_threshold = 1e-6;
     int maxIterations = 100;
     bool saveIterationSteps = true;
     Scalar linearSearchStepMax = 1e20, linearSearchStepExpand = 2.0;
@@ -234,8 +234,8 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
     result_.currentModel = config_->initialModel; //装填初始模型
     int modelSize = result_.currentModel.size();
     int dataSize = config_->observations.size();
-    EigenSparseMatrix<Scalar> simpleA(modelSize, modelSize);
-    int rank_, size_;
+    EigenSparseMatrix<Scalar> simpleA(modelSize, modelSize),simpleA_upper(modelSize, dataSize);
+    int matA_SYM = 2, MUMPS_PAR = 1, rank_, size_; // 对称矩阵, host 参与计算
     MPI_Comm comm = MPI_COMM_WORLD;
     MPI_Comm_rank(comm, &rank_);
     MPI_Comm_size(comm, &size_);
@@ -253,37 +253,65 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         }
         // loop works
         if (iter == 0) {//计算初始预测值和雅可比矩阵
-            (*forwardModel_)(result_.currentModel, result_.currentPreds, result_.jacobian);
+            log(spdlog::level::info, "正演计算...", result_.currentObjective);
+            (*forwardModel_)(result_.currentModel, result_.currentPreds, result_.jacobian);//调用forwardModel_指向对象的operator()函数
+            
+            log(spdlog::level::info, "初始化正则化因子...");
             reguStrategy_->initialize(config_, result_.jacobian);//初始化正则化因子
-            result_.currentResidual = result_.currentPreds - config_->observedData; //计算初始残差
+
+            log(spdlog::level::info, "计算初始残差...");
+            result_.currentResidual = result_.currentPreds - config_->observations; //计算初始残差
+
+            log(spdlog::level::info, "计算初始目标函数值...");
             result_.currentObjective = result_.currentResidual.squaredNorm() + reguStrategy_->computeObjective(config_, result_.currentModel);
+
+            log(spdlog::level::info, "currentModel,currentModel, and currentObjective pushback...");
             result_.model_History.push_back(result_.currentModel);
             result_.preds_History.push_back(result_.currentPreds);
             result_.objective_History.push_back(result_.currentObjective);//计算目标函数值。 残差二范数 + 正则化项
+
+            log(spdlog::level::info, "计算初始梯度...");
             result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*result_.currentResidual + reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
-            result_.currentRMS = (config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observedData.size();
-            result_.currentRMS_History.push_back(result_.currentRMS);
+
+            log(spdlog::level::info, "计算初始RMS...");
+            result_.currentRMS = (config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size();
+
+            log(spdlog::level::info, "currentRMS pushback...");
+            result_.RMS_History.push_back(result_.currentRMS);
+
             continue;
         }
         //计算更新方向 调用SMW solver 求解线性方程组 
         //需要改进，加入求解器模块，集成
+        log(spdlog::level::info, "计算更新方向 init smwSolver Host ...");
         SMWpp::ShermanMorrisonWoodburySolver<Scalar> smwSolver(comm);
+        log(spdlog::level::info, "计算更新方向 init smwSolver Host set_logger...");
+        smwSolver.set_logger(this->get_logger());
+        log(spdlog::level::info, "计算更新方向 init smwSolver Host eval_MatA...");
         simpleA.setZero();
         for (int i = 0; i < config_->modelConstraints.size(); ++i){
             simpleA += config_->lambdas[i]*config_->modelConstraints[i].adjoint()*config_->modelConstraints[i];
         }
-        smwSolver.setMatA(simpleA);
+        simpleA_upper = simpleA.template triangularView<Eigen::Upper>();
+        log(spdlog::level::info, "计算更新方向 init smwSolver Host setMatA...");
+        smwSolver.setMatA(simpleA_upper, matA_SYM);
+        log(spdlog::level::info, "计算更新方向 init smwSolver Host setMatU...");
         smwSolver.setMatU(result_.jacobian.adjoint()*config_->observationWeights.adjoint());
+        log(spdlog::level::info, "计算更新方向 init smwSolver Host setMatVt...");
         smwSolver.setMatVt(config_->observationWeights*result_.jacobian);
+        log(spdlog::level::info, "计算更新方向 init smwSolver Host setRhs...");
         result_.currentNegaGradient = -result_.currentGradient;
         smwSolver.setRhs(result_.currentNegaGradient); // 设置方程组的右侧向量
+        log(spdlog::level::info, "求解更新方向 smwSolver _eq01&eq02 by MUMPS, eq03 by Eigen...");
         smwSolver.solveHost(); // 求解方程组
+        log(spdlog::level::info, "求解更新方向 smwSolver _eq01&eq02 by MUMPS, eq03 by Eigen finished...");
         smwSolver.getSolution(result_.currentDx); // 获取解
         //计算是否为下降方向
         result_.gradient_step = result_.currentGradient.dot(result_.currentDx);//应该小于0
         //计算更新步长
+        log(spdlog::level::info, "计算更新步长 by GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch...");
         result_.linearSearchSuccess = GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch(*this, linearSearchParam, result_.currentModel, result_.currentDx, config_->linearSearchStepMax, step, config_->linearSearchStepExpand, result_.currentObjective, result_.currentGradient, result_.gradient_step, result_.nextModel, this->get_logger());
-
+        log(spdlog::level::info, "计算更新步长 by GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch finished...");
         //反演计算后回调 postIterationCallback
         for (const auto& callback : callbacks_) {
             callback->postIteration(iter, config_, result_);
@@ -294,22 +322,22 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
             result_.currentModel = result_.model_History.back();
             result_.model_History.push_back(result_.model_History.back());
             result_.preds_History.push_back(result_.preds_History.back());
-            result_.objective_History.push_back(result_.currentObjective.back());
-            result_.currentResidual = result_.preds_History.back() - config_->observedData; //计算初始残差
-            result_.currentRMS = (config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observedData.size();
+            result_.objective_History.push_back(result_.objective_History.back());
+            result_.currentResidual = result_.preds_History.back() - config_->observations; //计算初始残差
+            result_.currentRMS = (config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size();
             result_.RMS_History.push_back(result_.currentRMS);
         }else{
             result_.currentModel = result_.nextModel;
             result_.model_History.push_back(result_.currentModel);
             result_.preds_History.push_back(result_.currentPreds);
-            result_.currentResidual = result_.currentPreds - config_->observedData; //计算初始残差
+            result_.currentResidual = result_.currentPreds - config_->observations; //计算初始残差
             result_.objective_History.push_back(result_.currentObjective);
-            result_.currentRMS = (config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observedData.size();
+            result_.currentRMS = (config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size();
             result_.RMS_History.push_back(result_.currentRMS);
         }
 
         //可以保存模型
-        forwardModel_->saveModel(result_.model_History);
+        forwardModel_->saveModels(result_.model_History);
 
         //收敛检查前回调 preConvergenceCheckCallback
         for (const auto& callback : callbacks_) {
@@ -355,12 +383,15 @@ inline void GaussNewtonInverter<Scalar>::clearCallbacks(){
 
 template <InversionScalar Scalar>
 inline Scalar GaussNewtonInverter<Scalar>::operator()(const EigenDenseVector<Scalar>& evalModel, EigenDenseVector<Scalar>& gradient){
-    (*forwardModel_)(evalModel, results_.tempPreds_forLinearSearch, results_.tempJacobian_forLinearSearch);//计算初始预测值和雅可比矩阵
-    results_.tempResidual_forLinearSearch = results_.tempPreds_forLinearSearch - config_->observedData; //计算初始残差
-    //计算目标函数对模型的梯度
-    gradient = results_.tempJacobian_forLinearSearch.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*results_.tempResidual_forLinearSearch + reguStrategy_->computeGradient(config_, evalModel);
+    log(spdlog::level::info, "计算目标函数对模型的预测值， 雅可比矩阵");
+    (*forwardModel_)(evalModel, result_.tempPreds_forLinearSearch, result_.tempJacobian_forLinearSearch);//计算初始预测值和雅可比矩阵
+    log(spdlog::level::info, "计算残差...");
+    result_.tempResidual_forLinearSearch = result_.tempPreds_forLinearSearch - config_->observations; //计算初始残差
+    log(spdlog::level::info, "计算目标函数对模型的梯度_outPut...");//计算目标函数对模型的梯度
+    gradient = result_.tempJacobian_forLinearSearch.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*result_.tempResidual_forLinearSearch + reguStrategy_->computeGradient(config_, evalModel);
     //计算目标函数值。 残差二范数 + 正则化项
-    return Scalar(tempResidual.squaredNorm() + reguStrategy_->computeObjective(config_, evalModel));
+    log(spdlog::level::info, "返回目标函数值-outPut...");
+    return Scalar(result_.tempResidual_forLinearSearch.squaredNorm() + reguStrategy_->computeObjective(config_, evalModel));
 }
 
 } // namespace GeophysicsInversion

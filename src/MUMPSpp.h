@@ -79,7 +79,8 @@ public:
     /// @param COMM MPI通信域
     /// @param SYM 0: 非对称矩阵 1: 对称正定,等价于2(MUMPS当前版本) 2: 一般对称矩阵(default)
     /// @param PAR 0: host不参与求解; 1: 所有进程参与求解(default)
-    explicit ParallelMumpsSolver(const MPI_Comm &COMM = MPI_COMM_WORLD, const int &SYM=2, const int &PAR = 1);
+    explicit ParallelMumpsSolver(const MPI_Comm &COMM, const int &SYM=2, const int &PAR = 1);
+
     ~ParallelMumpsSolver();
     void initialize_mumps(const MPI_Comm &COMM, const int &SYM, const int &PAR);//初始化MUMPS
     //移动语义初始化
