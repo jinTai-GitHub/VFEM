@@ -267,6 +267,7 @@ int main(int argc, char *argv[]){
 
         Eigen::MatrixXcd XRef, XInit, modelComp; //设置真实模型
         Eigen::VectorXcd XReal, XOut;
+        Eigen::VectorXd logXinit, logXref;
         
         //生成正则化策略
         // RegularizationFDEM<double> smoothReg = RegularizationFDEM<double>();
@@ -280,24 +281,28 @@ int main(int argc, char *argv[]){
         //读取数据
         GNinvter.log(spdlog::level::info, "readObsData and sourceInfo...");
         physicsPtr->octreeVFEM.readObsData("./outs/obj002_multi_obsData.csv");
+        char* invVtkFile = "./outs/morden_inv.vtk";
+        my_logger->info("set output .vtk file name: {}", invVtkFile);
+        strcpy(physicsPtr->octreeVFEM.invVtkFile, invVtkFile);
         //设置积分区间
         physicsPtr->octreeVFEM.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 0, xyFootPrint);//设置积分区间
         physicsPtr->octreeVFEM.setBackgroundEC(background_airSigma);
         //测点信息同步到全部节点
         physicsPtr->octreeVFEM.gatherSimulationInfo();
 
+        //设置电导率变化范围（）必须首先，初始模型和参考模型会根据这两个值改变
+        physicsPtr->octreeVFEM.setECrange(ECmax, ECmin);
         //根据参数调整（模型大小现在才有）
         XRef  = 1e-2*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置参考模型,
         XInit = 0.02*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
-        modelComp.resize(physicsPtr->octreeVFEM.modelSize, 3);
-        //设置电导率变化范围（）必须首先，初始模型和参考模型会根据这两个值改变
-        physicsPtr->octreeVFEM.setECrange(ECmax, ECmin);
-        //设置参考模型@ 第一次反演不能用
-        physicsPtr->octreeVFEM.setRefModel(XRef);
-        physicsPtr->octreeVFEM.setInvInitModel(XInit);
 
+        modelComp.resize(physicsPtr->octreeVFEM.modelSize, 3);
+        //设置参考模型@ 第一次反演不能用
+        physicsPtr->octreeVFEM.setRefModel(XRef);// 应该已经用不到了
+        physicsPtr->octreeVFEM.setInvInitModel(XInit);// 应该已经用不到了
         physicsPtr->octreeVFEM.setObsDataFilename("./outs/reConstructedData/reconData.csv");
-        
+        logXinit = physicsPtr->octreeVFEM.EC2lnEC(XInit).real(); //这是反演中使用的模型
+        logXref = physicsPtr->octreeVFEM.EC2lnEC(XRef).real(); //这是反演中使用的模型
         //设置lambda
         physicsPtr->octreeVFEM.setlambda(1.0, 1.0, 1.0, 1.0);
         physicsPtr->octreeVFEM.getModel(XReal);
@@ -310,18 +315,18 @@ int main(int argc, char *argv[]){
         configPtr->observations.segment(0, configDataSize) = physicsPtr->octreeVFEM.yObs.real();
         configPtr->observations.segment(configDataSize, configDataSize) = physicsPtr->octreeVFEM.yObs.imag();
         configPtr->initialModel.resize(configModSize);
-        configPtr->initialModel = XInit.real();
+        configPtr->initialModel = logXinit;
         configPtr->observationWeights = (100.0/configPtr->observations.array().abs()).matrix().asDiagonal();
-        configPtr->modelRefs.push_back(XRef.real());
-        configPtr->modelRefs.push_back(XRef.real());
-        configPtr->modelRefs.push_back(XRef.real());
-        configPtr->modelRefs.push_back(XRef.real());
+        configPtr->modelRefs.push_back(logXref);
+        configPtr->modelRefs.push_back(logXref);
+        configPtr->modelRefs.push_back(logXref);
+        configPtr->modelRefs.push_back(logXref);
         configPtr->lambdas = Eigen::Vector4d(1.0, 1.0, 1.0, 1.0);
         physicsPtr->octreeVFEM.genConstraintWm();
-        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWmTWm);
-        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWmTWm_diff1_x);
-        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWmTWm_diff1_y);
-        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWmTWm_diff1_z);
+        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm);
+        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_x);
+        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_y);
+        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_z);
         GNinvter.setConfigure(configPtr);
         GNinvter.iterationLoop();//反演
 
@@ -340,7 +345,6 @@ int main(int argc, char *argv[]){
             int root = 0;
             int tagIcan = 0;
             //等待任务
-            my_logger->info("rank [], wait for task...", rank);
             MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
             if (task == 1 || task==2) {//run 并行任务
                 physicsPtr->octreeVFEM.runPredictionParallel(true, task==2);

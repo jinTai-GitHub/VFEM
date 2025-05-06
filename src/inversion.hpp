@@ -155,7 +155,7 @@ void evalInitLambda(std::vector<double> &listLambda, Eigen::SparseMatrix<COMPLEX
     Eigen::SparseMatrix<COMPLEX128_t> matCJ = matWy*matJacobi;
     double matWyJ_Fnorm =matCJ.norm();
     _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 C*Jacobi 的 F范数:{:.6e}", matWyJ_Fnorm);
-    _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 计算模型算子WtW的迹的平方...");
+    _logger->info("根据雅可比矩阵和模型约束矩阵初始化正则化因子 计算模型算子WtW的迹的根号...");
     for(int i=0; i<listLambda.size();i++){
         int size = listMatWxTWx[i].rows();
         double matTrace = 0.0;

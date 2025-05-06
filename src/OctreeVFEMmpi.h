@@ -148,6 +148,7 @@ class OctreeVFEMmpi: public Octree{
     void setInvInitModel(const Eigen::VectorXcd& xInv);
     void getModel(Eigen::VectorXcd& model);
     Eigen::SparseMatrix<double> matWmTWm_diff1_x, matWmTWm_diff1_y, matWmTWm_diff1_z, matWy, matWmTWm;
+    Eigen::SparseMatrix<double> matWm_diff1_x, matWm_diff1_y, matWm_diff1_z, matWm;
     double lambda_m=1.0, lambda_diff1_x=1.0, lambda_diff1_y=1.0, lambda_diff1_z=1.0;
     /// @brief 生成模型一阶差分约束算子
     void genConstraintWm();

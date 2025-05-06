@@ -5,6 +5,7 @@
 #include <memory>
 #include <vector>
 #include <functional>
+#include <numbers> //c++20 pi
 
 #include "LoggerSpdlog.h"
 
@@ -172,7 +173,7 @@ namespace Utils {
 
     template <InversionScalar Scalar>
     auto calculateAngleCos(const EigenDenseVector<Scalar>& a, const EigenDenseVector<Scalar>& b
-    ) -> typename Scalar::value_type;
+    );
 } // namespace Utils
 
 
@@ -196,12 +197,23 @@ inline bool Utils::isOrthogonal(const EigenDenseVector<Scalar>& updateDirection,
 }
 
 template <InversionScalar Scalar>
-inline auto Utils::calculateAngleCos(const EigenDenseVector<Scalar>& a, const EigenDenseVector<Scalar>& b) -> typename Scalar::value_type{
+inline auto Utils::calculateAngleCos(const EigenDenseVector<Scalar>& a, const EigenDenseVector<Scalar>& b){
     // 计算 Hermitian 内积（自动处理复数共轭）
+    auto logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     const auto inner_product = a.dot(b);
     const auto norm_a = a.norm();
     const auto norm_b = b.norm();
-    if (norm_a == 0 || norm_b == 0) return 0.0; // 零向量与任何向量的夹角都是 0
+    if (std::isinf(norm_a) || std::isinf(norm_b)) {
+        logger->error("向量a或向量b的模长为无穷大, 无法计算夹角");
+    }
+    if (std::isnan(norm_a) || std::isnan(norm_b)) {
+        logger->error("向量a或向量b的模长为NaN, 无法计算夹角");
+    }
+    if (std::abs(norm_a) < std::numeric_limits<Scalar>::epsilon()
+        ||std::abs(norm_b) < std::numeric_limits<Scalar>::epsilon()) {
+            logger->error("向量a或向量b的模长接近于零, 无法计算夹角");
+            return 0.0; // 零向量与任何向量的夹角都是 0
+        }
     return std::abs(inner_product) / (norm_a * norm_b); // 计算夹角的余弦值（取绝对值）
 }
 
@@ -258,6 +270,9 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
             
             log(spdlog::level::info, "初始化正则化因子...");
             reguStrategy_->initialize(config_, result_.jacobian);//初始化正则化因子
+            for (int i = 0; i < config_->lambdas.size(); ++i){
+                log(spdlog::level::info, "lambda_{:2d}: {:.5e}", i, config_->lambdas[i]);
+            }
 
             log(spdlog::level::info, "计算初始残差...");
             result_.currentResidual = result_.currentPreds - config_->observations; //计算初始残差
@@ -281,33 +296,39 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
 
             continue;
         }
+        
         //计算更新方向 调用SMW solver 求解线性方程组 
-        //需要改进，加入求解器模块，集成
-        log(spdlog::level::info, "计算更新方向 init smwSolver Host ...");
-        SMWpp::ShermanMorrisonWoodburySolver<Scalar> smwSolver(comm);
-        log(spdlog::level::info, "计算更新方向 init smwSolver Host set_logger...");
-        smwSolver.set_logger(this->get_logger());
-        log(spdlog::level::info, "计算更新方向 init smwSolver Host eval_MatA...");
         simpleA.setZero();
         for (int i = 0; i < config_->modelConstraints.size(); ++i){
             simpleA += config_->lambdas[i]*config_->modelConstraints[i].adjoint()*config_->modelConstraints[i];
         }
         simpleA_upper = simpleA.template triangularView<Eigen::Upper>();
-        log(spdlog::level::info, "计算更新方向 init smwSolver Host setMatA...");
-        smwSolver.setMatA(simpleA_upper, matA_SYM);
-        log(spdlog::level::info, "计算更新方向 init smwSolver Host setMatU...");
-        smwSolver.setMatU(result_.jacobian.adjoint()*config_->observationWeights.adjoint());
-        log(spdlog::level::info, "计算更新方向 init smwSolver Host setMatVt...");
-        smwSolver.setMatVt(config_->observationWeights*result_.jacobian);
-        log(spdlog::level::info, "计算更新方向 init smwSolver Host setRhs...");
         result_.currentNegaGradient = -result_.currentGradient;
-        smwSolver.setRhs(result_.currentNegaGradient); // 设置方程组的右侧向量
-        log(spdlog::level::info, "求解更新方向 smwSolver _eq01&eq02 by MUMPS, eq03 by Eigen...");
-        smwSolver.solveHost(); // 求解方程组
-        log(spdlog::level::info, "求解更新方向 smwSolver _eq01&eq02 by MUMPS, eq03 by Eigen finished...");
-        smwSolver.getSolution(result_.currentDx); // 获取解
+        log(spdlog::level::info, "计算更新方向 init smwSolver Host ...");//可能需要改进，加入求解器模块，集成
+        auto smwSolverPtr = std::make_shared<SMWpp::ShermanMorrisonWoodburySolver<Scalar>>(comm);
+        smwSolverPtr->set_logger(this->get_logger());
+        smwSolverPtr->setMatA(simpleA_upper, matA_SYM);
+        smwSolverPtr->setMatU(result_.jacobian.adjoint()*config_->observationWeights.adjoint());
+        smwSolverPtr->setMatVt(config_->observationWeights*result_.jacobian);
+        smwSolverPtr->setRhs(result_.currentNegaGradient); // 设置方程组的右侧向量
+        smwSolverPtr->solveHost(); // 求解方程组
+        smwSolverPtr->getSolution(result_.currentDx); // 获取解
+        log(spdlog::level::info, "计算更新方向 init smwSolver Host finished...");
+        
+
         //计算是否为下降方向
         result_.gradient_step = result_.currentGradient.dot(result_.currentDx);//应该小于0
+        
+
+        //chechk if the update direction is a descent direction
+        if (!Utils::isDescentDirection(result_.currentGradient, result_.currentDx)) {
+            log(spdlog::level::err, "The update direction is not a descent direction");
+        }else{
+            auto angle = 180.0/std::numbers::pi*Utils::calculateAngleCos(result_.currentGradient, result_.currentDx);
+            log(spdlog::level::info, "gradient_step : {:.5e}, ang:{:.3e}, DxNorm:{:.5e}, gradNorm:{:.5e}, ", result_.gradient_step, angle, result_.currentDx.norm(), result_.currentGradient.norm());
+        }
+
+        
         //计算更新步长
         log(spdlog::level::info, "计算更新步长 by GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch...");
         result_.linearSearchSuccess = GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch(*this, linearSearchParam, result_.currentModel, result_.currentDx, config_->linearSearchStepMax, step, config_->linearSearchStepExpand, result_.currentObjective, result_.currentGradient, result_.gradient_step, result_.nextModel, this->get_logger());
@@ -351,8 +372,8 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         //可以修正为回调函数  callBack_不进行收敛测试，直接进入下一次迭代
         if(!result_.linearSearchSuccess){
             for(int i=0; i<config_->lambdas.size(); i++){
-                log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*20.0);
-                config_->lambdas[i] *= 20.0; 
+                log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*10.0);
+                config_->lambdas[i] *= 10.0; 
             }
             continue; //线搜索失败，跳出测试直接开始下一次迭代
         }

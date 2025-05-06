@@ -1988,26 +1988,30 @@ void OctreeVFEMmpi::genConstraintWm()
         tripletList_m.push_back(Eigen::Triplet<double>(cellPtr->modIndex, cellPtr->modIndex, volumnCell));//应该是单元体积
     }//end travel cells
     //生成矩阵
-    this->matWmTWm.resize(this->modelSize, this->modelSize);
-    this->matWmTWm_diff1_x.resize(rowIDx, this->modelSize);
-    this->matWmTWm_diff1_y.resize(rowIDy, this->modelSize);
-    this->matWmTWm_diff1_z.resize(rowIDz, this->modelSize);
+    //模型最小化约束
+    this->matWm.resize(this->modelSize, this->modelSize);
+    this->matWm.setZero();
+    this->matWm.setFromTriplets(tripletList_m.begin(), tripletList_m.end());//模型最小化
+    this->matWmTWm = this->matWm.transpose()*this->matWm;
 
-    this->matWmTWm_diff1_x.setZero();
-    this->matWmTWm_diff1_y.setZero();
-    this->matWmTWm_diff1_z.setZero();
-    this->matWmTWm.setZero();
-    this->matWmTWm.setFromTriplets(tripletList_m.begin(), tripletList_m.end());//模型最小化
-    this->matWmTWm_diff1_x.setFromTriplets(tripletList_x.begin(), tripletList_x.end());//光滑x
-    this->matWmTWm_diff1_y.setFromTriplets(tripletList_y.begin(), tripletList_y.end());//光滑y
-    this->matWmTWm_diff1_z.setFromTriplets(tripletList_z.begin(), tripletList_z.end());//光滑z
+    //光滑约束 x
+    this->matWm_diff1_x.resize(rowIDx, this->modelSize);
+    this->matWm_diff1_y.resize(rowIDy, this->modelSize);
+    this->matWm_diff1_z.resize(rowIDz, this->modelSize);
+    this->matWm_diff1_x.setZero();
+    this->matWm_diff1_y.setZero();
+    this->matWm_diff1_z.setZero();
+    
+    this->matWm_diff1_x.setFromTriplets(tripletList_x.begin(), tripletList_x.end());//光滑x
+    this->matWm_diff1_y.setFromTriplets(tripletList_y.begin(), tripletList_y.end());//光滑y
+    this->matWm_diff1_z.setFromTriplets(tripletList_z.begin(), tripletList_z.end());//光滑z
+    this->matWm_diff1_x.makeCompressed();
+    this->matWm_diff1_y.makeCompressed();
+    this->matWm_diff1_z.makeCompressed();
 
-    this->matWmTWm_diff1_x = this->matWmTWm_diff1_x.transpose()*this->matWmTWm_diff1_x;
-    this->matWmTWm_diff1_y = this->matWmTWm_diff1_y.transpose()*this->matWmTWm_diff1_y;
-    this->matWmTWm_diff1_z = this->matWmTWm_diff1_z.transpose()*this->matWmTWm_diff1_z;
-    this->matWmTWm_diff1_x.makeCompressed();
-    this->matWmTWm_diff1_y.makeCompressed();
-    this->matWmTWm_diff1_z.makeCompressed();
+    this->matWmTWm_diff1_x = this->matWm_diff1_x.transpose()*this->matWm_diff1_x;
+    this->matWmTWm_diff1_y = this->matWm_diff1_y.transpose()*this->matWm_diff1_y;
+    this->matWmTWm_diff1_z = this->matWm_diff1_z.transpose()*this->matWm_diff1_z;
 }
 
 void OctreeVFEMmpi::genDataConstraintWy()

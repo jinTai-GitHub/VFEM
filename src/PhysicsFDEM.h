@@ -48,7 +48,7 @@ inline void PhysicsFDEM<Scalar>::saveModels(const std::vector<PhysicsFDEM<Scalar
     for (auto& model : model_History){
         model_History_complex.push_back(model.cast<COMPLEX128_t>());
     }
-    octreeVFEM.saveSteps(model_History_complex, invStep);
+    octreeVFEM.saveSteps(model_History_complex, invStep-1);
 }
 
 template <GeophysicsInversion::InversionScalar Scalar>
@@ -83,7 +83,7 @@ inline Scalar PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenD
     jacobianOut.resize(yObsSize*2, modelSize);
     // log(spdlog::level::info, "jacobianOut.rows() = {}, jacobianOut.cols() = {}", jacobianOut.rows(), jacobianOut.cols());
     Eigen::MatrixXcd matJacobiComplex(yObsSize, modelSize);
-    matJacobiComplex = ((octreeVFEM.matJacobi_E + octreeVFEM.matJacobi_L)*vec_EC_partial_lnEC.asDiagonal()).sparseView();
+    matJacobiComplex = (octreeVFEM.matJacobi_E + octreeVFEM.matJacobi_L)*vec_EC_partial_lnEC.asDiagonal();
     jacobianOut.block(0, 0, yObsSize, modelSize) = matJacobiComplex.real();
     jacobianOut.block(yObsSize, 0, yObsSize, modelSize) = matJacobiComplex.imag();
     return Scalar(0);
@@ -94,11 +94,25 @@ template <GeophysicsInversion::InversionScalar Scalar>
 inline void RegularizationFDEM<Scalar>::initialize(std::shared_ptr<GeophysicsInversion::InversionConfig<Scalar>>& config, const RegularizationFDEM<Scalar>::EigenDenseMatrix &jacobian)
 {
     /*计算雅可比矩阵的F范数*/
-    Scalar Fnorm_jacobi = jacobian.norm();
+    Scalar Fnorm_jacobi = (config->observationWeights* jacobian).norm();
+
+    // Eigen::MatrixXcd jacobian_complex(jacobian.rows()/2, jacobian.cols());
+    // jacobian_complex.real() = jacobian.block(0, 0, jacobian.rows()/2, jacobian.cols());
+    // jacobian_complex.imag() = jacobian.block(jacobian.rows()/2, 0, jacobian.rows()/2, jacobian.cols());
+    // Eigen::SparseMatrix<double> Wy(jacobian_complex.rows(), jacobian_complex.rows());
+    // for (int i=0;i<jacobian_complex.rows();i++){
+    //     Wy.insert(i,i) = 1.0/std::sqrt(
+    //         std::pow((1.0/config->observationWeights.coeff(i,i)),2) 
+    //         + std::pow((1.0/config->observationWeights.coeff(i+jacobian_complex.rows(),i+jacobian_complex.rows())),2)
+    //         );
+    // }
+    // Scalar Fnorm_jacobi = (Wy* jacobian_complex).norm();
     int idx = 0;
     /*计算正则化参数 与config中每个模型约束矩阵F范数 的比值*/
-    for (auto &modelConstraint : config->modelConstraints){   
-        config->lambdas[idx++] *= (Fnorm_jacobi/modelConstraint.norm()); 
+    for (auto &modelConstraint : config->modelConstraints){  
+        config->lambdas[idx++] = (Fnorm_jacobi/modelConstraint.norm());
+        log(spdlog::level::info, "lambda_{} = {:.6e}, Fnorm_jacobi = {:.6e}, F_Wm={:.6e}", idx, config->lambdas[idx-1], Fnorm_jacobi, modelConstraint.norm()); 
+        
     }
 }
 
@@ -114,7 +128,7 @@ inline Scalar RegularizationFDEM<Scalar>::computeObjective(const std::shared_ptr
     Scalar objective = Scalar(0);
     int idx = 0;
     for (auto &modelConstraint : config->modelConstraints){
-        objective += config->lambdas[idx]*(modelConstraint*(xCurrent-config->modelRefs[idx])).squaredNorm();
+        objective += config->lambdas[idx]*0.5*(modelConstraint*(xCurrent-config->modelRefs[idx])).squaredNorm(); // 0.5*|Wm*(x-xref)|^2
         idx++;
     }
     return Scalar(objective);
@@ -134,5 +148,3 @@ inline RegularizationFDEM<Scalar>::EigenDenseVector RegularizationFDEM<Scalar>::
 
 //实现
 #endif
-
-

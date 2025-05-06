@@ -151,6 +151,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
         if(!isAllRight) log(spdlog::level::err, "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
         assert(isAllRight && "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
     }
+    mumpsSolverPtr_.reset();//重置指针，重要，因为别的节点计算完成就退出删除了
     //eq03
     log(spdlog::level::info, "smwpp: 开始计算 eq03 invertAbleEq3MatA by Eigen...");
     ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix invertAbleEq3MatA = ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix::Identity(matU_.cols(), matU_.cols())+matVt_*rhsAndU.block(0, rhs_.cols(), matU_.rows(), matU_.cols());
@@ -182,6 +183,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
 template <SupportedScalar Scaler>
 void handle_solver(MPI_Comm comm) {
     SMWpp::ShermanMorrisonWoodburySolver<Scaler> swmppObj(comm);
+    swmppObj.set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
     swmppObj.solveWorkerInit();//配合主机节点, 获取基本的计算信息, 生成求解器
     swmppObj.solveWorker();//配合主机节点, 进行计算
 }
@@ -192,19 +194,17 @@ void handle_solver(MPI_Comm comm) {
 void dispatch_by_concept(int dtype, MPI_Comm comm) {
     switch (dtype) {
         case static_cast<int>(SMWpp::ScalarType::Float): 
-            {handle_solver<float>(comm); break;}
+            {handle_solver<float>(comm); return;}
         case static_cast<int>(SMWpp::ScalarType::Double):
-            {handle_solver<double>(comm); break;}
+            {handle_solver<double>(comm); return;}
         case static_cast<int>(SMWpp::ScalarType::ComplexFloat):
-            {handle_solver<std::complex<float>>(comm); break;}
+            {handle_solver<std::complex<float>>(comm); return;}
         case static_cast<int>(SMWpp::ScalarType::ComplexDouble):
-            {handle_solver<std::complex<double>>(comm); break;}
+            {handle_solver<std::complex<double>>(comm); return;}
         default:
-            {
-            assert(false && "Unsupported scalar type");
-            return; // or throw an exception
-            }
+            {assert(false && "Unsupported scalar type");return;} // or throw an exception
     }//end switch
+    return;
 }
 
 }// namespace SMWpp

@@ -122,7 +122,8 @@
         "mumpseigen3.h": "c",
         "linearsearch.hpp": "c",
         "smwpp.h": "c",
-        "loggerspdlog.h": "c"
+        "loggerspdlog.h": "c",
+        "numbers": "c"
     },
     "cmake.configureOnOpen": true,
     "cmake.ignoreCMakeListsMissing": true,
