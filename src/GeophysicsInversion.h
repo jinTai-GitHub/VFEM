@@ -263,8 +263,24 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         for (const auto& callback : callbacks_) {
             callback->preIteration(iter, config_, result_);
         }
+
+        if (iter > 1) {
+            for (int i=0; i<config_->lambdas.size(); i++){
+                log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*0.1);
+                config_->lambdas[i] *= 0.1;
+            }// end for lambda
+            //可以修正为回调函数  callBack_不进行收敛测试，直接进入下一次迭代
+            if(!result_.linearSearchSuccess){
+                for(int i=0; i<config_->lambdas.size(); i++){
+                    log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*10.0);
+                    config_->lambdas[i] *= 10.0; 
+                }
+            }
+        }
+
         // loop works
         if (iter == 0) {//计算初始预测值和雅可比矩阵
+            
             log(spdlog::level::info, "正演计算...", result_.currentObjective);
             (*forwardModel_)(result_.currentModel, result_.currentPreds, result_.jacobian);//调用forwardModel_指向对象的operator()函数
             
@@ -273,6 +289,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
             for (int i = 0; i < config_->lambdas.size(); ++i){
                 log(spdlog::level::info, "lambda_{:2d}: {:.5e}", i, config_->lambdas[i]);
             }
+
 
             log(spdlog::level::info, "计算初始残差...");
             result_.currentResidual = result_.currentPreds - config_->observations; //计算初始残差
@@ -371,10 +388,6 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
 
         //可以修正为回调函数  callBack_不进行收敛测试，直接进入下一次迭代
         if(!result_.linearSearchSuccess){
-            for(int i=0; i<config_->lambdas.size(); i++){
-                log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*10.0);
-                config_->lambdas[i] *= 10.0; 
-            }
             continue; //线搜索失败，跳出测试直接开始下一次迭代
         }
         
@@ -383,10 +396,6 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
             log(spdlog::level::info, "Convergence reached at iteration {}, RMS={:.6e}", iter, result_.RMS_History.back());
         }else{
             log(spdlog::level::info, "Convergence not reached at iteration {}, RMS={:.6e}", iter, result_.RMS_History.back());
-            for (int i=0; i<config_->lambdas.size(); i++){
-                log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*0.1);
-                config_->lambdas[i] *= 0.1;
-            }// end for lambda
         }//end if 收敛测试
     }//invLoop
     return ;
