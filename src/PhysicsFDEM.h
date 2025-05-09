@@ -49,6 +49,7 @@ inline void PhysicsFDEM<Scalar>::saveModels(const std::vector<PhysicsFDEM<Scalar
         model_History_complex.push_back(model.cast<COMPLEX128_t>());
     }
     octreeVFEM.saveSteps(model_History_complex, invStep-1);
+    return;
 }
 
 template <GeophysicsInversion::InversionScalar Scalar>
@@ -114,12 +115,14 @@ inline void RegularizationFDEM<Scalar>::initialize(std::shared_ptr<GeophysicsInv
         log(spdlog::level::info, "lambda_{} = {:.6e}, Fnorm_jacobi = {:.6e}, F_Wm={:.6e}", idx, config->lambdas[idx-1], Fnorm_jacobi, modelConstraint.norm()); 
         
     }
+    return;
 }
 
 template <GeophysicsInversion::InversionScalar Scalar>
 inline void RegularizationFDEM<Scalar>::updateParameters(std::shared_ptr<GeophysicsInversion::InversionConfig<Scalar>>& config, const RegularizationFDEM<Scalar>::EigenDenseVector &gradient, Scalar stepSize){
     /*更新正则化参数*/
     log(spdlog::level::warn, "not implemented RegularizationFDEM<Scalar>::updateParameters()"); 
+    return;
 }
 
 template <GeophysicsInversion::InversionScalar Scalar>

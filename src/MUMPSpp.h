@@ -151,6 +151,7 @@ inline void ParallelMumpsSolver<Scalar>::checkMPIInit(){
     int mpiInit_state = false, argc= NULL; char **argv= NULL;
     MPI_Initialized(&mpiInit_state);//检查MPI是否已经初始化//是否初始化//MPI不会随着c程序的终止而终止在MPI结束时调用finalized
     if (!mpiInit_state) this->ierr_ = MPI_Init(&argc, &argv); //如果没有初始化，则初始化MPI
+    return;
 }
 
 template <typename Scalar>
@@ -170,6 +171,7 @@ inline void ParallelMumpsSolver<Scalar>::initialize_mumps(const MPI_Comm &COMM, 
     MumpsTypes<Scalar>::mumps_exec(&this->mumps_struct_);
     this->icntl = IcntlAccessor(this->mumps_struct_.icntl); //设置MUMPS控制参数
     this->is_initialized_ = true;
+    return;
 }
 
 template <typename Scalar>
@@ -221,6 +223,7 @@ inline void ParallelMumpsSolver<Scalar>::setMatrix(const ParallelMumpsSolver<Sca
     // this->log(spdlog::level::info, "irn_last={}, jcn_last={}, a_last={}", mumps_struct_.irn[mumps_struct_.nnz-1], mumps_struct_.jcn[mumps_struct_.nnz-1], mumps_struct_.a[mumps_struct_.nnz-1]);
 
     // this->log(spdlog::level::info, "Matrix set with {} non-zeros", values_.size());
+    return;
 }
 
 template <typename Scalar>
@@ -234,6 +237,7 @@ inline void ParallelMumpsSolver<Scalar>::setMatrix(const ParallelMumpsSolver<Sca
     // 转换稠密矩阵到稀疏矩阵
     ParallelMumpsSolver<Scalar>::EigenSparseMatrix mat_sparse = mat.sparseView();
     this->setMatrix(mat_sparse);
+    return;
 }
 
 template <typename Scalar>
@@ -245,6 +249,7 @@ inline void ParallelMumpsSolver<Scalar>::setRhs(ParallelMumpsSolver<Scalar>::Eig
     mumps_struct_.nrhs = rhs.cols(); //待求解的右端向量个数
     mumps_struct_.lrhs = rhs.rows(); //每个右端向量的长度
     mumps_struct_.rhs  = rhs.data(); //指向右端向量
+    return;
 }
 
 template <typename Scalar>
@@ -257,6 +262,7 @@ inline void ParallelMumpsSolver<Scalar>::setRhs(Eigen::Map<ParallelMumpsSolver<S
     mumps_struct_.nrhs = rhs.cols(); //待求解的右端向量个数
     mumps_struct_.lrhs = rhs.rows(); //每个右端向量的长度
     mumps_struct_.rhs  = rhs.data(); //指向右端向量
+    return;
 }
 
 template <typename Scalar>
@@ -316,6 +322,7 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
         COUNT_INFOG0_9++;
     }
     assert(this->is_factorized_); // 分解阶段必须成功
+    return;
 }
 
 template <typename Scalar>

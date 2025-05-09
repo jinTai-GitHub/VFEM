@@ -139,6 +139,7 @@ public:
             throw std::invalid_argument("'ftol' must satisfy 0 < ftol < 0.5");
         if (wolfe <= ftol || wolfe >= 1)
             throw std::invalid_argument("'wolfe' must satisfy ftol < wolfe < 1");
+        return;
     }
 };
 
