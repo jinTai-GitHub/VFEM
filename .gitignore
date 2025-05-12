@@ -32,7 +32,7 @@ example/
 *.lo
 *.o
 *.obj
-
+*.1
 # Precompiled Headers
 *.gch
 *.pch

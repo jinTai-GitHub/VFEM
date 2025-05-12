@@ -81,7 +81,7 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 1e-6, rangeSource, 6, funSource);
     // octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.1, rangeObj001, 6, funObj001); 
     int innerDepth = 8;
-    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.1, rangeObj002, 6, funObj002, innerDepth);
+    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 0.1, rangeObj002, 6, funObj002, innerDepth);
 
     int64_t maxDepth=20; int64_t minDepth=4;
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
@@ -224,7 +224,6 @@ int main(int argc, char *argv[]){
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
-    // auto std::shared_ptr<PhysicsFDEM<double>> physicsPtr = std::make_shared<PhysicsFDEM<double>>(center, 1e-6, halfSize, maxDepth, minDepth);
     auto physicsPtr = std::make_shared<PhysicsFDEM<double>>(center, 1e-6, halfSize, maxDepth, minDepth);
     physicsPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
     physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);

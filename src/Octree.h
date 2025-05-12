@@ -154,6 +154,7 @@ class Octree{
 
     //遍历全部叶子单元棱边并编号，只包含叶子单元的叶子棱边
     void updateTotalLeafEdgeIndex();
-    void setEdgeConstrainType(uint64_t edgeConstrainType);
+    void setEdgeConstrainType(uint64_t edgeConstrainType);、
+    void writeEdgeLoc(const std::string& filename);
 };
 #endif
