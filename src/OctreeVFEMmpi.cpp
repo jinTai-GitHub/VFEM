@@ -1716,6 +1716,8 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
     this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);//矩阵的主要计算量
     if (rank==0){
         eval_Rhs_WFEM(this->matRhsWFEM, this->matPrimaryFieldWFEM, this->freqsWFEM);//计算全部频率下的WFEM的右端项
+        evalMatrixL_Freq_WFEM(this->receLocsWFEM, this->freqsWFEM, this->matLWFEM_freqsCoeff);//计算全部频率下的WFEM的矩阵L_left_vec
+        evalMatrixL_Loc_WFEM(this->receLocsWFEM, this->matLWFEM);//计算全部接收点下的WFEM的矩阵L_right_mat
     }
     
     for (int idFreq = 0; idFreq < this->freqsWFEM.size(); idFreq++){
@@ -1725,5 +1727,6 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
         this->assembleSystemMatrx_twoPart_Amat(mumpsSolver, freq);//计算系统矩阵A（计算量小）
         mumpsSolver.analysisAndFactorization();
         //load_primaryField
+        
     }
 }
