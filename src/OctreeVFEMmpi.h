@@ -141,8 +141,20 @@ class OctreeVFEMmpi: public Octree{
     void updateMaterialsMatrix();
     bool isModCell(OcTreeCell *cellptr, double &maxDistance2);
 
+    Eigen::MatrixXd receLocsWFEM;
+    Eigen::VectorXd freqsWFEM,matLWFEM_freqsCoeff;
+    Eigen::MatrixXcd jacobiWFEM, matPrimaryFieldWFEM, matSecondaryFieldWFEM;
+    Eigen::SparseMatrix<double> matLWFEM;
+    Eigen::VectorXcd yPredWFEM;
+    void setFreqsWFEM(const Eigen::VectorXd &freqs);
+    void setReceLocsWFEM(const Eigen::MatrixXd &receLocs);
+    void getYpredWFEM(Eigen::VectorXd &yPreds);
+    void getJacobiWFEM(Eigen::MatrixXd &jacobi);
     void write_PrimaryField_WFEM(const std::string &filename);
     void read_PrimaryField_WFEM(Eigen::MatrixXcd& FieldPri, Eigen::MatrixXcd& FieldSec, const std::string &filename);
-    void simulation_WFEM(const std::string &filename, );
+    void eval_Rhs_WFEM(Eigen::MatrixXcd &matRhsWFEM, const Eigen::MatrixXcd &matPrimaryFieldWFEM, Eigen::VectorXd freqsWFEM);
+    void evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, Eigen::SparseMatrix<double> &matLWFEM);
+    void evalMatrixL_Freq_WFEM(const Eigen::MatrixXd &receLocs, std::vector<Eigen::MatrixXd>& matLWFEM_freqsCoeff);
+    void simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjoint);
 };
 #endif
