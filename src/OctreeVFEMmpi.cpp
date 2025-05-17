@@ -1630,10 +1630,18 @@ void OctreeVFEMmpi::eval_Rhs_WFEM(Eigen::MatrixXcd &matRhsWFEM, const Eigen::Mat
     matRhsWFEM = (this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose()*matPrimaryFieldWFEM*rolMatP_right;
 }
 
-void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, Eigen::SparseMatrix<double> &matLWFEM){
+void OctreeVFEMmpi::eval_sysMat_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matSysWFEM_Upper, const double &freqsWFEM){
+    matSysWFEM_Upper.resize(this->zipSize, this->zipSize);
+    matSysWFEM_Upper.setZero();
+    COMPLEX128_t coeff_mFreq = 1.0i*2.0*M_PI*freqsWFEM;//非单元信息（源信息）
+    matSysWFEM_Upper = (this->matSystem_K + coeff_mFreq*(this->matSystem_M_Model + this->matSystem_M_NotModel)).triangularView<Eigen::Upper>();
+    matSysWFEM_Upper.makeCompressed();
+}
+
+void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, Eigen::SparseMatrix<double> &matLLocWFEM){
     // 计算全部测点的6个分量二次场： Exs,Eys,Ezs, Hxs,Hys,Hzs的矩阵
     int nLocs = receLocs.cols();
-    matLWFEM.resize(nLocs*6, this->unZipSize);
+    matLLocWFEM.resize(nLocs*6, this->unZipSize);
     Eigen::Vector3d naturalCoord,receLoc;
     OcTreeCell* cellPtr=nullptr;
     Eigen::MatrixXd matNi(3,12), matNi_Curl(3,12), matNiAndNiCurl(6,12); //单元形函数的值
@@ -1671,7 +1679,7 @@ void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, Eigen:
             }
         }//end pt
     }//end all pt
-    matLWFEM.setFromTriplets(triple_matL.begin(), triple_matL.end());
+    matLLocWFEM.setFromTriplets(triple_matL.begin(), triple_matL.end());
 }
 
 void OctreeVFEMmpi::evalMatrixL_Freq_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::VectorXd &freqsWFEM, Eigen::VectorXcd &matLWFEM_freqsCoeff){
@@ -1693,6 +1701,18 @@ void OctreeVFEMmpi::evalMatrixL_Freq_WFEM(const Eigen::MatrixXd &receLocs, const
             matLWFEM_freqsCoeff.segment(idShift_freqAndPt, 6) = freqCoeff_E_H_field;//Exs,Eys,Ezs, Hxs,Hys,Hzs
         }
     }
+}
+
+void OctreeVFEMmpi::evalMatrixL_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matLWFEM, const Eigen::SparseMatrix<double> &matLLocWFEM, const Eigen::VectorXcd &matLWFEM_freqsCoeff_idFreq_segment)
+{
+    matLWFEM.resize(matLLocWFEM.rows(), matLLocWFEM.cols());
+    Eigen::VectorXcd matLFreqCoeffs(matLLocWFEM.rows());
+    int ptNum = this->receLocsWFEM.cols();
+    assert(matLWFEM_freqsCoeff_idFreq_segment.size()==6 || "Error: size is not correc, should be 6: (Ex, Ey, Ez, Hx, Hy, Hz)");
+    for(int idRow = 0; idRow < ptNum; idRow++){
+        matLFreqCoeffs.segment(idRow*6, 6) = matLWFEM_freqsCoeff_idFreq_segment;
+    }
+    matLWFEM = matLFreqCoeffs.asDiagonal()*matLLocWFEM;
 }
 
 void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjoint){
@@ -1717,16 +1737,34 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
     if (rank==0){
         eval_Rhs_WFEM(this->matRhsWFEM, this->matPrimaryFieldWFEM, this->freqsWFEM);//计算全部频率下的WFEM的右端项
         evalMatrixL_Freq_WFEM(this->receLocsWFEM, this->freqsWFEM, this->matLWFEM_freqsCoeff);//计算全部频率下的WFEM的矩阵L_left_vec
-        evalMatrixL_Loc_WFEM(this->receLocsWFEM, this->matLWFEM);//计算全部接收点下的WFEM的矩阵L_right_mat
+        evalMatrixL_Loc_WFEM(this->receLocsWFEM, this->matLLocWFEM);//计算全部接收点下的WFEM的矩阵L_right_mat
     }
-    
+    Eigen::SparseMatrix<COMPLEX128_t> matSysWFEM_Upper(this->zipSize, this->zipSize);
+    Eigen::SparseMatrix<COMPLEX128_t> matLWFEM;
     for (int idFreq = 0; idFreq < this->freqsWFEM.size(); idFreq++){
         double freq = this->freqsWFEM[idFreq];
         if (rank==0)  this->logger->info("WFEM simulation for freq: {}", freq);
-        MUMPSEigenSolver mumpsSolver(MPI_COMM_WORLD, IsSymmetric);//全节点创建求解器实例
-        this->assembleSystemMatrx_twoPart_Amat(mumpsSolver, freq);//计算系统矩阵A（计算量小）
-        mumpsSolver.analysisAndFactorization();
-        //load_primaryField
-        
+        //计算系统矩阵A（计算量小）
+        this->eval_sysMat_WFEM(matSysWFEM_Upper, freq);
+        MUMPSpp::ParallelMumpsSolver<COMPLEX128_t> mumpsPPSolver(comm);
+        if (rank==0){
+            mumpsPPSolver.setMatrix(matSysWFEM_Upper);
+            mumpsPPSolver.setRhs(Eigen::Map<ParallelMumpsSolver<Scalar>::EigenDenseMatrix>(this->matRhsWFEM.col(idFreq).data(), this->matRhsWFEM.rows(), 1));
+        }
+        mumpsSolver.analyzeAndFactorize();
+        bool isSolveSuccess = mumpsSolver.solve();
+        if (rank==0){
+            if (!isSolveSuccess) this->logger->error("WFEM solve failed");
+            assert(isSolveSuccess);
+            evalMatrixL_WFEM(matLWFEM, this->matLLocWFEM, this->matLWFEM_freqsCoeff.segment(idFreq*6, 6));
+            this->yPredWFEM.col(idFreq) = matLWFEM*this->matRhsWFEM.col(idFreq);
+        }
+
+        if (isEvalAdjoint){
+            if (rank==0){
+                this->logger->info("eval adjoint__ jacobi");
+                
+            }
+        }
     }
 }

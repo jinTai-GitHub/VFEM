@@ -123,7 +123,8 @@
         "linearsearch.hpp": "c",
         "smwpp.h": "c",
         "loggerspdlog.h": "c",
-        "numbers": "c"
+        "numbers": "c",
+        "iterativelinearsolvers": "cpp"
     },
     "cmake.configureOnOpen": true,
     "cmake.ignoreCMakeListsMissing": true,
