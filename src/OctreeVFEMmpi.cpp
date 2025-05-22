@@ -1719,6 +1719,10 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
     int rank,size;
     MPI_Comm_rank(comm, &rank);
     MPI_Comm_size(comm, &size);
+    //MPI通信类型
+    MPI_Datatype complex_type;
+    MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
+    MPI_Type_commit(&complex_type);
     bool IsSymmetric = true;
     if (rank==0){
         assert(this->freqsWFEM.size()>0 || "Error: freqsWFEM is empty");
@@ -1755,16 +1759,50 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
         bool isSolveSuccess = mumpsSolver.solve();
         if (rank==0){
             if (!isSolveSuccess) this->logger->error("WFEM solve failed");
-            assert(isSolveSuccess);
+            assert(isSolveSuccess || "WFEM solve failed");
+            // 计算矩阵L
             evalMatrixL_WFEM(matLWFEM, this->matLLocWFEM, this->matLWFEM_freqsCoeff.segment(idFreq*6, 6));
+            // 计算WFEM的解
             this->yPredWFEM.col(idFreq) = matLWFEM*this->matRhsWFEM.col(idFreq);
         }
 
         if (isEvalAdjoint){
-            if (rank==0){
-                this->logger->info("eval adjoint__ jacobi");
-                
-            }
-        }
+            if (rank==0) this->logger->info("eval adjoint__ jacobi");
+            /*统计计算列数量， WFEM_L.t.cols()*/
+            Eigen::MatrixXcd matLWFEM_transpose = matLWFEM.transpose(), matLt_andVt;
+            Eigen::VectorXcd vecVt_col;
+            int rhs_cols = matLWFEM_transpose.cols();
+            /*根据rank_size 计算需要求解的次数*/
+            int adjoint_eval_num = rhs_cols / size + ((rhs_cols % size) ? 1 : 0); /*% 余数不为0，则多一次求解*/
+            for (int idAdjoint = 0; idAdjoint < adjoint_eval_num; idAdjoint++){
+                int start_col = idAdjoint * size;
+                int solvec_col = (idAdjoint == (adjoint_eval_num-1) ) ? (rhs_cols % size): size;
+                int my_col = start_col + rank;
+                int matLt_Vt_rows = matLWFEM_transpose.rows();
+                if(rank==0){
+                    matLt_andVt.resize(matLWFEM_transpose.rows(), size);/*总是分配全部的长度，因为MPIscatter需要*/
+                    matLt_andVt.setZero();
+                    this->logger->info("adjoint: solve total cols:{}, adjoint_eval_num:{}/{}, cols:{}", rhs_cols, idAdjoint+1,  rhs_cols, solvec_col);
+                    //将带求解量赋值给matLt_andVt
+                    matLt_andVt.block(0, 0, matLWFEM_transpose.rows(), solvec_col) = matLWFEM_transpose.block(0, start_col, matLWFEM_transpose.rows(), solvec_col);
+                    mumpsPPSolver.setRhs(Eigen::Map<ParallelMumpsSolver<Scalar>::EigenDenseMatrix>(matLt_andVt.data(), matLt_andVt.rows(), solvec_col));
+                    isSolveSuccess = mumpsPPSolver.solve();
+                    if (!isSolveSuccess) this->logger->error("adjoint solve failed");
+                    assert(isSolveSuccess || "adjoint solve failed");
+                    MPI_Scatter(matLt_andVt.data(), size*matLt_andVt.rows(), MPI_DOUBLE_COMPLEX, matLt_andVt.data()+my_col, solvec_col, MPI_DOUBLE_COMPLEX, 0, comm);
+                }else{
+                    isSolveSuccess = mumpsPPSolver.solve();
+                    int matVt
+                    MPI_Scatter(NULL, size*matLt_andVt.rows(), MPI_DOUBLE_COMPLEX, matLt_andVt.data()+my_col, solvec_col, MPI_DOUBLE_COMPLEX, 0, comm);
+                }
+
+            }//solve adjoint
+            //eval jacobi, 将矩阵发送到全部的节点
+        //发送数据出去
+
+
+
+        }//end for adjoint
+        if (rank==0) this->logger->info("WFEM simulation for freq: {} done", freq);
     }
 }

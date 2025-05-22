@@ -106,7 +106,7 @@ public:
     void setRhs(EigenDenseMatrix& rhs);
     void setRhs(Eigen::Map<EigenDenseMatrix> rhs);
     // 本地稀疏向量输入(未测试)
-    // void setRhs(EigenSparseVector& rhs);
+    void setSpRhs(EigenSparseMatrix& rhs_in, Eigen::Map<EigenDenseMatrix> rhs_out);
     // 分布式稀疏向量输入(未测试)
     // void setRhsDistributed(EigenSparseVector& rhs);
 
@@ -137,8 +137,8 @@ private:
 
     // 本地数据存储
     Eigen::Matrix<MUMPS_INT, Eigen::Dynamic, 1> row_indices_, col_indices_;
-    EigenDenseVector values_;
-    EigenDenseMatrix local_rhs_, local_sol_;
+    Eigen::Vector<MUMPS_INT, Eigen::Dynamic> irhs_ptr_datas/*每列起始位置len(nrhs+1), +1*/, irhs_sparse_datas/*右端项每个元素行号len(nz_rhs), +1*/;
+    EigenDenseVector values_, rhs_sparse_datas_/*右端项每个元素值len(nz_rhs)*/;
     void checkMPIInit();
     // #define ICNTL(I) MUMPSpp::IcntlAccessor(mumps_struct_.icntl)[I]
 };
@@ -245,7 +245,6 @@ inline void ParallelMumpsSolver<Scalar>::setRhs(ParallelMumpsSolver<Scalar>::Eig
     if(my_rank_!=0) {this->log(spdlog::level::warn, "call setRhs in non-master process"); return;}; // 只在主进程上设置矩阵
     this->icntl[20] =0; // 0: in dense format
     this->icntl[21] =0; // 0: the solution vector is assembled and stored in the structure component RHS
-    // local_rhs_= rhs; // eigen copy()
     mumps_struct_.nrhs = rhs.cols(); //待求解的右端向量个数
     mumps_struct_.lrhs = rhs.rows(); //每个右端向量的长度
     mumps_struct_.rhs  = rhs.data(); //指向右端向量
@@ -258,10 +257,38 @@ inline void ParallelMumpsSolver<Scalar>::setRhs(Eigen::Map<ParallelMumpsSolver<S
     if(my_rank_!=0) {this->log(spdlog::level::warn, "call setRhs in non-master process"); return;}; // 只在主进程上设置矩阵
     this->icntl[20] =0; // 0: in dense format
     this->icntl[21] =0; // 0: the solution vector is assembled and stored in the structure component RHS
-    // local_rhs_= rhs; // eigen copy()
     mumps_struct_.nrhs = rhs.cols(); //待求解的右端向量个数
     mumps_struct_.lrhs = rhs.rows(); //每个右端向量的长度
     mumps_struct_.rhs  = rhs.data(); //指向右端向量
+    return;
+}
+
+template <typename Scalar>
+inline void ParallelMumpsSolver<Scalar>::setSpRhs(EigenSparseMatrix& rhs_in, Eigen::Map<EigenDenseMatrix> rhs_out){
+    if(my_rank_!=0) {this->log(spdlog::level::warn, "call setRhs in non-master process"); return;};
+    /*因为采用icntl[21] =0, 需要主进程手动输入 输出的 X指针在哪里*/
+    assert(rhs_in.rows() == rhs_out.rows() || "Error: rhs_in and rhs_out size is not correct");
+    assert(rhs_in.cols() == rhs_out.cols() || "Error: rhs_in and rhs_out size is not correct");
+    this->icntl[20] =1; // 1: in sparse format, 自动决定是否利用右端稀疏性求解
+    this->icntl[21] =0; // 0: the solution vector is assembled and stored in the structure component RHS
+    rhs_in.makeCompressed(); //压缩稀疏矩阵格式，将非零元素存储在连续内存中
+    irhs_ptr_datas.resize(rhs_in.outerSize() + 1); //每列起始位置len(nrhs+1), +1
+    irhs_sparse_datas.resize(rhs_in.nonZeros()); //每列非零元素个数len(nz_rhs)
+    rhs_sparse_datas_.resize(rhs_in.nonZeros()); //每列非零元素值len(nz_rhs)
+    for (int k = 0; k < rhs_in.outerSize(); ++k) {
+        irhs_ptr_datas[k] = rhs_in.outerIndexPtr()[k] + 1; //每列起始位置
+        for (typename ParallelMumpsSolver<Scalar>::EigenSparseMatrix::InnerIterator it(rhs_in, k); it; ++it) {
+            irhs_sparse_datas[it.index()] = it.row() + 1; //每列非零元素行号
+            rhs_sparse_datas_.coeffRef(it.index()) = it.value(); //每列非零元素值
+        }
+    }
+    /* 设置到mumps*/
+    mumps_struct_.nz_rhs = rhs_in.nonZeros(); //右端向量的非零元素个数
+    mumps_struct_.nrhs = rhs_in.cols(); //待求解的右端向量个数
+    mumps_struct_.rhs_sparse = rhs_sparse_datas_.data(); //每列非零元素值
+    mumps_struct_.irhs_sparse = irhs_sparse_datas.data(); //每列非零元素行号
+    mumps_struct_.irhs_ptr = irhs_ptr_datas.data(); //每列起始位置
+    mumps_struct_.rhs  = rhs_out.data(); //指向求解后输出的向量X
     return;
 }
 
