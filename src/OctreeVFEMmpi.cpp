@@ -1777,31 +1777,54 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
             for (int idAdjoint = 0; idAdjoint < adjoint_eval_num; idAdjoint++){
                 int start_col = idAdjoint * size;
                 int solvec_col = (idAdjoint == (adjoint_eval_num-1) ) ? (rhs_cols % size): size;
-                int my_col = start_col + rank;
+                int my_col = start_col + rank; //本节点需要计算的列
                 int matLt_Vt_rows = matLWFEM_transpose.rows();
-                if(rank==0){
+
+                if(rank==0){//主节点
                     matLt_andVt.resize(matLWFEM_transpose.rows(), size);/*总是分配全部的长度，因为MPIscatter需要*/
                     matLt_andVt.setZero();
                     this->logger->info("adjoint: solve total cols:{}, adjoint_eval_num:{}/{}, cols:{}", rhs_cols, idAdjoint+1,  rhs_cols, solvec_col);
-                    //将带求解量赋值给matLt_andVt
+                    //将带求解量赋值给 matLt_andVt
                     matLt_andVt.block(0, 0, matLWFEM_transpose.rows(), solvec_col) = matLWFEM_transpose.block(0, start_col, matLWFEM_transpose.rows(), solvec_col);
                     mumpsPPSolver.setRhs(Eigen::Map<ParallelMumpsSolver<Scalar>::EigenDenseMatrix>(matLt_andVt.data(), matLt_andVt.rows(), solvec_col));
                     isSolveSuccess = mumpsPPSolver.solve();
                     if (!isSolveSuccess) this->logger->error("adjoint solve failed");
                     assert(isSolveSuccess || "adjoint solve failed");
-                    MPI_Scatter(matLt_andVt.data(), size*matLt_andVt.rows(), MPI_DOUBLE_COMPLEX, matLt_andVt.data()+my_col, solvec_col, MPI_DOUBLE_COMPLEX, 0, comm);
-                }else{
+                    //求解完成，将各列分发给各节点
+                    int matRows= matLt_andVt.rows(), root= 0;
+                    MPI_Bcast(&matRows, 1, MPI_INT, root, comm);/*广播矩阵行数*/
+                    vecVt_col.resize(matRows);/*分配空间*/
+                    MPI_Scatter(matLt_andVt.data(), matRows, complex_type, vecVt_col.data(), matRows, complex_type, root, comm);
+                }else{//其他节点
                     isSolveSuccess = mumpsPPSolver.solve();
-                    int matVt
-                    MPI_Scatter(NULL, size*matLt_andVt.rows(), MPI_DOUBLE_COMPLEX, matLt_andVt.data()+my_col, solvec_col, MPI_DOUBLE_COMPLEX, 0, comm);
+                    int matRows, root = 0;
+                    MPI_Bcast(&matRows, 1, MPI_INT, root, comm);/*广播矩阵行数*/
+                    vecVt_col.resize(matRows);/*分配空间*/
+                    MPI_Scatter(NULL, matRows, complex_type, vecVt_col.data(), matRows, complex_type, root, comm);
                 }
-
+                /*对vecVt_col.data() 计算得到雅可比矩阵的一行jacobi_row_*/
+                AEMSourceInfo adjointInfo;
+                adjointInfo.frequency = freq;
+                adjointInfo.rhs.resize(this->zipSize);
+                adjointInfo.ElecFieldPrimary.resize(this->totalIndexEdgeNum);
+                if (rank==0) {
+                    adjointInfo.rhs = this->matRhsWFEM.col(idFreq);
+                    adjointInfo.ElecFieldPrimary = this->WFEM_ElecFieldPrimary.col(idFreq);
+                    MPI_Bcast(adjointInfo.rhs.data(), adjointInfo.rhs.size(), MPI_DOUBLE_COMPLEX, 0, comm);
+                    MPI_Bcast(adjointInfo.ElecFieldPrimary.data(), adjointInfo.ElecFieldPrimary.size(), MPI_DOUBLE_COMPLEX, 0, comm);
+                    this->evalAdjoint_Row(adjointInfo, Eigen::Map<Eigen::MatrixXcd> (vecVt_col.data(), vecVt_col.size(), 1));
+                    Eigen::MatrixXcd gatherMatrixALL(this->modelSize, size);/*分配空间*/
+                    MPI_Gather(adjointInfo.jacobi_E_vecT.data(), this->modelSize, complex_type, gatherMatrixALL.data(), this->modelSize, complex_type, 0, comm);/*接收jacobiRow*/
+                    this->matJacobiWFEM.block(0, start_col, solvec_col, this->modelSize) = gatherMatrixALL.block(0, 0, this->modelSize, solvec_col).transpose();//将gatherMatrixALL转置，得到jacobiRow
+                }else{
+                    MPI_Bcast(adjointInfo.rhs.data(), adjointInfo.rhs.size(), MPI_DOUBLE_COMPLEX, 0, comm); 
+                    MPI_Bcast(adjointInfo.ElecFieldPrimary.data(), adjointInfo.ElecFieldPrimary.size(), MPI_DOUBLE_COMPLEX, 0, comm);
+                    this->evalAdjoint_Row(adjointInfo, Eigen::Map<Eigen::MatrixXcd> (vecVt_col.data(), vecVt_col.size(), 1));
+                    MPI_Gather(adjointInfo.jacobi_E_vecT.data(), this->modelSize, complex_type, NULL, this->modelSize, complex_type, 0, comm);
+                }
             }//solve adjoint
             //eval jacobi, 将矩阵发送到全部的节点
         //发送数据出去
-
-
-
         }//end for adjoint
         if (rank==0) this->logger->info("WFEM simulation for freq: {} done", freq);
     }
