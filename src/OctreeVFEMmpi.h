@@ -62,7 +62,7 @@ class OctreeVFEMmpi: public Octree{
     //全部观测数据对模型的雅可比矩阵 shape(ptNum*freqNum, modelNum)
     Eigen::MatrixXcd matJacobi_E, matJacobi_L; //matJacobi_E:有限元雅可比矩阵；matJacobi_L:积分方程雅可比矩阵
     /* inversion*/
-    Eigen::VectorXcd yObs,yPred, yRes;//runMultiPointSimulation会计算yPred; yObs是观测值的平均值 yMu，
+    Eigen::VectorXcd yObs, yPred, yRes;//runMultiPointSimulation会计算yPred; yObs是观测值的平均值 yMu，
     Eigen::VectorXd  yObsSigma; //yObs_stdDev (标准差) ySigma
     Eigen::VectorXcd xRef_ln, xInv_ln, f_grad_x;
     std::string saveObsDataFilename;
@@ -144,15 +144,17 @@ class OctreeVFEMmpi: public Octree{
 
     Eigen::MatrixXd receLocsWFEM;
     Eigen::VectorXd freqsWFEM;
-    Eigen::MatrixXcd jacobiWFEM, matPrimaryFieldWFEM, matSecondaryFieldWFEM;
+    Eigen::MatrixXcd yPredWFEM_matFormat, jacobiWFEM, matPrimaryFieldWFEM, matSecondaryFieldWFEM;
     Eigen::SparseMatrix<double> matLLocWFEM;
-    Eigen::VectorXcd yPredWFEM, matLWFEM_freqsCoeff;
+    Eigen::VectorXcd yPredWFEM_vecFormat, matLWFEM_freqsCoeff;
     void setFreqsWFEM(const Eigen::VectorXd &freqs);
     void setReceLocsWFEM(const Eigen::MatrixXd &receLocs);
-    void getYpredWFEM(Eigen::VectorXd &yPreds);
-    void getJacobiWFEM(Eigen::MatrixXd &jacobi);
+    void getYpredWFEM(Eigen::VectorXcd &yPreds);
+    void getJacobiWFEM(Eigen::MatrixXcd &jacobi);
     void write_PrimaryField_WFEM(const std::string &filename);
+    void write_yPreds_WFEM(const std::string &filename);
     void read_PrimaryField_WFEM(Eigen::MatrixXcd& FieldPri, Eigen::MatrixXcd& FieldSec, const std::string &filename);
+    void read_yObs_WFEM(Eigen::VectorXcd& yObs, const std::string &filename);
     void eval_Rhs_WFEM(Eigen::MatrixXcd &matRhsWFEM, const Eigen::MatrixXcd &matPrimaryFieldWFEM, Eigen::VectorXd freqsWFEM);
     void eval_sysMat_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matSysWFEM_Upper, const double& freqsWFEM);
     void evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, Eigen::SparseMatrix<double> &matLLocWFEM);

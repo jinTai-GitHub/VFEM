@@ -250,6 +250,7 @@ int main(int argc, char *argv[]){
         set_source_state(physicsPtr);
         physicsPtr->octreeVFEM.logger->info("gatherSimulationInfo");//测点信息同步到全部节点
         physicsPtr->octreeVFEM.gatherSimulationInfo();
+        physicsPtr->octreeVFEM.gatherModelInfo();
         physicsPtr->octreeVFEM.logger->info("runPredictionParallel");
         bool IsSymmetric =true; //是否对称
         physicsPtr->octreeVFEM.runPredictionParallel(IsSymmetric, true);

@@ -58,7 +58,7 @@ inline Scalar PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenD
     
     int modelSize = xIn.size(), yObsSize;
     Eigen::VectorXcd xIn_Complex = xIn.cast<COMPLEX128_t>();
-    Eigen::VectorXcd vecEC = octreeVFEM.lnEC2EC(xIn_Complex);
+    Eigen::VectorXcd vecEC = octreeVFEM.lnEC2EC(xIn_Complex), yPredsComplex;
     for(int i=0;i< octreeVFEM.modelSize;i++){
         if (vecEC(i).real()<octreeVFEM.minSigma) log(spdlog::level::warn, "vecEC({}) is less than minSigma({})", i, octreeVFEM.minSigma);
         if(vecEC(i).real()>octreeVFEM.maxSigma) log(spdlog::level::warn, "vecEC({}) is greater than maxSigma({})",  i, octreeVFEM.maxSigma);
@@ -71,20 +71,30 @@ inline Scalar PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenD
     octreeVFEM.gatherModelInfo();//更新模型参数到全部节点
     log(spdlog::level::info, "gatherModelInfo finished...");
     log(spdlog::level::info, "runPredictionParallel...");
+
+#define RUN_AEM_FORWARD false
+#if RUN_AEM_FORWARD
     octreeVFEM.runPredictionParallel(true, true);//并行正演
     log(spdlog::level::info, "runPredictionParallel finished...");
-
+    yPredsComplex = octreeVFEM.yPred;
+    yObsSize = yPredsComplex.size();
+    Eigen::MatrixXcd matJacobiComplex(yObsSize, modelSize);
+    matJacobiComplex = (octreeVFEM.matJacobi_E + octreeVFEM.matJacobi_L)*vec_EC_partial_lnEC.asDiagonal();
+#else
+    octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, true);
+    octreeVFEM.getYpredWFEM(yPredsComplex);
+    yObsSize = yPredsComplex.size();
+    Eigen::MatrixXcd matJacobiComplex(yObsSize, modelSize);
+    octreeVFEM.getJacobiWFEM(matJacobiComplex);
+#endif
     // log(spdlog::level::info, "yObsSize = {}", octreeVFEM.yObs.size());
-    yObsSize = octreeVFEM.yObs.size();
     yPredOut.resize(yObsSize*2);
-    yPredOut.segment(       0, yObsSize) = octreeVFEM.yPred.real();//场值
-    yPredOut.segment(yObsSize, yObsSize) = octreeVFEM.yPred.imag();//场值
+    yPredOut.segment(       0, yObsSize) = yPredsComplex.real();//场值
+    yPredOut.segment(yObsSize, yObsSize) = yPredsComplex.imag();//场值
 
     ///Jacobi Matrix
     jacobianOut.resize(yObsSize*2, modelSize);
     // log(spdlog::level::info, "jacobianOut.rows() = {}, jacobianOut.cols() = {}", jacobianOut.rows(), jacobianOut.cols());
-    Eigen::MatrixXcd matJacobiComplex(yObsSize, modelSize);
-    matJacobiComplex = (octreeVFEM.matJacobi_E + octreeVFEM.matJacobi_L)*vec_EC_partial_lnEC.asDiagonal();
     jacobianOut.block(0, 0, yObsSize, modelSize) = matJacobiComplex.real();
     jacobianOut.block(yObsSize, 0, yObsSize, modelSize) = matJacobiComplex.imag();
     return Scalar(0);
@@ -113,7 +123,6 @@ inline void RegularizationFDEM<Scalar>::initialize(std::shared_ptr<GeophysicsInv
     for (auto &modelConstraint : config->modelConstraints){  
         config->lambdas[idx++] = (Fnorm_jacobi/modelConstraint.norm());
         log(spdlog::level::info, "lambda_{} = {:.6e}, Fnorm_jacobi = {:.6e}, F_Wm={:.6e}", idx, config->lambdas[idx-1], Fnorm_jacobi, modelConstraint.norm()); 
-        
     }
     return;
 }

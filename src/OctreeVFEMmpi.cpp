@@ -77,9 +77,9 @@ void OctreeVFEMmpi::updateIndex()
     int rank;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     if(rank==0){
-        printf("grid totalCell Num: %lld\n", this->totalLeafCellPtr.size());
-        printf("finished set edge Index, total Edge num: %lld\n", this->totalIndexEdgeNum);
-        printf("finished set vertex Index, total vertex num: %lld\n", this->totalVertexNum); 
+        this->logger->info("grid totalCell Num: {}", this->totalLeafCellPtr.size());
+        this->logger->info("finished set edge Index, total Edge num: {}", this->totalIndexEdgeNum);
+        this->logger->info("finished set vertex Index, total vertex num: {}", this->totalVertexNum);
     }
 }
 
@@ -1561,6 +1561,16 @@ void OctreeVFEMmpi::setReceLocsWFEM(const Eigen::MatrixXd &receLocs){
     this->receLocsWFEM = receLocs;
 }
 
+void OctreeVFEMmpi::getYpredWFEM(Eigen::VectorXcd &yPreds){
+    int rows = this->yPredWFEM_matFormat.rows(), cols = this->yPredWFEM_matFormat.cols();
+    yPreds.resize(rows*cols);
+    yPreds = this->yPredWFEM_matFormat.reshape(rows*cols, 1);
+}
+
+void OctreeVFEMmpi::getJacobiWFEM(Eigen::MatrixXcd &jacobi){
+    jacobi = this->jacobiWFEM;
+}
+
 void OctreeVFEMmpi::write_PrimaryField_WFEM(const std::string &filename)
 {
     Eigen::Vector3d edgeDir,edgeLen;
@@ -1585,6 +1595,43 @@ void OctreeVFEMmpi::write_PrimaryField_WFEM(const std::string &filename)
         <<edgeDir[2]<<","
         <<std::endl;
     }//endfor
+}
+
+void OctreeVFEMmpi::write_yPreds_WFEM(const std::string &filename){
+    std::ofstream file(filename);
+    if (!file) {
+        this->logger->error("can not open File: " + filename);
+        return;
+    }
+    Eigen::Vector6i isContainField;
+    isContainField<<1,1,1,1,1,1;
+    file<<"freqNum,LocNum,isContainEx,isContainEy,isContainEz,isContainHx,isContainHy,isContainHz"<<std::endl;
+    file<<this->freqsWFEM.size()<<","<<this->receLocsWFEM.cols()<<","<<isContainField.transpose()<<std::endl; /*暂时包含全部的量*/
+    file<<"freq,locx,locy,locz,Exr,Exi,Eyr,Eyi,Ezr,Ezi,Hxr,Hxi,Hyr,Hyi,Hzr,Hzi"<<std::endl;
+    for (int idFreq = 0; idFreq < this->freqsWFEM.size(); idFreq++) {
+        freq = this->freqsWFEM[idFreq];
+        for (int idRece = 0; idRece < this->receLocsWFEM.cols(); idRece++) {
+            int RowShift = idRece*6;
+            file<<freq<<","
+            <<this->receLocsWFEM(0,idRece)<<","
+            <<this->receLocsWFEM(1,idRece)<<","
+            <<this->receLocsWFEM(2,idRece)<<","
+            <<this->yPredWFEM_matFormat.coeff(RowShift, idFreq).real()<<","
+            <<this->yPredWFEM_matFormat.coeff(RowShift, idFreq).imag()<<","
+            <<this->yPredWFEM_matFormat.coeff(RowShift+1, idFreq).real()<<","
+            <<this->yPredWFEM_matFormat.coeff(RowShift+1, idFreq).imag()<<","
+            <<this->yPredWFEM_matFormat.coeff(RowShift+2, idFreq).real()<<","
+            <<this->yPredWFEM_matFormat.coeff(RowShift+2, idFreq).imag()<<","
+            <<this->yPredWFEM_matFormat.coeff(RowShift+3, idFreq).real()<<","
+            <<this->yPredWFEM_matFormat.coeff(RowShift+3, idFreq).imag()<<","
+            <<this->yPredWFEM_matFormat.coeff(RowShift+4, idFreq).real()<<","
+            <<this->yPredWFEM_matFormat.coeff(RowShift+4, idFreq).imag()<<","
+            <<this->yPredWFEM_matFormat.coeff(RowShift+5, idFreq).real()<<","
+            <<this->yPredWFEM_matFormat.coeff(RowShift+5, idFreq).imag()<<","
+            <<std::endl;
+        }
+    }
+    return;
 }
 
 void OctreeVFEMmpi::read_PrimaryField_WFEM(Eigen::MatrixXcd& FieldPri,Eigen::MatrixXcd& FieldSec, const std::string &filename){
@@ -1621,6 +1668,59 @@ void OctreeVFEMmpi::read_PrimaryField_WFEM(Eigen::MatrixXcd& FieldPri,Eigen::Mat
         }
         items.clear();
     }
+    return;
+}
+
+void OctreeVFEMmpi::read_yObs_WFEM(Eigen::VectorXcd &yObs, const std::string &filename){
+    std::ifstream file(filename);
+    if (!file) {
+        this->logger->error("can not open File: " + filename);
+        return;
+    }
+    std::string line,item;
+    std::vector<std::string> items;
+//基本信息
+    std::getline(file, line);
+    items.clear();
+    std::istringstream iss(line);
+    while (std::getline(iss, item, ',')){
+        items.push_back(item);
+    }
+    assert(items.size()==8 || "Error: the number of baseInfo is not correct!");
+    int nLoc = std::stoi(items[0]);
+    int nFreq = std::stoi(items[1]);
+    Eigen::Vector12i isContainField;
+    isContainField<<std::stoi(items[2]), std::stoi(items[2]), std::stoi(items[3]), std::stoi(items[3]), std::stoi(items[4]), std::stoi(items[4]), std::stoi(items[5]), std::stoi(items[5]), std::stoi(items[6]), std::stoi(items[6]), std::stoi(items[7]), std::stoi(items[7]);
+    int dataCols = isContainField.sum()/*观测数据有多少列*/;
+    int itemsNum = 4+dataCols;
+    int FieldCols = dataCols/2;
+    int idData =0;
+    yObs.resize(nFreq*nLoc*FieldCols);
+    this->freqsWFEM.resize(nFreq);
+    this->receLocsWFEM.resize(3,nLoc);
+    //读取数据
+    std::getline(file, line);//跳过第一行(head)
+    //start read
+    while (std::getline(file, line)){
+        items.clear();
+        std::istringstream ssLineData(line);
+        while (std::getline(ssLineData, item, ',')){
+            items.push_back(item);
+        }
+        assert(items.size() == itemsNum);//这一行应该有itemsNum个数据
+        int idFreq = idData/nLoc;
+        int idLoc = idData%nLoc;
+        int fieldShift = idFreq*nLoc*FieldCols + idLoc*FieldCols;
+        if(idLoc == 0){//每个频率第一个数据
+            this->freqsWFEM.coeffRef(idData/nLoc)= std::stod(items[0]);}
+        if(idFreq == 0){//前nLoc个数据就已经包含了全部的测点位置
+            this->receLocsWFEM.col(idData)<<std::stod(items[1]), std::stod(items[2]), std::stod(items[3]);}
+        for(int idField=0; idField<FieldCols; idField++){
+            yObs.coeffRef(fieldShift+idField) = {std::stod(items[4+2*idField]), std::stod(items[4+1+2*idField])};
+        }
+        idData++;
+    }
+    return;
 }
 
 void OctreeVFEMmpi::eval_Rhs_WFEM(Eigen::MatrixXcd &matRhsWFEM, const Eigen::MatrixXcd &matPrimaryFieldWFEM, Eigen::VectorXd freqsWFEM){
@@ -1731,9 +1831,9 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
         assert(this->matPrimaryFieldWFEM.cols()==this->freqsWFEM.size() || "Error: matPrimaryFieldWFEM's size is not correct");
         int task = 1+(int)isEvalAdjoint;
         MPI_Bcast(&task, 1, MPI_INT, 0, comm);//广播任务类型，让本通信子的其他节点来这个函数。
-        this->yPredWFEM.resize(this->receLocsWFEM.cols()*6, this->freqsWFEM.size());
+        this->yPredWFEM_matFormat.resize(this->receLocsWFEM.cols()*6, this->freqsWFEM.size());
         if (isEvalAdjoint){
-            this->jacobiWFEM.resize(this->yPredWFEM.rows()*this->yPredWFEM.cols(), this->modelSize);
+            this->jacobiWFEM.resize(this->yPredWFEM_matFormat.rows()*this->yPredWFEM_matFormat.cols(), this->modelSize);
         }
     }
     this->checkConstrain();//检查约束条件
@@ -1763,7 +1863,7 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
             // 计算矩阵L
             evalMatrixL_WFEM(matLWFEM, this->matLLocWFEM, this->matLWFEM_freqsCoeff.segment(idFreq*6, 6));
             // 计算WFEM的解
-            this->yPredWFEM.col(idFreq) = matLWFEM*this->matRhsWFEM.col(idFreq);
+            this->yPredWFEM_matFormat.col(idFreq) = matLWFEM*this->matRhsWFEM.col(idFreq);
         }
 
         if (isEvalAdjoint){
@@ -1827,5 +1927,5 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
         //发送数据出去
         }//end for adjoint
         if (rank==0) this->logger->info("WFEM simulation for freq: {} done", freq);
-    }
+    }//end for freq
 }
