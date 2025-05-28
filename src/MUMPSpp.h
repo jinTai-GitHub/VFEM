@@ -25,10 +25,26 @@ namespace MUMPSpp {
 // 类型别名（核心模板元编程）
 // --------------------------
 template <typename Scalar> struct MumpsTypes; // 主模板声明（不可用，强制显式特化）
-template <> struct MumpsTypes<double> {using MUMPS_STRUC = DMUMPS_STRUC_C; static constexpr auto& mumps_exec = dmumps_c; static constexpr MPI_Datatype mpi_type = MPI_DOUBLE;};
-template <>struct MumpsTypes<float> {using MUMPS_STRUC = SMUMPS_STRUC_C; static constexpr auto& mumps_exec = smumps_c; static constexpr MPI_Datatype mpi_type = MPI_FLOAT;};
-template <> struct MumpsTypes<std::complex<double>> {using MUMPS_STRUC = ZMUMPS_STRUC_C;static constexpr auto& mumps_exec = zmumps_c; static constexpr MPI_Datatype mpi_type = MPI_DOUBLE_COMPLEX;};
-template <> struct MumpsTypes<std::complex<float>> {using MUMPS_STRUC = CMUMPS_STRUC_C; static constexpr auto& mumps_exec = cmumps_c; static constexpr MPI_Datatype mpi_type = MPI_COMPLEX;};
+template <> struct MumpsTypes<double> {
+    using MUMPS_STRUC = DMUMPS_STRUC_C;
+    using mumps_data_type = double;
+    static constexpr auto& mumps_exec = dmumps_c; 
+    static constexpr MPI_Datatype mpi_type = MPI_DOUBLE;};
+template <>struct MumpsTypes<float> {
+    using MUMPS_STRUC = SMUMPS_STRUC_C;
+    using mumps_data_type = float;
+    static constexpr auto& mumps_exec = smumps_c; 
+    static constexpr MPI_Datatype mpi_type = MPI_FLOAT;};
+template <> struct MumpsTypes<std::complex<double>> {
+    using MUMPS_STRUC = ZMUMPS_STRUC_C;
+    using mumps_data_type = ZMUMPS_COMPLEX;
+    static constexpr auto& mumps_exec = zmumps_c; 
+    static constexpr MPI_Datatype mpi_type = MPI_DOUBLE_COMPLEX;};
+template <> struct MumpsTypes<std::complex<float>> {
+    using MUMPS_STRUC = CMUMPS_STRUC_C;
+    using mumps_data_type = CMUMPS_COMPLEX;
+    static constexpr auto& mumps_exec = cmumps_c; 
+    static constexpr MPI_Datatype mpi_type = MPI_COMPLEX;};
 
 
 enum class JOB : int {INIT = -1, END = -2, ANALYSIS=1, FACTORLIZE=2, SOLVE=3};// 作业指令
@@ -64,11 +80,12 @@ public:
     // --------------------------
     // 类型别名（核心模板元编程）
     // --------------------------
-    using EigenDenseMatrix = typename Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic>;
+    using EigenDenseMatrix = typename Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic>;/*不要用mumps_data_type，这是外面的输入*/
     using EigenDenseVector = typename Eigen::Matrix<Scalar, Eigen::Dynamic, 1>;
     using EigenSparseMatrix = typename Eigen::SparseMatrix<Scalar>;
     using EigenSparseVector = typename Eigen::SparseVector<Scalar>;
     using MUMPS_STRUC = typename MumpsTypes<Scalar>::MUMPS_STRUC;
+    using mumps_data_type = typename MumpsTypes<Scalar>::mumps_data_type;
     static constexpr auto& mumps_exec = MumpsTypes<Scalar>::mumps_exec;
     static constexpr MPI_Datatype mpi_type = MumpsTypes<Scalar>::mpi_type;
 
@@ -216,7 +233,7 @@ inline void ParallelMumpsSolver<Scalar>::setMatrix(const ParallelMumpsSolver<Sca
     mumps_struct_.nnz = values_.size();
     mumps_struct_.irn = row_indices_.data();
     mumps_struct_.jcn = col_indices_.data();
-    mumps_struct_.a = values_.data();
+    mumps_struct_.a = reinterpret_cast<mumps_data_type*>(values_.data()); // MUMPS需要它自己类型的指针，所以需要转换
 
     // this->log(spdlog::level::info, "Matrix set with {} or {} non-zeros, {} rows, {} columns",
     // values_.size(), mat.nonZeros(), mat.rows(), mat.cols());
@@ -247,7 +264,7 @@ inline void ParallelMumpsSolver<Scalar>::setRhs(ParallelMumpsSolver<Scalar>::Eig
     this->icntl[21] =0; // 0: the solution vector is assembled and stored in the structure component RHS
     mumps_struct_.nrhs = rhs.cols(); //待求解的右端向量个数
     mumps_struct_.lrhs = rhs.rows(); //每个右端向量的长度
-    mumps_struct_.rhs  = rhs.data(); //指向右端向量
+    mumps_struct_.rhs  = reinterpret_cast<mumps_data_type*>(rhs.data()); //指向右端向量
     return;
 }
 
@@ -259,7 +276,7 @@ inline void ParallelMumpsSolver<Scalar>::setRhs(Eigen::Map<ParallelMumpsSolver<S
     this->icntl[21] =0; // 0: the solution vector is assembled and stored in the structure component RHS
     mumps_struct_.nrhs = rhs.cols(); //待求解的右端向量个数
     mumps_struct_.lrhs = rhs.rows(); //每个右端向量的长度
-    mumps_struct_.rhs  = rhs.data(); //指向右端向量
+    mumps_struct_.rhs  = reinterpret_cast<mumps_data_type*>(rhs.data()); //指向右端向量
     return;
 }
 
@@ -285,10 +302,10 @@ inline void ParallelMumpsSolver<Scalar>::setSpRhs(EigenSparseMatrix& rhs_in, Eig
     /* 设置到mumps*/
     mumps_struct_.nz_rhs = rhs_in.nonZeros(); //右端向量的非零元素个数
     mumps_struct_.nrhs = rhs_in.cols(); //待求解的右端向量个数
-    mumps_struct_.rhs_sparse = rhs_sparse_datas_.data(); //每列非零元素值
+    mumps_struct_.rhs_sparse = reinterpret_cast<mumps_data_type*>(rhs_sparse_datas_.data()); //每列非零元素值
     mumps_struct_.irhs_sparse = irhs_sparse_datas.data(); //每列非零元素行号
     mumps_struct_.irhs_ptr = irhs_ptr_datas.data(); //每列起始位置
-    mumps_struct_.rhs  = rhs_out.data(); //指向求解后输出的向量X
+    mumps_struct_.rhs  = reinterpret_cast<mumps_data_type*>(rhs_out.data()); //指向求解后输出的向量X
     return;
 }
 

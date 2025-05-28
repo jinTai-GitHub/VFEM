@@ -87,7 +87,7 @@ class OctreeVFEMmpi: public Octree{
     void setIntegralRangeForMultiPoint(double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max);
     void setBackgroundEC(COMPLEX128_t backgroundEC);
     void gatherSimulationInfo();
-    void gatherModelInfo(); 
+    void gatherModelInfo(); //广播materials[MODEL], materials[TOTAL]
 
     void checkConstrain(); //检查边界和悬挂棱边
     void checkHangEdges(int *edgeTypeArr, uint64_t arrLen); //检查悬挂棱边
@@ -131,20 +131,24 @@ class OctreeVFEMmpi: public Octree{
     void eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdjoint);
     void eval_PPM_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdjoint);
 
-    /// @brief 将 x 中的数据更新到 matMaterials[TOTAL],matMaterials[MODEL]中，并将原来的这两个矩阵放在matMaterials[pushback]中
-    void updateSimulationModel(const Eigen::VectorXcd &x); //更新模型
+    /// @brief 将 x 中的数据更新到 matMaterials[TOTAL], matMaterials[MODEL]中，并将原来的这两个矩阵放在matMaterials[pushback]中
+    void updateSimulationModel(const Eigen::VectorXcd &x); //更新模型到 materials[MODEL], materials[TOTAL]
     
     void eval_Es_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
     void eval_EsCell_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell* &cellPtr); //计算单个单元的电场
 
     void saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps);//保存反演结果，到vtk(可视化)
     void saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps);//保存反演结果，到vtk(可视化)
-    void updateMaterialsMatrix();
+
+    //将单元的材料参数更新从网格中更新到materials[MODEL]，materials[TOTAL]中
+    void updateMaterialsMatrix();//这个函数兼容性有问题，只支持AEM的数据。需要调整
+    void updateMaterialsFromCells(std::function<bool(double, double, double)> isModelCell_in);
     bool isModCell(OcTreeCell *cellptr, double &maxDistance2);
+    
 
     Eigen::MatrixXd receLocsWFEM;
     Eigen::VectorXd freqsWFEM;
-    Eigen::MatrixXcd yPredWFEM_matFormat, jacobiWFEM, matPrimaryFieldWFEM, matSecondaryFieldWFEM;
+    Eigen::MatrixXcd yPredWFEM_matFormat, jacobiWFEM, matRhsWFEM, matPrimaryFieldWFEM, matSecondaryFieldWFEM;
     Eigen::SparseMatrix<double> matLLocWFEM;
     Eigen::VectorXcd yPredWFEM_vecFormat, matLWFEM_freqsCoeff;
     void setFreqsWFEM(const Eigen::VectorXd &freqs);

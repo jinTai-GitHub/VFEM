@@ -34,7 +34,7 @@ class BinEdge{
     vec3* startPtr;
     vec3* endPtr;
     uint64_t depth;
-    vec3* centerPtr;
+    vec3* centerPtr;//只有非叶子节点（剖分了的边）才有中心点
     BinEdge** childernPtr; //指向子节点
     uint64_t index=0xFFFFFFFFFFFFFFFF; //编号
     uint64_t indexVersion=0xFFFFFFFFFFFFFFFF; //编号版本
@@ -154,7 +154,7 @@ class Octree{
 
     //遍历全部叶子单元棱边并编号，只包含叶子单元的叶子棱边
     void updateTotalLeafEdgeIndex();
-    void setEdgeConstrainType(uint64_t edgeConstrainType);、
+    void setEdgeConstrainType(uint64_t edgeConstrainType);
     void writeEdgeLoc(const std::string& filename);
 };
 #endif

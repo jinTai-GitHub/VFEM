@@ -174,7 +174,7 @@ void OctreeVFEMmpi::gatherModelInfo()
 
 void OctreeVFEMmpi::updateMaterialsMatrix()
 {
-    assert(this->multiSource_Loc.cols()>0);//已经设置过源信息了
+    // assert(this->multiSource_Loc.cols()>0);//已经设置过源信息了
     assert(this->integralRangeForMultiPoint.size()==6);//已经设置过积分方程footPrint了
     uint64_t cellNum = this->totalLeafCellPtr.size();
     //初始化检测
@@ -243,6 +243,68 @@ void OctreeVFEMmpi::updateMaterialsMatrix()
     Eigen::Map<Eigen::MatrixXcd> celltotalEC(cellSigmaArr, cellNum,1);
     Eigen::Map<Eigen::MatrixXcd> cellModEC(cellSigmaModelArr, this->modelSize,1);
     cellModEC = this->updateModelMatrix.transpose()*celltotalEC;//载入模型参数
+    return;
+}
+
+void OctreeVFEMmpi::updateMaterialsFromCells(std::function<bool(double, double, double)> isModelCell_in){
+    //更新模型参数
+    uint64_t cellNum = this->totalLeafCellPtr.size();
+    //初始化检测, 如果调用这个函数的时候已经有了这些参数，那么删掉重新生成
+    if (this->materials.size() != 0){
+        for (auto material : this->materials){
+            delete[] material;
+        }//删除全部属性
+        this->materials.clear();//清空全部材料
+        this->index_cellToMod.clear();
+        this->index_modToCell.clear();
+        this->modCellsPtr.clear();
+        this->nonModCellsPtr.clear();
+    }
+    COMPLEX128_t *cellSigmaArr = new COMPLEX128_t[cellNum]; // for materials[TOTAL]
+    this->index_cellToMod.reserve(cellNum);
+    this->index_modToCell.reserve(cellNum);//多留一些空间，防止resize
+    this->modCellsPtr.reserve(cellNum);
+    this->nonModCellsPtr.reserve(cellNum);
+    // wait for update
+    std::vector<Eigen::Triplet<double>> tripletList_Model2Total;
+    tripletList_Model2Total.reserve(cellNum);
+    uint64_t countTotal=0;
+    this->modelSize = 0;
+    //遍历单元，检测是否为模型单元
+    for (auto cellPtr : this->totalLeafCellPtr){
+        cellSigmaArr[countTotal] = cellPtr->metrial; //获取单元电导率
+        if(isModelCell_in(cellPtr->center.x, cellPtr->center.y, cellPtr->center.z)){ //模型单元
+            tripletList_Model2Total.push_back(Eigen::Triplet<double>(countTotal, this->modelSize, 1.0));
+            this->index_cellToMod[countTotal] = this->modelSize;//记录单元到模型的映射
+            this->index_modToCell[this->modelSize] = countTotal;//记录模型到单元的映射
+            this->modCellsPtr.push_back(cellPtr);//添加到模型单元,方便以后遍历模型单元
+            cellPtr->modIndex = this->modelSize;//给单元编码模型indices
+            cellPtr->totalIndex = countTotal; //给单元编码总的index
+            this->modelSize++;//模型单元个数加1
+        }else{//非模型单元
+            this->index_cellToMod[countTotal] = -1; //标记非模型单元，-1表示这个单元没有这个映射
+            this->nonModCellsPtr.push_back(cellPtr);//添加到非模型单元，方便以后遍历
+            cellPtr->modIndex = -1;//给单元编码模型indices, -1表示这个单元没有这个映射
+            cellPtr->totalIndex = countTotal;//记录单元的总的index
+        }
+        countTotal++;
+    }
+    //整理动态数组
+    this->index_modToCell.shrink_to_fit(); //释放多余空间, cellToMod不需要释放, 必定填满
+    this->modCellsPtr.shrink_to_fit();
+    this->nonModCellsPtr.shrink_to_fit();
+    this->updateModelMatrix.resize(countTotal, this->modelSize);
+    //模型更新矩阵
+    this->updateModelMatrix.setFromTriplets(tripletList_Model2Total.begin(), tripletList_Model2Total.end());
+    COMPLEX128_t *cellSigmaModelArr = new COMPLEX128_t[this->modelSize];
+    COMPLEX128_t *cellSigmaModelArr_Update = new COMPLEX128_t[this->modelSize];
+    this->materials.push_back(cellSigmaArr);
+    this->materials.push_back(cellSigmaModelArr);
+    this->materials.push_back(cellSigmaModelArr_Update);
+    Eigen::Map<Eigen::MatrixXcd> celltotalEC(cellSigmaArr, cellNum,1);
+    Eigen::Map<Eigen::MatrixXcd> cellModEC(cellSigmaModelArr, this->modelSize,1);
+    cellModEC = this->updateModelMatrix.transpose()*celltotalEC;//载入模型参数
+    return;
 }
 
 bool OctreeVFEMmpi::isModCell(OcTreeCell *cellptr, double &maxDistance2)
@@ -316,7 +378,7 @@ void OctreeVFEMmpi::saveObsData(const std::string & filename)
 {
     //观测数据保存到csv文件里
     //把全部的叶子节点信息输出到csv文件里
-    std::ofstream file(filename);
+    std::ofstream file(filename, std::ios::out);
     if (!file) {
         std::cerr << "can not open File: " << filename << std::endl;
         return;
@@ -747,23 +809,11 @@ void OctreeVFEMmpi::updateSimulationModel(const Eigen::VectorXcd &x)
     assert(x.size() == this->modelSize);
     int cellNUM = this->totalLeafCellPtr.size();
     Eigen::Map<Eigen::VectorXcd> model(this->materials[this->MODEL], this->modelSize);
-    Eigen::VectorXcd oldModCopy = model;
-    model = x;
+    Eigen::VectorXcd oldModCopy = model;//保存旧的模型
+    model = x;//更新模型
     Eigen::Map<Eigen::VectorXcd> modelTOTAL(this->materials[this->TOTAL], cellNUM);
-    Eigen::VectorXcd oldTotalCopy = modelTOTAL;
-    modelTOTAL = oldTotalCopy + this->updateModelMatrix*(model - oldModCopy);
-
-    // this->materials.push_back(this->materials[this->TOTAL]);//把前一个模型指针放到最后
-    // Eigen::Map<Eigen::VectorXcd> oldTOTAL(this->materials.back(), cellNUM);
-    // this->materials.push_back(this->materials[this->MODEL]);//把前一个模型指针放到最后
-    // Eigen::Map<Eigen::VectorXcd> oldMod(this->materials.back(), this->modelSize);
-
-    // this->materials[this->TOTAL] = new COMPLEX128_t[cellNUM];//创建新的模型
-    // this->materials[this->MODEL] = new COMPLEX128_t[this->modelSize];//创建新的模型
-    // Eigen::Map<Eigen::VectorXcd> newTOTAL(this->materials[this->TOTAL], cellNUM);
-    // Eigen::Map<Eigen::VectorXcd> newMod(this->materials[this->MODEL], this->modelSize);
-    // newMod = x;
-    // newTOTAL = oldTOTAL + this->updateModelMatrix*(newMod - oldMod);
+    Eigen::VectorXcd oldTotalCopy = modelTOTAL;//保存旧的总模型
+    modelTOTAL = oldTotalCopy + this->updateModelMatrix*(model - oldModCopy);//更新总模型
 }
 
 void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
@@ -1542,7 +1592,7 @@ void OctreeVFEMmpi::saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs,
     }
     std::string filename(this->invVtkFile);
     filename = filename.substr(0, filename.find_last_of('.')) + "_models.txt";
-    std::ofstream file(filename);
+    std::ofstream file(filename, std::ios::out);
     if (file.is_open()) {
         file << xInvLogsReal;
         file.close();
@@ -1564,7 +1614,7 @@ void OctreeVFEMmpi::setReceLocsWFEM(const Eigen::MatrixXd &receLocs){
 void OctreeVFEMmpi::getYpredWFEM(Eigen::VectorXcd &yPreds){
     int rows = this->yPredWFEM_matFormat.rows(), cols = this->yPredWFEM_matFormat.cols();
     yPreds.resize(rows*cols);
-    yPreds = this->yPredWFEM_matFormat.reshape(rows*cols, 1);
+    yPreds = this->yPredWFEM_matFormat.reshaped(rows*cols, 1);
 }
 
 void OctreeVFEMmpi::getJacobiWFEM(Eigen::MatrixXcd &jacobi){
@@ -1573,46 +1623,43 @@ void OctreeVFEMmpi::getJacobiWFEM(Eigen::MatrixXcd &jacobi){
 
 void OctreeVFEMmpi::write_PrimaryField_WFEM(const std::string &filename)
 {
-    Eigen::Vector3d edgeDir,edgeLen;
+    Eigen::Vector3d edgeDir, edgeCenter;
     double freq;
-    std::ofstream file(filename);
-    if (!file) {
+    std::ofstream file(filename, std::ios::out);
+    if (!file.is_open()) {
         this->logger->error("can not open File: " + filename);
         return;
     }
     file<<"EdgeCenterX,EdgeCenterY,EdgeCenterZ,EdgeDirX,EdgeDirY,EdgeDirZ"<<std::endl;
+    this->logger->info("Write WFEM edges to file: {}, eddeNum: {}", filename, this->totalIndexEdgeNum);
     for(uint64_t ide=0; ide<this->totalIndexEdgeNum;ide++){
-        double length = std::sqrt(lenX * lenX + lenY * lenY + lenZ * lenZ);
         edgeDir<<this->totalEdgesPtr[ide]->endPtr->x - this->totalEdgesPtr[ide]->startPtr->x,
                     this->totalEdgesPtr[ide]->endPtr->y - this->totalEdgesPtr[ide]->startPtr->y,
                     this->totalEdgesPtr[ide]->endPtr->z - this->totalEdgesPtr[ide]->startPtr->z;
+        edgeCenter<<0.5*(this->totalEdgesPtr[ide]->endPtr->x + this->totalEdgesPtr[ide]->startPtr->x),
+                    0.5*(this->totalEdgesPtr[ide]->endPtr->y + this->totalEdgesPtr[ide]->startPtr->y),
+                    0.5*(this->totalEdgesPtr[ide]->endPtr->z + this->totalEdgesPtr[ide]->startPtr->z);
         edgeDir.normalize();
-        file<<this->totalEdgesPtr[ide]->center.x<<","
-        <<this->totalEdgesPtr[ide]->center.y<<","
-        <<this->totalEdgesPtr[ide]->center.z<<","
-        <<edgeDir[0]<<","
-        <<edgeDir[1]<<","
-        <<edgeDir[2]<<","
-        <<std::endl;
+        file<<edgeCenter.coeff(0)<<","<<edgeCenter.coeff(1)<<","<<edgeCenter.coeff(2)<<","
+            <<edgeDir.coeff(0)<<","<<edgeDir.coeff(1)<<","<<edgeDir.coeff(2)<<","<<std::endl;
     }//endfor
 }
 
 void OctreeVFEMmpi::write_yPreds_WFEM(const std::string &filename){
-    std::ofstream file(filename);
+    std::ofstream file(filename, std::ios::out);
     if (!file) {
         this->logger->error("can not open File: " + filename);
         return;
     }
-    Eigen::Vector6i isContainField;
+    Eigen::VectorXi isContainField(6);
     isContainField<<1,1,1,1,1,1;
     file<<"freqNum,LocNum,isContainEx,isContainEy,isContainEz,isContainHx,isContainHy,isContainHz"<<std::endl;
     file<<this->freqsWFEM.size()<<","<<this->receLocsWFEM.cols()<<","<<isContainField.transpose()<<std::endl; /*暂时包含全部的量*/
     file<<"freq,locx,locy,locz,Exr,Exi,Eyr,Eyi,Ezr,Ezi,Hxr,Hxi,Hyr,Hyi,Hzr,Hzi"<<std::endl;
     for (int idFreq = 0; idFreq < this->freqsWFEM.size(); idFreq++) {
-        freq = this->freqsWFEM[idFreq];
         for (int idRece = 0; idRece < this->receLocsWFEM.cols(); idRece++) {
             int RowShift = idRece*6;
-            file<<freq<<","
+            file<<this->freqsWFEM[idFreq]<<","
             <<this->receLocsWFEM(0,idRece)<<","
             <<this->receLocsWFEM(1,idRece)<<","
             <<this->receLocsWFEM(2,idRece)<<","
@@ -1689,7 +1736,7 @@ void OctreeVFEMmpi::read_yObs_WFEM(Eigen::VectorXcd &yObs, const std::string &fi
     assert(items.size()==8 || "Error: the number of baseInfo is not correct!");
     int nLoc = std::stoi(items[0]);
     int nFreq = std::stoi(items[1]);
-    Eigen::Vector12i isContainField;
+    Eigen::VectorXi isContainField(12);
     isContainField<<std::stoi(items[2]), std::stoi(items[2]), std::stoi(items[3]), std::stoi(items[3]), std::stoi(items[4]), std::stoi(items[4]), std::stoi(items[5]), std::stoi(items[5]), std::stoi(items[6]), std::stoi(items[6]), std::stoi(items[7]), std::stoi(items[7]);
     int dataCols = isContainField.sum()/*观测数据有多少列*/;
     int itemsNum = 4+dataCols;
@@ -1726,7 +1773,7 @@ void OctreeVFEMmpi::read_yObs_WFEM(Eigen::VectorXcd &yObs, const std::string &fi
 void OctreeVFEMmpi::eval_Rhs_WFEM(Eigen::MatrixXcd &matRhsWFEM, const Eigen::MatrixXcd &matPrimaryFieldWFEM, Eigen::VectorXd freqsWFEM){
     matRhsWFEM.resize(this->zipSize, freqsWFEM.size());
     matRhsWFEM.setZero();
-    Eigen::MatrixXd rolMatP_right = -1.0i*2.0*M_PI*freqsWFEM.asDiagonal();// 右端乘，对列放缩
+    Eigen::MatrixXcd rolMatP_right = -1.0i*2.0*M_PI*freqsWFEM.cast<COMPLEX128_t>().asDiagonal();// 右端乘，对列放缩
     matRhsWFEM = (this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose()*matPrimaryFieldWFEM*rolMatP_right;
 }
 
@@ -1745,7 +1792,8 @@ void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, Eigen:
     Eigen::Vector3d naturalCoord,receLoc;
     OcTreeCell* cellPtr=nullptr;
     Eigen::MatrixXd matNi(3,12), matNi_Curl(3,12), matNiAndNiCurl(6,12); //单元形函数的值
-    Eigen::SparseMatrix<double> getEsCell_from_EsTotal(12, this->UnzipSize), spMatLForOnePt(6, this->unZipSize);
+    Eigen::SparseMatrix<double> getEsCell_from_EsTotal(12, this->unZipSize), spMatLForOnePt;
+    // spMatLForOnePt.resize(6, this->unZipSize)
     std::vector<Eigen::Triplet<double>> triplet_EsT_2_EsCell, triple_matL;
     Eigen::SparseMatrix<double> modifiedMat;
     std::vector<BinEdge*> cellEdgePtr;
@@ -1756,7 +1804,7 @@ void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, Eigen:
         getEsCell_from_EsTotal.setZero();
         spMatLForOnePt.setZero();
         //start for each pt
-        receLoc = receLocs.cols(idRece);
+        receLoc = receLocs.col(idRece);
         cellPtr=nullptr;
         this->root->locateCell(receLoc.data(), 3, cellPtr);
         assert(cellPtr!=nullptr || "Error: cellPtr is out of the tree!");
@@ -1770,7 +1818,7 @@ void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, Eigen:
         getEsCell_from_EsTotal.setFromTriplets(triplet_EsT_2_EsCell.begin(), triplet_EsT_2_EsCell.end());
         matNiAndNiCurl.block(0,0,3,12) = matNi;
         matNiAndNiCurl.block(3,0,3,12) = matNi_Curl;
-        spMatLForOnePt = matNiAndNiCurl*modifiedMat*getEsCell_from_EsTotal;
+        spMatLForOnePt = (matNiAndNiCurl*modifiedMat*getEsCell_from_EsTotal).sparseView();
         spMatLForOnePt.makeCompressed();
         //将spMatLForOnePt 的每一列分别赋值给matLWFEM的6列
         for (int idCol=0; idCol<spMatLForOnePt.outerSize(); idCol++){
@@ -1783,8 +1831,8 @@ void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, Eigen:
 }
 
 void OctreeVFEMmpi::evalMatrixL_Freq_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::VectorXd &freqsWFEM, Eigen::VectorXcd &matLWFEM_freqsCoeff){
-    matLWFEM_freqsCoeff.clear();
     matLWFEM_freqsCoeff.resize(receLocs.cols()*6*freqsWFEM.size());
+    matLWFEM_freqsCoeff.setZero();
     double pi = 3.141592653589793;
     double mu0 = 4*pi*1e-7;
     double mur = 1.0;//这里以后可以升级到每个单元考虑磁导率 
@@ -1796,8 +1844,8 @@ void OctreeVFEMmpi::evalMatrixL_Freq_WFEM(const Eigen::MatrixXd &receLocs, const
         COMPLEX128_t freqCoeff_H_field = 1.0/1.0i*2.0*M_PI*this->freqsWFEM[idFreq];
         Eigen::VectorXcd freqCoeff_E_H_field;
         freqCoeff_E_H_field<< 1.0, 1.0, 1.0, freqCoeff_H_field, freqCoeff_H_field, freqCoeff_H_field;
-        for(int idRece = 0; idRece < this->receLocs.cols(); idRece++){
-            int idShift_freqAndPt = idFreq*this->receLocs.cols()*6+idRece*6;
+        for(int idRece = 0; idRece < receLocs.cols(); idRece++){
+            int idShift_freqAndPt = idFreq*receLocs.cols()*6+idRece*6;
             matLWFEM_freqsCoeff.segment(idShift_freqAndPt, 6) = freqCoeff_E_H_field;//Exs,Eys,Ezs, Hxs,Hys,Hzs
         }
     }
@@ -1812,7 +1860,8 @@ void OctreeVFEMmpi::evalMatrixL_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matLWFEM
     for(int idRow = 0; idRow < ptNum; idRow++){
         matLFreqCoeffs.segment(idRow*6, 6) = matLWFEM_freqsCoeff_idFreq_segment;
     }
-    matLWFEM = matLFreqCoeffs.asDiagonal()*matLLocWFEM;
+    matLWFEM = matLFreqCoeffs.asDiagonal()*matLLocWFEM.cast<COMPLEX128_t>();/*左乘对角，行缩放*/
+    matLWFEM.makeCompressed();
 }
 
 void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjoint){
@@ -1823,7 +1872,7 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
     MPI_Datatype complex_type;
     MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
     MPI_Type_commit(&complex_type);
-    bool IsSymmetric = true;
+    bool IsSymmetric = true, isEvalTwoPart = true;
     if (rank==0){
         assert(this->freqsWFEM.size()>0 || "Error: freqsWFEM is empty");
         assert(this->receLocsWFEM.cols()>0 || "Error: receLocsWFEM is empty");
@@ -1853,10 +1902,10 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
         MUMPSpp::ParallelMumpsSolver<COMPLEX128_t> mumpsPPSolver(comm);
         if (rank==0){
             mumpsPPSolver.setMatrix(matSysWFEM_Upper);
-            mumpsPPSolver.setRhs(Eigen::Map<ParallelMumpsSolver<Scalar>::EigenDenseMatrix>(this->matRhsWFEM.col(idFreq).data(), this->matRhsWFEM.rows(), 1));
+            mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>(this->matRhsWFEM.col(idFreq).data(), this->matRhsWFEM.rows(), 1));
         }
-        mumpsSolver.analyzeAndFactorize();
-        bool isSolveSuccess = mumpsSolver.solve();
+        mumpsPPSolver.analyzeAndFactorize();
+        bool isSolveSuccess = mumpsPPSolver.solve();
         if (rank==0){
             if (!isSolveSuccess) this->logger->error("WFEM solve failed");
             assert(isSolveSuccess || "WFEM solve failed");
@@ -1886,7 +1935,7 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
                     this->logger->info("adjoint: solve total cols:{}, adjoint_eval_num:{}/{}, cols:{}", rhs_cols, idAdjoint+1,  rhs_cols, solvec_col);
                     //将带求解量赋值给 matLt_andVt
                     matLt_andVt.block(0, 0, matLWFEM_transpose.rows(), solvec_col) = matLWFEM_transpose.block(0, start_col, matLWFEM_transpose.rows(), solvec_col);
-                    mumpsPPSolver.setRhs(Eigen::Map<ParallelMumpsSolver<Scalar>::EigenDenseMatrix>(matLt_andVt.data(), matLt_andVt.rows(), solvec_col));
+                    mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>(matLt_andVt.data(), matLt_andVt.rows(), solvec_col));
                     isSolveSuccess = mumpsPPSolver.solve();
                     if (!isSolveSuccess) this->logger->error("adjoint solve failed");
                     assert(isSolveSuccess || "adjoint solve failed");
@@ -1909,13 +1958,13 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
                 adjointInfo.ElecFieldPrimary.resize(this->totalIndexEdgeNum);
                 if (rank==0) {
                     adjointInfo.rhs = this->matRhsWFEM.col(idFreq);
-                    adjointInfo.ElecFieldPrimary = this->WFEM_ElecFieldPrimary.col(idFreq);
+                    adjointInfo.ElecFieldPrimary = this->matPrimaryFieldWFEM.col(idFreq);
                     MPI_Bcast(adjointInfo.rhs.data(), adjointInfo.rhs.size(), MPI_DOUBLE_COMPLEX, 0, comm);
                     MPI_Bcast(adjointInfo.ElecFieldPrimary.data(), adjointInfo.ElecFieldPrimary.size(), MPI_DOUBLE_COMPLEX, 0, comm);
                     this->evalAdjoint_Row(adjointInfo, Eigen::Map<Eigen::MatrixXcd> (vecVt_col.data(), vecVt_col.size(), 1));
                     Eigen::MatrixXcd gatherMatrixALL(this->modelSize, size);/*分配空间*/
                     MPI_Gather(adjointInfo.jacobi_E_vecT.data(), this->modelSize, complex_type, gatherMatrixALL.data(), this->modelSize, complex_type, 0, comm);/*接收jacobiRow*/
-                    this->matJacobiWFEM.block(0, start_col, solvec_col, this->modelSize) = gatherMatrixALL.block(0, 0, this->modelSize, solvec_col).transpose();//将gatherMatrixALL转置，得到jacobiRow
+                    this->jacobiWFEM.block(0, start_col, solvec_col, this->modelSize) = gatherMatrixALL.block(0, 0, this->modelSize, solvec_col).transpose();//将gatherMatrixALL转置，得到jacobiRow
                 }else{
                     MPI_Bcast(adjointInfo.rhs.data(), adjointInfo.rhs.size(), MPI_DOUBLE_COMPLEX, 0, comm); 
                     MPI_Bcast(adjointInfo.ElecFieldPrimary.data(), adjointInfo.ElecFieldPrimary.size(), MPI_DOUBLE_COMPLEX, 0, comm);

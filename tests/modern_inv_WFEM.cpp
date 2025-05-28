@@ -118,14 +118,7 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.setReceLocsWFEM(locs);
     octree.setFreqsWFEM(freqs);
     octree.setBackgroundEC(1e-6);
-    octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 300);//x_min, x_max, y_min, y_max, z_min, z_max
-    delete[] multiTarget_Dir;
-    delete[] multiSource_IsMagDipole;
-    delete[] multiSource_Dir;
-    delete[] multiSource_Loc;
-    delete[] multiTarget_Loc;
-    delete[] multi_momentForEachSource;
-    delete[] multi_freqsForEachSource;
+    octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max
 }
 
 int main(int argc, char *argv[]){
@@ -184,33 +177,39 @@ int main(int argc, char *argv[]){
     physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     //init_Grid
     char* outGrid = "./outs/testOctree.vtk";
+    auto isCellModel = [](double x, double y, double z) -> bool {
+        if(z>0 && z<500 && x>-500 && x<500 && y>-500 && y<500) return true;
+        return false;
+    };
     if (runINV){
         if (rank==0) physicsPtr->log(spdlog::level::info, "set_INV_Grid...");
         set_INV_Grid(physicsPtr);
     }else{      
         if (rank==0) physicsPtr->log(spdlog::level::info, "set_FWD_Grid...");
         set_FWD_Grid(physicsPtr);
+        if (rank==0) physicsPtr->octreeVFEM.logger->info("updateMaterialsMatrix");//测点信息同步到全部节点
+        physicsPtr->octreeVFEM.updateMaterialsFromCells(isCellModel);//设置模型参数矢量
     }
 
     if (rank == 0) { // output octree
         physicsPtr->octreeVFEM.toVTKFile(outGrid);
         physicsPtr->log(spdlog::level::info, "outGrid is:{}", outGrid);
     }
-
     if (rank == 0 && !runINV) {//生成数据
         physicsPtr->octreeVFEM.logger->info("========================================");
         physicsPtr->octreeVFEM.logger->info("==========!!!   Forward   !!!===========");
         physicsPtr->octreeVFEM.logger->info("========================================");
         physicsPtr->octreeVFEM.logger->info("setTotalSource_obj001_inversion");//手动设置信息
-        setReceivers(physicsPtr);
-        physicsPtr->octreeVFEM.logger->info("gatherSimulationInfo");//测点信息同步到全部节点
+        setWFEMReceivers(physicsPtr);
         // physicsPtr->octreeVFEM.gatherSimulationInfo();
+        physicsPtr->octreeVFEM.logger->info("gatherModelInfo");//测点信息同步到全部节点
         physicsPtr->octreeVFEM.gatherModelInfo();
-        physicsPtr->octreeVFEM.logger->info("runPredictionParallel");
+        physicsPtr->octreeVFEM.logger->info("write_PrimaryField_WFEM");
         physicsPtr->octreeVFEM.write_PrimaryField_WFEM("./outs/WFEM/primaryFields_write.csv");
         //暂停
-        physicsPtr->octreeVFEM.read_PrimaryField_WFEM("./outs/WFEM/primaryFields_read.csv");
-        physicsPtr->octreeVFEM.saveObsData("./outs/obj002_multi_obsData.csv");
+        physicsPtr->octreeVFEM.read_PrimaryField_WFEM(physicsPtr->octreeVFEM.matPrimaryFieldWFEM, physicsPtr->octreeVFEM.matSecondaryFieldWFEM, "./outs/WFEM/primaryFields_read.csv");
+        physicsPtr->octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, true);
+        physicsPtr->octreeVFEM.write_yPreds_WFEM("./outs/WFEM/obsData.csv");
     }else if (rank == 0 && runINV) {
         physicsPtr->octreeVFEM.logger->info("========================================");
         physicsPtr->octreeVFEM.logger->info("==========!!!  Inversion  !!!===========");
@@ -236,7 +235,8 @@ int main(int argc, char *argv[]){
 
         //读取数据
         GNinvter.log(spdlog::level::info, "readObsData and sourceInfo...");
-        physicsPtr->octreeVFEM.read_yObs_WFEM(physicsPtr->octreeVFEM.yObs, "./outs/WFEM/obsData.csv");
+        physicsPtr->octreeVFEM.read_yObs_WFEM(physicsPtr->octreeVFEM.yObs, "./outs/WFEM/obsData.csv");//读取一些信息
+        physicsPtr->octreeVFEM.read_PrimaryField_WFEM(physicsPtr->octreeVFEM.matPrimaryFieldWFEM, physicsPtr->octreeVFEM.matSecondaryFieldWFEM, "./outs/WFEM/primaryFields_read.csv");//初始化场
         char* invVtkFile = "./outs/WFEM/morden_inv.vtk";
         my_logger->info("set output .vtk file name: {}", invVtkFile);
         strcpy(physicsPtr->octreeVFEM.invVtkFile, invVtkFile);
@@ -302,8 +302,9 @@ int main(int argc, char *argv[]){
             int tagIcan = 0;
             //等待任务
             MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
+            if(rank==1) my_logger->info("rank {} receive task: {}", rank, task);
             if (task == 1 || task==2) {//run 并行任务
-                physicsPtr->octreeVFEM.runPredictionParallel(true, task==2);
+                physicsPtr->octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, true);
             }else if (task == -1) {//终止
                 break;
             }else if (task == 3) {//同步仿真源和位置参数

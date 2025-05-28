@@ -1064,15 +1064,14 @@ void Octree::writeEdgeLoc(const std::string &filename)
         if (file == NULL) {
             printf("Error opening file!\n");
             return;}
-        fprintf("EdgeCenterX, EdgeCenterY, EdgeCenterZ, EdgeDirX, EdgeDirY, EdgeDirZ\n");
+        fprintf(file, "EdgeCenterX, EdgeCenterY, EdgeCenterZ, EdgeDirX, EdgeDirY, EdgeDirZ\n");
         for (uint64_t i = 0; i < this->totalIndexEdgeNum; ++i) {//遍历全部顶点
             double lenX = this->totalEdgesPtr[i]->endPtr->x - this->totalEdgesPtr[i]->startPtr->x;
             double lenY = this->totalEdgesPtr[i]->endPtr->y - this->totalEdgesPtr[i]->startPtr->y;
             double lenZ = this->totalEdgesPtr[i]->endPtr->z - this->totalEdgesPtr[i]->startPtr->z;
             double length = std::sqrt(lenX * lenX + lenY * lenY + lenZ * lenZ);
             fprintf(file, "%lf, %lf, %lf, %lf, %lf, %lf\n", 
-            this->totalEdgesPtr[i]->center.x, this->totalEdgesPtr[i]->center.y, this->totalEdgesPtr[i]->center.z,
-            lenX / length, lenY / length, lenZ / length);
+            this->totalEdgesPtr[i]->centerPtr->x, this->totalEdgesPtr[i]->centerPtr->y, this->totalEdgesPtr[i]->centerPtr->z, lenX / length, lenY / length, lenZ / length);
         }
         fclose(file);
     }
