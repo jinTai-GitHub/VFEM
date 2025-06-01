@@ -107,7 +107,7 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 
     Eigen::MatrixXd locs(3, nPtx*nPty);
     Eigen::VectorXd freqs(nFreqs);
-    freqs<< 32, 64;
+    freqs<< 64, 128; // 64Hz, 128Hz
     for (int i = 0; i < nPtx; ++i) {
         for (int j = 0; j < nPty; ++j) {
             locs(0, i*nPty+j) = -200 + i*dx;
@@ -138,7 +138,7 @@ int main(int argc, char *argv[]){
     // 创建一个日志记录器，将文件输出目标和控制台输出目标都传递给它
     auto my_logger = std::make_shared<spdlog::logger>(GLOBAL_LOGGER_JINTAI, spdlog::sinks_init_list{file_sink, console_sink});
     // my_logger->set_pattern("[%n] [%Y-%m-%d %H:%M:%S.%e] [%L] [%t]  %v"); // %l 是日志类型， %L是日志级别缩写
-    my_logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%5!l] [%t]  %v"); //%5!l 长度5截断
+    my_logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%5!l] [%5!t]  %v"); //%5!l 长度5截断
     my_logger->set_level(spdlog::level::trace);
     spdlog::flush_every(std::chrono::seconds(1)); // 定期刷新日志缓冲区
     my_logger->flush_on(spdlog::level::trace); 
@@ -204,11 +204,13 @@ int main(int argc, char *argv[]){
         // physicsPtr->octreeVFEM.gatherSimulationInfo();
         physicsPtr->octreeVFEM.logger->info("gatherModelInfo");//测点信息同步到全部节点
         physicsPtr->octreeVFEM.gatherModelInfo();
-        physicsPtr->octreeVFEM.logger->info("write_PrimaryField_WFEM");
+        physicsPtr->octreeVFEM.logger->info("write_PrimaryField_WFEM...");
         physicsPtr->octreeVFEM.write_PrimaryField_WFEM("./outs/WFEM/primaryFields_write.csv");
         //暂停
-        physicsPtr->octreeVFEM.read_PrimaryField_WFEM(physicsPtr->octreeVFEM.matPrimaryFieldWFEM, physicsPtr->octreeVFEM.matSecondaryFieldWFEM, "./outs/WFEM/primaryFields_read.csv");
+        physicsPtr->octreeVFEM.logger->info("read_PrimaryField_WFEM...");
+        physicsPtr->octreeVFEM.read_PrimaryField_WFEM(physicsPtr->octreeVFEM.matPrimaryFieldWFEM, physicsPtr->octreeVFEM.matSecondaryFieldWFEM, "./outs/WFEM/primaryFields_write_read.csv");
         physicsPtr->octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, true);
+        physicsPtr->octreeVFEM.logger->info("write_yPreds_WFEM...");
         physicsPtr->octreeVFEM.write_yPreds_WFEM("./outs/WFEM/obsData.csv");
     }else if (rank == 0 && runINV) {
         physicsPtr->octreeVFEM.logger->info("========================================");
@@ -236,7 +238,7 @@ int main(int argc, char *argv[]){
         //读取数据
         GNinvter.log(spdlog::level::info, "readObsData and sourceInfo...");
         physicsPtr->octreeVFEM.read_yObs_WFEM(physicsPtr->octreeVFEM.yObs, "./outs/WFEM/obsData.csv");//读取一些信息
-        physicsPtr->octreeVFEM.read_PrimaryField_WFEM(physicsPtr->octreeVFEM.matPrimaryFieldWFEM, physicsPtr->octreeVFEM.matSecondaryFieldWFEM, "./outs/WFEM/primaryFields_read.csv");//初始化场
+        physicsPtr->octreeVFEM.read_PrimaryField_WFEM(physicsPtr->octreeVFEM.matPrimaryFieldWFEM, physicsPtr->octreeVFEM.matSecondaryFieldWFEM, "./outs/WFEM/primaryFields_write_read.csv");//初始化场
         char* invVtkFile = "./outs/WFEM/morden_inv.vtk";
         my_logger->info("set output .vtk file name: {}", invVtkFile);
         strcpy(physicsPtr->octreeVFEM.invVtkFile, invVtkFile);
@@ -316,7 +318,7 @@ int main(int argc, char *argv[]){
             }else{
                 continue;
             }//end if
-
+            if(rank==1) my_logger->info("rank {} task: {}, finished.", rank, task);
         }//end while (1)
     }//endif
 

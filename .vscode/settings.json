@@ -133,5 +133,6 @@
     "C_Cpp.errorSquiggles": "disabled",
     "Codegeex.RepoIndex": true,
     "fortran.fortls.disabled": true,
-    "Codegeex.GenerationPreference": "line by line"
+    "Codegeex.GenerationPreference": "line by line",
+    "python.REPL.enableREPLSmartSend": false
 }

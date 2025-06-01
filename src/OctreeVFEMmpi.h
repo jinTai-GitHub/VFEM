@@ -165,5 +165,6 @@ class OctreeVFEMmpi: public Octree{
     void evalMatrixL_Freq_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::VectorXd &freqsWFEM, Eigen::VectorXcd &matLWFEM_freqsCoeff);
     void evalMatrixL_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matLWFEM, const Eigen::SparseMatrix<double> &matLLocWFEM, const Eigen::VectorXcd &matLWFEM_freqsCoeff_idFreq_segment);
     void simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjoint);
+    void 
 };
 #endif
