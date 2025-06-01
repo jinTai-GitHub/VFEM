@@ -1953,29 +1953,68 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
         if (isEvalAdjoint){
             int adjoint_eval_num, rhs_rows, rhs_cols;
             Eigen::VectorXcd vecVt_singleCol;
+            Eigen::MatrixXcd matVt_cols;/*每次mpi求解出来的多列Vt_cols*/
             AEMSourceInfo adjointInfo;
             adjointInfo.rhs.resize(this->zipSize);
             adjointInfo.ElecFieldPrimary.resize(this->totalIndexEdgeNum);
+
+            /*计算质量矩阵几何部分对单元电导率的偏导数*/
+            if (rank==0)this->logger->info("genDistributedMats_CMCt...");
+            this->genDistributedMats_CMCt(comm);
 
             if (rank==0) {
                 this->logger->info("eval adjoint__ jacobi");
                 /*统计计算列数量， WFEM_L.t.cols()*/
                 Eigen::MatrixXcd matLWFEM_transpose = (matLWFEM*this->constrainMatrix).transpose();
-                Eigen::MatrixXcd matLt_andVt_constCols(matLWFEM_transpose.rows(), size);/*总是分配全部的长度，因为MPIscatter需要这么长*/
+#define old_adjoint_plan false
+#if old_adjoint_plan
+                /*总是分配全部的长度，因为MPIscatter需要这么长*/
+                Eigen::MatrixXcd matLt_andVt_constCols(matLWFEM_transpose.rows(), size);
+#endif
                 /* MPI_Bcast*/
                 rhs_cols = matLWFEM_transpose.cols();
                 rhs_rows= matLWFEM_transpose.rows();
+                
                 adjoint_eval_num = rhs_cols / size + ((rhs_cols % size) ? 1 : 0); /* 余数不为0，则多一次求解, 根据rank_size 计算需要求解的次数 */ 
                 MPI_Bcast(&rhs_rows, 1, MPI_INT, mpiBcastRoot, comm);/*广播矩阵行数*/
                 MPI_Bcast(&adjoint_eval_num, 1, MPI_INT, mpiBcastRoot, comm);/*广播需要求解的次数*/
                 vecVt_singleCol.resize(rhs_rows);/*分配空间*/
+                
                 //cpp 循环从0 开始，所以这里用 (adjoint_eval_num -1) 作为循环条件
                 int loopNUM = adjoint_eval_num -1;
-                for (int idAdjoint = 0; idAdjoint < loopNUM; idAdjoint++){
+                for (int idAdjoint = 0; idAdjoint < adjoint_eval_num; idAdjoint++){
                     int start_col = idAdjoint * size;
-                    int solvec_col = (idAdjoint == (loopNUM-1) ) ? (rhs_cols % size): size;
-                    matLt_andVt_constCols.setZero();
+                    int try_endCols = start_col + size;
+                    if (try_endCols > rhs_cols) try_endCols = rhs_cols; //如果超过了总列数，则只取到总列数
+                    int solvec_col= try_endCols - start_col; //实际求解的列数
                     this->logger->info("adjoint: solve total cols:{:6d}, adjoint_eval_num:{:4d}/{:4d}, cols:{:4d}", rhs_cols, idAdjoint+1,  adjoint_eval_num, solvec_col);
+                    //直接求解在matLWFEM_transpose上
+                    //设置右端项
+                    matVt_cols.resize(rhs_rows, solvec_col);//分配空间,本次求解出来的多列Vt_cols
+                    matVt_cols = matLWFEM_transpose.block(0, start_col, rhs_rows, solvec_col);
+                    mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>(matVt_cols.data(), rhs_rows, solvec_col));
+
+                    bool isSolveSuccess = mumpsPPSolver.solve(); //mpi并行求解
+                    if (!isSolveSuccess) {
+                        this->logger->error("adjoint solve failed");
+                    }
+                    assert(isSolveSuccess || "adjoint solve failed");
+
+                    // 广播列数
+                    Eigen::MatrixXcd jacobi_rowHost;
+                    double frequency = this->freqsWFEM[idFreq];
+                    Eigen::VectorXcd EpEs_sum = this->matRhsWFEM.col(idFreq)+ this->constrainMatrix.transpose()*this->matPrimaryFieldWFEM.col(idFreq);
+                    MPI_Bcast(&solvec_col, 1, MPI_INT, mpiBcastRoot, comm);
+                    // 将全部列发送到其他节点, 本节点不会发送
+                    MPI_Bcast(matVt_cols.data(), rhs_rows*solvec_col, complex_type, mpiBcastRoot, comm);
+                    MPI_Bcast(&frequency, 1, MPI_DOUBLE, mpiBcastRoot, comm);
+                    MPI_Bcast(EpEs_sum.data(), EpEs_sum.size(), complex_type, mpiBcastRoot, comm);
+                    evalDistributedJacobian(jacobi_rowHost,matVt_cols, comm, frequency, EpEs_sum);
+
+                    this->jacobiWFEM.block(start_col, 0, solvec_col, this->modelSize) = jacobi_rowHost;
+
+#if old_adjoint_plan
+                    matLt_andVt_constCols.setZero();
                     //将带求解量赋值给 matLt_andVt_constCols,这个复制是必要的，因为MPI_Scatter要分发给所有节点，可能不够分
                     matLt_andVt_constCols.block(0, 0, matLWFEM_transpose.rows(), solvec_col) = matLWFEM_transpose.block(0, start_col, matLWFEM_transpose.rows(), solvec_col);
                     
@@ -1996,11 +2035,12 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
                     this->logger->info("evalAdjoint_Row...");
                     this->evalAdjoint_Row(adjointInfo, Eigen::Map<Eigen::MatrixXcd>(vecVt_singleCol.data(), vecVt_singleCol.size(), 1));//对 adjointInfo 进行计算
                     this->logger->info("evalAdjoint_Row finished...");
-                    Eigen::MatrixXcd gatherMatrixALL(this->modelSize, size);/*分配空间,也是必要的，因为 jacobiWFEM 可能长度不够*/
+                    /*分配空间,也是必要的，因为 jacobiWFEM 可能长度不够*/
+                    Eigen::MatrixXcd gatherMatrixALL(this->modelSize, size);
                     MPI_Gather(adjointInfo.jacobi_E_vecT.data(), this->modelSize, complex_type, gatherMatrixALL.data(), this->modelSize, complex_type, 0, comm);/*接收jacobiRow*/
-
                     //求解出来的是jacobimat_row, 所以需要转置，start_col， jacobiWFEM是逐行填充的，所以起始列号始终为0
                     this->jacobiWFEM.block(start_col, 0, solvec_col, this->modelSize) = gatherMatrixALL.block(0, 0, this->modelSize, solvec_col).transpose();//将gatherMatrixALL转置，得到jacobiRow
+#endif
                 }//end for Loop eval adjoint
             }else{
                 MPI_Bcast(&rhs_rows, 1, MPI_INT, mpiBcastRoot, comm);/*广播矩阵行数*/
@@ -2008,6 +2048,21 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
                 vecVt_singleCol.resize(rhs_rows);/*分配空间*/
                 for (int idAdjoint = 0; idAdjoint < adjoint_eval_num; idAdjoint++){
                     bool isSolveSuccess = mumpsPPSolver.solve(); //mpi并行求解
+
+                    // 广播列数
+                    int solvec_col;
+                    double frequency;
+                    Eigen::VectorXcd EpEs_sum(this->zipSize);
+                    Eigen::MatrixXcd jacobi_rowHost;//没有，不要初始化，直接赋值到host
+                    MPI_Bcast(&solvec_col, 1, MPI_INT, mpiBcastRoot, comm);
+                    matVt_cols.resize(rhs_rows, solvec_col);//分配空间,本次求解出来的多列Vt_cols
+                    // 将全部列发送到其他节点, 本节点不会发送
+                    MPI_Bcast(matVt_cols.data(), rhs_rows*solvec_col, complex_type, mpiBcastRoot, comm);
+                    MPI_Bcast(&frequency, 1, MPI_DOUBLE, mpiBcastRoot, comm);
+                    MPI_Bcast(EpEs_sum.data(), EpEs_sum.size(), complex_type, mpiBcastRoot, comm);
+                    evalDistributedJacobian(jacobi_rowHost,matVt_cols, comm, frequency, EpEs_sum);
+
+#if old_adjoint_plan
                     //求解完成，接收求解结果
                     MPI_Scatter(NULL, rhs_rows, complex_type, vecVt_singleCol.data(), rhs_rows, complex_type, mpiBcastRoot, comm);
                     
@@ -2019,6 +2074,7 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
                     this->evalAdjoint_Row(adjointInfo, Eigen::Map<Eigen::MatrixXcd>(vecVt_singleCol.data(), vecVt_singleCol.size(), 1));
                     //将jacobi_E_vecT 发送到主节点
                     MPI_Gather(adjointInfo.jacobi_E_vecT.data(), this->modelSize, complex_type, NULL, this->modelSize, complex_type, 0, comm);
+#endif
                 }//end for Loop eval adjoint
             }//end mpi_bcast adjoint_eval_num
         }//end if isEvalAdjoint
@@ -2026,4 +2082,102 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
         if (rank==0) this->logger->info("WFEM simulation for freq: {} done", this->freqsWFEM[idFreq]);
     }//end for Loop eval freq
 
-}//end simulation_WFEM
+}
+void OctreeVFEMmpi::genDistributedMats_CMCt(const MPI_Comm &comm)
+{   /*将模型单元分组，在各个节点上生成mats_CMCt*/
+    int rank, size;
+    int blockSize_base, remainSize, myBlockSize, myCell_start;
+    this->mats_CMCt.clear(); //清空之前的mats_CMCt
+    // int mats_CMCt_size = this->zipSize;//是不是压缩后的？
+    MPI_Comm_rank(comm, &rank);
+    MPI_Comm_size(comm, &size);
+    blockSize_base = this->modelSize/size; //每个节点分配的最少单元数量
+    remainSize = this->modelSize%size; //剩余的单元数量
+    myBlockSize = blockSize_base; //每个节点分配的单元数量
+    if (rank < remainSize) myBlockSize += 1; //前remainSize个节点多分配一个单元,把剩余的单元分配给前面的节点
+    myCell_start = rank * blockSize_base + std::min(rank, remainSize); //每个节点的起始单元编号
+
+    //将本节点初始的单元编号和本节点单元数量聚合到根节点
+    //聚合recvcounts_displs
+
+    // this->logger->info("rank {} start to generate recvcounts_displs", rank);
+    if (rank==0) {
+        this->recvcounts_displs.resize(size, 2);
+        MPI_Gather(&myBlockSize, 1, MPI_INT, this->recvcounts_displs.data(), 1, MPI_INT, 0, comm);
+        MPI_Gather(&myCell_start, 1, MPI_INT, this->recvcounts_displs.data()+size, 1, MPI_INT, 0, comm);
+    }else{
+        MPI_Gather(&myBlockSize, 1, MPI_INT, NULL, 1, MPI_INT, 0, comm);
+        MPI_Gather(&myCell_start, 1, MPI_INT, NULL, 1, MPI_INT, 0, comm);
+    }
+    // this->logger->info("rank {} start to generate CMC", rank);
+    //遍历自己的单元，生成mats_CMCt，填入 mats_CMCt
+    Eigen::SparseMatrix<double> cellMatFT;//棱边变换
+    std::vector<BinEdge *> cellEdgePtr;//变换后的棱边
+    Eigen::SparseMatrix<double> mat_CMCt, matC, matM_sp;//单元质量矩阵,大小应该是12*12的稠密矩阵,但是存储为稀疏矩阵
+    std::vector<Eigen::Triplet<double>> triplets_matC;
+    int cellMatSize, zipedEdgeIndex; //压缩后的棱边序号
+    for (auto cellPtr : std::span(this->modCellsPtr).subspan(myCell_start, myBlockSize)) {
+        cellEdgePtr.clear();
+        triplets_matC.clear();
+        cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);//获取单元的变换矩阵
+        cellMatSize = cellMatFT.cols();
+        double cellm0mur = 1.0;//单元磁导率, 暂时设置为1
+        /*遍历本单元全部楞边，生成triplet_matC*/
+        for (int idCol=0; idCol<cellMatSize; idCol++){
+            assert(cellEdgePtr[idCol]->indexVersion==this->edgeIndexVersion);
+            if(this->edgeIndexZip[cellEdgePtr[idCol]->index]<0) continue; //如果棱边被压缩删除掉了，则跳过
+            zipedEdgeIndex = this->edgeIndexZip[cellEdgePtr[idCol]->index];//压缩后的棱边序号
+            triplets_matC.push_back(Eigen::Triplet<double>(zipedEdgeIndex, idCol, 1.0));//压缩后的棱边序号
+        }//endfor
+        matM_sp.resize(cellMatSize, cellMatSize);
+        matC.resize(this->zipSize, cellMatFT.cols());
+        matC.setZero();
+        mat_CMCt.resize(this->zipSize, this->zipSize); //单元质量矩阵几何部分
+
+        matC.setFromTriplets(triplets_matC.begin(), triplets_matC.end());
+        matM_sp = (cellm0mur*cellMatFT.transpose()*this->matM_depth[cellPtr->depth]*cellMatFT).sparseView();
+        mat_CMCt = matC*matM_sp*matC.transpose(); //计算单元的质量矩阵几何部分
+
+        mat_CMCt.makeCompressed(); //压缩矩阵
+        this->mats_CMCt.push_back(mat_CMCt);
+    }
+    if(size<5){
+        this->logger->info("genCMCt, rank: {}, myCell_start: {}, myBlockSize: {}, myCell_end: {}, total:{}", rank, myCell_start, myBlockSize, myCell_start + myBlockSize - 1, this->modelSize);
+    }
+}
+void OctreeVFEMmpi::evalDistributedJacobian(Eigen::MatrixXcd& jacobian_Hostout, const Eigen::MatrixXcd &matVt_cols, const MPI_Comm &comm, const double &frequency, const Eigen::VectorXcd &Ep_plus_Es){
+    /*计算雅可比矩阵的多行，在各个节点上分别计算，然后汇总到主节点*/
+    int rank, size;
+    assert(Ep_plus_Es.size()==this->zipSize || "Ep_plus_Es.size() != this->zipSize");
+    MPI_Comm_rank(comm, &rank);
+    MPI_Comm_size(comm, &size);
+    
+    Eigen::MatrixXcd V_rows = matVt_cols.transpose();
+    Eigen::VectorXcd jacobian_col; //单个单元对应这些数据的列
+    int myCellNum = this->mats_CMCt.size();
+    double piVal = 3.14159265358979323846;
+    COMPLEX128_t jw = -1.0* 1.0i* frequency *2.0* piVal; //角频率相关系数， 磁导率在matM中已经乘入了
+    Eigen::SparseVector<COMPLEX128_t> jw_mat_CMCt;
+    Eigen::MatrixXcd jacobian_myBlocks(V_rows.rows(), myCellNum); //本节点上所有单元的雅可比矩阵
+    int idcell=0;
+    for (auto &mat_CMCt : this->mats_CMCt) {
+        jw_mat_CMCt = (jw * mat_CMCt*Ep_plus_Es).sparseView();
+        jacobian_myBlocks.col(idcell++) = V_rows *jw_mat_CMCt;
+    }
+
+    //每个节点只有一部分cols，需要汇总到主节点
+    //MPI通信类型
+    MPI_Datatype complex_type;
+    MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
+    MPI_Type_commit(&complex_type);
+    
+    if (rank==0){
+        jacobian_Hostout.resize(V_rows.rows(), this->modelSize);
+        Eigen::VectorXi recvcounts = this->recvcounts_displs.col(0)*V_rows.rows();
+        Eigen::VectorXi displs = this->recvcounts_displs.col(1)*V_rows.rows();
+        MPI_Gatherv(jacobian_myBlocks.data(), myCellNum * jacobian_myBlocks.rows(), complex_type, jacobian_Hostout.data(), recvcounts.data(), displs.data(), complex_type, 0, comm);
+    }else{
+        MPI_Gatherv(jacobian_myBlocks.data(), myCellNum * jacobian_myBlocks.rows(), complex_type, NULL, NULL, NULL, complex_type, 0, comm);
+    }
+}
+// end simulation_WFEM
