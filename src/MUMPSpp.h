@@ -281,24 +281,29 @@ inline void ParallelMumpsSolver<Scalar>::setRhs(Eigen::Map<ParallelMumpsSolver<S
 }
 
 template <typename Scalar>
-inline void ParallelMumpsSolver<Scalar>::setSpRhs(EigenSparseMatrix& rhs_in, Eigen::Map<EigenDenseMatrix> rhs_out){
+inline void ParallelMumpsSolver<Scalar>::setSpRhs(EigenSparseMatrix& rhs_in, Eigen::Map<ParallelMumpsSolver<Scalar>::EigenDenseMatrix> rhs_out){
     if(my_rank_!=0) {this->log(spdlog::level::warn, "call setRhs in non-master process"); return;};
     /*因为采用icntl[21] =0, 需要主进程手动输入 输出的 X指针在哪里*/
-    assert(rhs_in.rows() == rhs_out.rows() || "Error: rhs_in and rhs_out size is not correct");
-    assert(rhs_in.cols() == rhs_out.cols() || "Error: rhs_in and rhs_out size is not correct");
-    this->icntl[20] =1; // 1: in sparse format, 自动决定是否利用右端稀疏性求解
+    assert(rhs_in.rows() == rhs_out.rows() && "Error: rhs_in and rhs_out size is not correct");
+    assert(rhs_in.cols() == rhs_out.cols() && "Error: rhs_in and rhs_out size is not correct");
+    this->icntl[20] =3; // 1-3: in sparse format, 自动决定是否利用右端稀疏性求解 1自动，2不利用，3利用
     this->icntl[21] =0; // 0: the solution vector is assembled and stored in the structure component RHS
     rhs_in.makeCompressed(); //压缩稀疏矩阵格式，将非零元素存储在连续内存中
     irhs_ptr_datas.resize(rhs_in.outerSize() + 1); //每列起始位置len(nrhs+1), +1
-    irhs_sparse_datas.resize(rhs_in.nonZeros()); //每列非零元素个数len(nz_rhs)
-    rhs_sparse_datas_.resize(rhs_in.nonZeros()); //每列非零元素值len(nz_rhs)
+    irhs_sparse_datas.resize(rhs_in.nonZeros()); //每列非零元素个数len(nz_rhs), rhs每个元素的 i值（行号，in Fortran-format）
+    rhs_sparse_datas_.resize(rhs_in.nonZeros()); //每列非零元素值len(nz_rhs), rhs每个元素值
+
+    int elemIndexCount=0/*统计全部元素个数*/;
     for (int k = 0; k < rhs_in.outerSize(); ++k) {
-        irhs_ptr_datas[k] = rhs_in.outerIndexPtr()[k] + 1; //每列起始位置
+        irhs_ptr_datas[k] = elemIndexCount+1; //每列起始位置
         for (typename ParallelMumpsSolver<Scalar>::EigenSparseMatrix::InnerIterator it(rhs_in, k); it; ++it) {
-            irhs_sparse_datas[it.index()] = it.row() + 1; //每列非零元素行号
-            rhs_sparse_datas_.coeffRef(it.index()) = it.value(); //每列非零元素值
+            irhs_sparse_datas.coeffRef(elemIndexCount) = it.row() + 1; //每列非零元素行号
+            rhs_sparse_datas_.coeffRef(elemIndexCount) = it.value(); //每列非零元素值
+            elemIndexCount++;
         }
     }
+    irhs_ptr_datas[irhs_ptr_datas.size()-1] = elemIndexCount+1; //最后一列起始位置
+
     /* 设置到mumps*/
     mumps_struct_.nz_rhs = rhs_in.nonZeros(); //右端向量的非零元素个数
     mumps_struct_.nrhs = rhs_in.cols(); //待求解的右端向量个数

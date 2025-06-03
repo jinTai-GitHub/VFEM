@@ -147,17 +147,21 @@ class OctreeVFEMmpi: public Octree{
     bool isModCell(OcTreeCell *cellptr, double &maxDistance2);
     
 
-    Eigen::MatrixXd receLocsWFEM;
+
+    /*WFEM modules*/
+    Eigen::MatrixXd receLocsWFEM/*接受点位置3*nLocs*/;
+    Eigen::VectorXi receFieldsWFEM/*每个接收点是否接收场(Esx,Esy,Esz,Hsx,Hsy,Hsz)6*nLocs*/;
     Eigen::VectorXd freqsWFEM;
+    Eigen::VectorXcd yPredWFEM_vecFormat, matLWFEM_freqsCoeff;
     Eigen::MatrixXcd yPredWFEM_matFormat, jacobiWFEM, matRhsWFEM, matPrimaryFieldWFEM, matSecondaryFieldWFEM;
     Eigen::SparseMatrix<double> matLLocWFEM;
-    Eigen::VectorXcd yPredWFEM_vecFormat, matLWFEM_freqsCoeff;
-    //存储每个单元的质量矩阵，理论上来说这里每个矩阵的非零元素应该是12*12,
-    //jacobian矩阵的计算，计算时候需要乘以频率相关的参数 j*omega*mu , 以及Ep+Es; 
+    //存储每个单元的质量矩阵*mu，理论上来说这里每个矩阵的非零元素应该是12*12,
+    //jacobian矩阵的计算，计算时候需要乘以频率相关的参数 j*omega*mats_CMCt*(Ep+Es) 
     std::vector<Eigen::SparseMatrix<double>> mats_CMCt;
     Eigen::MatrixXi recvcounts_displs;//用于存储每个节点上单元数量和偏移量
+
     void setFreqsWFEM(const Eigen::VectorXd &freqs);
-    void setReceLocsWFEM(const Eigen::MatrixXd &receLocs);
+    void setReceLocsWFEM(const Eigen::MatrixXd &receLocs, const Eigen::MatrixXi &receFields);
     void getYpredWFEM(Eigen::VectorXcd &yPreds);
     void getJacobiWFEM(Eigen::MatrixXcd &jacobi);
     void write_PrimaryField_WFEM(const std::string &filename);
@@ -166,8 +170,8 @@ class OctreeVFEMmpi: public Octree{
     void read_yObs_WFEM(Eigen::VectorXcd& yObs, const std::string &filename);
     void eval_Rhs_WFEM(Eigen::MatrixXcd &matRhsWFEM, const Eigen::MatrixXcd &matPrimaryFieldWFEM, Eigen::VectorXd freqsWFEM);
     void eval_sysMat_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matSysWFEM_Upper, const double& freqsWFEM);
-    void evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, Eigen::SparseMatrix<double> &matLLocWFEM);
-    void evalMatrixL_Freq_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::VectorXd &freqsWFEM, Eigen::VectorXcd &matLWFEM_freqsCoeff);
+    void evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::VectorXi& receFieldsWFEM, Eigen::SparseMatrix<double> &matLLocWFEM);
+    void evalMatrixL_Freq_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::VectorXi& receFieldsWFEM, const Eigen::VectorXd &freqsWFEM, Eigen::VectorXcd &matLWFEM_freqsCoeff);
     void evalMatrixL_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matLWFEM, const Eigen::SparseMatrix<double> &matLLocWFEM, const Eigen::VectorXcd &matLWFEM_freqsCoeff_idFreq_segment);
     void simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjoint);
     /*将模型单元分组，在各个节点上生成mats_CMCt*/

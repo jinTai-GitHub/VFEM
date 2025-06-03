@@ -115,7 +115,10 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
             locs(2, i*nPty+j) = 0.0;
         }
     }
-    octree.setReceLocsWFEM(locs);
+    Eigen::MatrixXi receFieldsInd(6, nPtx*nPty);
+    receFieldsInd(Eigen::seqN(0,2), Eigen::all).setOnes();
+
+    octree.setReceLocsWFEM(locs, receFieldsInd);
     octree.setFreqsWFEM(freqs);
     octree.setBackgroundEC(1e-6);
     octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max

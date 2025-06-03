@@ -62,8 +62,8 @@ inline Scalar PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenD
     for(int i=0;i< octreeVFEM.modelSize;i++){
         if (vecEC(i).real()<octreeVFEM.minSigma) log(spdlog::level::warn, "vecEC({}) is less than minSigma({})", i, octreeVFEM.minSigma);
         if(vecEC(i).real()>octreeVFEM.maxSigma) log(spdlog::level::warn, "vecEC({}) is greater than maxSigma({})",  i, octreeVFEM.maxSigma);
-        assert(!vecEC(i).real()<octreeVFEM.minSigma || "vecEC is less than minSigma");
-        assert(!vecEC(i).real()>octreeVFEM.maxSigma || "vecEC is greater than maxSigma");
+        assert(!vecEC(i).real()<octreeVFEM.minSigma && "vecEC is less than minSigma");
+        assert(!vecEC(i).real()>octreeVFEM.maxSigma && "vecEC is greater than maxSigma");
     }
     Eigen::VectorXcd vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xIn_Complex);
     octreeVFEM.updateSimulationModel(vecEC);//更新到materials
