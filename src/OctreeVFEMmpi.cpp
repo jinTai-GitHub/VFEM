@@ -1796,6 +1796,7 @@ void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, const 
     int yRows = receFieldsWFEM.sum();/*观测数据总量， receFieldsWFEM每列记录了每个位置观测哪些量, Exyz,Hxyz */
     matLLocWFEM.resize(yRows, this->unZipSize);
     Eigen::Vector3d naturalCoord,receLoc;
+    Eigen::Vector6i receFields;
     OcTreeCell* cellPtr=nullptr;
     Eigen::MatrixXd matNi(3,12), matNi_Curl(3,12), matNiAndNiCurl(6,12); //单元形函数的值
     Eigen::SparseMatrix<double> getEsCell_from_EsTotal(12, this->unZipSize), spMatLForOnePt;
@@ -1804,6 +1805,11 @@ void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, const 
     Eigen::SparseMatrix<double> modifiedMat;
     std::vector<BinEdge*> cellEdgePtr;
     for (int idRece = 0; idRece < nLocs; idRece++){
+        receFields = receFieldsWFEM.col(idRece);
+        int matNiAndNiCurl_rows = receFields.sum();
+        if (matNiAndNiCurl_rows == 0) continue;/*如果该位置没有观测数据，则跳过*/
+        bool evalElecField = receFields(Eigen::seqN(0,3)).sum()>0;
+        bool evalMagField = receFields(Eigen::seqN(3,3)).sum()>0;
         //init for each pt
         triplet_EsT_2_EsCell.clear();
         cellEdgePtr.clear();
@@ -1815,15 +1821,28 @@ void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, const 
         this->root->locateCell(receLoc.data(), 3, cellPtr);
         assert(cellPtr!=nullptr && "Error: cellPtr is out of the tree!");
         cellPtr->getNaturalCoord(receLoc.data(), naturalCoord.data());
-        cellPtr->baseFunc(naturalCoord.data(), matNi.data());//电场用
-        cellPtr->baseFunc_curl(naturalCoord.data(), matNi_Curl.data());//磁场用
         cellPtr->getTransFromMat_new(modifiedMat, cellEdgePtr);
-        for (int idRow=0; idRow<12; idRow++){//cellEdgePtr.size ==12
-            triplet_EsT_2_EsCell.push_back(Eigen::Triplet<double>(idRow, cellEdgePtr[idRow]->index, 1.0));
-        }
+
+        /*生成从Es映射到Ep的矩阵*/
+        for (int idRow=0; idRow<modifiedMat.cols(); idRow++){//cellEdgePtr.size ==12
+            triplet_EsT_2_EsCell.push_back(Eigen::Triplet<double>(idRow, cellEdgePtr[idRow]->index, 1.0));}
         getEsCell_from_EsTotal.setFromTriplets(triplet_EsT_2_EsCell.begin(), triplet_EsT_2_EsCell.end());
-        matNiAndNiCurl.block(0,0,3,12) = matNi;
-        matNiAndNiCurl.block(3,0,3,12) = matNi_Curl;
+
+        matNiAndNiCurl.resize(matNiAndNiCurl_rows, 12);
+        matNiAndNiCurl.setZero();
+        if(evalElecField){
+            cellPtr->baseFunc(naturalCoord.data(), matNi.data());//电场用
+            if (receFields(0)==1) matNiAndNiCurl.row(0) = matNi.row(0);
+            if (receFields(1)==1) matNiAndNiCurl.row(1) = matNi.row(1);
+            if (receFields(2)==1) matNiAndNiCurl.row(2) = matNi.row(2);
+        }
+        if(evalMagField){
+            cellPtr->baseFunc_curl(naturalCoord.data(), matNi_Curl.data());//磁场用
+            if (receFields(3)==1) matNiAndNiCurl.row(3) = matNi_Curl.row(0);
+            if (receFields(4)==1) matNiAndNiCurl.row(4) = matNi_Curl.row(1);
+            if (receFields(5)==1) matNiAndNiCurl.row(5) = matNi_Curl.row(2);
+        }
+
         spMatLForOnePt = (matNiAndNiCurl*modifiedMat*getEsCell_from_EsTotal).sparseView();
         spMatLForOnePt.makeCompressed();
         //将spMatLForOnePt 的每一列分别赋值给matLWFEM的6列
