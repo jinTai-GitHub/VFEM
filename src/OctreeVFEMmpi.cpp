@@ -1648,42 +1648,44 @@ void OctreeVFEMmpi::write_PrimaryField_WFEM(const std::string &filename)
 }
 
 void OctreeVFEMmpi::write_yPreds_WFEM(const std::string &filename){
+    assert(this->receFieldsWFEM.rows()==6 && "Error: receFieldsWFEM is not a 6xN matrix, each row is [Esx, Esy, Esz, Hsx, Hsy. Hsz]");
     std::ofstream file(filename, std::ios::out);
     if (!file) {
         this->logger->error("can not open File: " + filename);
         return;
     }
-    Eigen::VectorXi isContainField(6);
-    isContainField<<1,1,1,1,1,1;
+    Eigen::VectorXi isContainField = this->receFieldsWFEM.col(0);
     file<<"freqNum,LocNum,isContainEx,isContainEy,isContainEz,isContainHx,isContainHy,isContainHz"<<std::endl;
-    file<<this->freqsWFEM.size()<<","<<this->receLocsWFEM.cols()<<","<<isContainField.transpose()<<std::endl; /*暂时包含全部的量*/
-    file<<"freq,locx,locy,locz,Exr,Exi,Eyr,Eyi,Ezr,Ezi,Hxr,Hxi,Hyr,Hyi,Hzr,Hzi"<<std::endl;
+    file<<this->freqsWFEM.size()<<","<<this->receLocsWFEM.cols()<<","<<isContainField(0)<<","<<isContainField(1)<<","<<isContainField(2)<<","<<isContainField(3)<<","<<isContainField(4)<<","<<isContainField(5)<<std::endl;
+    file<<"freq,locx,locy,locz";
+    if (isContainField(0)==1) file<<",Exr,Exi";
+    if (isContainField(1)==1) file<<",Eyr,Eyi";
+    if (isContainField(2)==1) file<<",Ezr,Ezi";
+    if (isContainField(3)==1) file<<",Hxr,Hxi";
+    if (isContainField(4)==1) file<<",Hyr,Hyi";
+    if (isContainField(5)==1) file<<",Hzr,Hzi";
+    file<<std::endl;
     for (int idFreq = 0; idFreq < this->freqsWFEM.size(); idFreq++) {
+        int RowShift=0;
         for (int idRece = 0; idRece < this->receLocsWFEM.cols(); idRece++) {
-            int RowShift = idRece*6;
             file<<this->freqsWFEM[idFreq]<<","
             <<this->receLocsWFEM(0,idRece)<<","
             <<this->receLocsWFEM(1,idRece)<<","
-            <<this->receLocsWFEM(2,idRece)<<","
-            <<this->yPredWFEM_matFormat.coeff(RowShift, idFreq).real()<<","
-            <<this->yPredWFEM_matFormat.coeff(RowShift, idFreq).imag()<<","
-            <<this->yPredWFEM_matFormat.coeff(RowShift+1, idFreq).real()<<","
-            <<this->yPredWFEM_matFormat.coeff(RowShift+1, idFreq).imag()<<","
-            <<this->yPredWFEM_matFormat.coeff(RowShift+2, idFreq).real()<<","
-            <<this->yPredWFEM_matFormat.coeff(RowShift+2, idFreq).imag()<<","
-            <<this->yPredWFEM_matFormat.coeff(RowShift+3, idFreq).real()<<","
-            <<this->yPredWFEM_matFormat.coeff(RowShift+3, idFreq).imag()<<","
-            <<this->yPredWFEM_matFormat.coeff(RowShift+4, idFreq).real()<<","
-            <<this->yPredWFEM_matFormat.coeff(RowShift+4, idFreq).imag()<<","
-            <<this->yPredWFEM_matFormat.coeff(RowShift+5, idFreq).real()<<","
-            <<this->yPredWFEM_matFormat.coeff(RowShift+5, idFreq).imag()<<","
-            <<std::endl;
-        }
-    }
+            <<this->receLocsWFEM(2,idRece);
+            for (int idv=0; idv<6; idv++){
+                if (isContainField(idv)==1){
+                    file<<","<<this->yPredWFEM_matFormat.coeff(RowShift, idFreq).real()
+                    <<","<<this->yPredWFEM_matFormat.coeff(RowShift, idFreq).imag();
+                    RowShift++;
+                }//endif
+            }//endfor
+            file<<std::endl;
+        }//endfor pt
+    }//endfor freq
     return;
 }
 
-void OctreeVFEMmpi::read_PrimaryField_WFEM(Eigen::MatrixXcd& FieldPri,Eigen::MatrixXcd& FieldSec, const std::string &filename){
+bool OctreeVFEMmpi::read_PrimaryField_WFEM(Eigen::MatrixXcd& FieldPri,Eigen::MatrixXcd& FieldSec, const std::string &filename){
     assert(this->totalIndexEdgeNum>0);
     assert(this->freqsWFEM.size()>0 && "Error: freqsWFEM is empty");
     FieldPri.resize(this->totalIndexEdgeNum, this->freqsWFEM.size());
@@ -1696,7 +1698,8 @@ void OctreeVFEMmpi::read_PrimaryField_WFEM(Eigen::MatrixXcd& FieldPri,Eigen::Mat
 
     if (!file){
         this->logger->error("can not open File: " + filename);
-        return;}
+        return false;
+    }
     
     std::getline(file, line);//跳过第一行(head)
     std::istringstream issHead(line);
@@ -1720,7 +1723,7 @@ void OctreeVFEMmpi::read_PrimaryField_WFEM(Eigen::MatrixXcd& FieldPri,Eigen::Mat
             FieldPri.coeffRef(ide, idFreq) = std::stod(items[6+2*idFreq])+1.0i*std::stod(items[6+1+2*idFreq]); 
         }
     }
-    return;
+    return true;
 }
 
 void OctreeVFEMmpi::read_yObs_WFEM(Eigen::VectorXcd &yObs, const std::string &filename){
@@ -1732,6 +1735,7 @@ void OctreeVFEMmpi::read_yObs_WFEM(Eigen::VectorXcd &yObs, const std::string &fi
     std::string line,item;
     std::vector<std::string> items;
 //基本信息
+    std::getline(file, line);/*跳过第一行(head)*/
     std::getline(file, line);
     items.clear();
     std::istringstream iss(line);
@@ -1739,8 +1743,8 @@ void OctreeVFEMmpi::read_yObs_WFEM(Eigen::VectorXcd &yObs, const std::string &fi
         items.push_back(item);
     }
     assert(items.size()==8 && "Error: the number of baseInfo is not correct!");
-    int nLoc = std::stoi(items[0]);
-    int nFreq = std::stoi(items[1]);
+    int nFreq = std::stoi(items[0]);
+    int nLoc = std::stoi(items[1]);
     Eigen::VectorXi isContainField(12);
     isContainField<<std::stoi(items[2]), std::stoi(items[2]), std::stoi(items[3]), std::stoi(items[3]), std::stoi(items[4]), std::stoi(items[4]), std::stoi(items[5]), std::stoi(items[5]), std::stoi(items[6]), std::stoi(items[6]), std::stoi(items[7]), std::stoi(items[7]);
     int dataCols = isContainField.sum()/*观测数据有多少列*/;
@@ -1750,6 +1754,15 @@ void OctreeVFEMmpi::read_yObs_WFEM(Eigen::VectorXcd &yObs, const std::string &fi
     yObs.resize(nFreq*nLoc*FieldCols);
     this->freqsWFEM.resize(nFreq);
     this->receLocsWFEM.resize(3,nLoc);
+    this->receFieldsWFEM.resize(6,nLoc);
+    this->receFieldsWFEM.setZero();
+    for (int idField=0; idField<6; idField++){
+        if (isContainField(2*idField)==1){
+            this->receFieldsWFEM.row(idField).setOnes();
+        }
+    }
+    this->logger->info("Read WFEM yObs from file: {}, locNum: {}, freqNum: {}, dataCols: {}", filename, nLoc, nFreq, dataCols);
+    this->logger->info("Field: Ex:{}, Ey:{}, Ez:{}, Hx:{}, Hy:{}, Hz:{}", this->receFieldsWFEM(0,0), this->receFieldsWFEM(1,0), this->receFieldsWFEM(2,0), this->receFieldsWFEM(3,0), this->receFieldsWFEM(4,0), this->receFieldsWFEM(5,0));
     //读取数据
     std::getline(file, line);//跳过第一行(head)
     //start read
@@ -1776,9 +1789,10 @@ void OctreeVFEMmpi::read_yObs_WFEM(Eigen::VectorXcd &yObs, const std::string &fi
 }
 
 void OctreeVFEMmpi::eval_Rhs_WFEM(Eigen::MatrixXcd &matRhsWFEM, const Eigen::MatrixXcd &matPrimaryFieldWFEM, Eigen::VectorXd freqsWFEM){
+    assert(matPrimaryFieldWFEM.cols()==freqsWFEM.size() && "Error: the size of matPrimaryFieldWFEM is not equal to zipSize!");
     matRhsWFEM.resize(this->zipSize, freqsWFEM.size());
     matRhsWFEM.setZero();
-    Eigen::MatrixXcd rolMatP_right = -1.0i*2.0*M_PI*freqsWFEM.cast<COMPLEX128_t>().asDiagonal();// 右端乘，对列放缩
+    Eigen::MatrixXcd rolMatP_right = (-1.0i*2.0*M_PI*freqsWFEM).cast<COMPLEX128_t>().asDiagonal();// 右端乘，对列放缩
     matRhsWFEM = (this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose()*matPrimaryFieldWFEM*rolMatP_right;
 }
 
@@ -1790,13 +1804,16 @@ void OctreeVFEMmpi::eval_sysMat_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matSysWF
     matSysWFEM_Upper.makeCompressed();
 }
 
-void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::VectorXi& receFieldsWFEM, Eigen::SparseMatrix<double> &matLLocWFEM){
+void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::MatrixXi& receFieldsWFEM, Eigen::SparseMatrix<double> &matLLocWFEM){
+    assert(receLocs.cols()==receFieldsWFEM.cols() && "Error: the size of receLocs and receFieldsWFEM is not equal!");
+    assert(receLocs.rows() == 3 && "Error: the size of receLocs is not equal to 3!");
+    assert(receFieldsWFEM.rows()==6 && "Error: the size of receFieldsWFEM is not equal to 6!");
     // 计算全部测点的6个分量二次场： Exs,Eys,Ezs, Hxs,Hys,Hzs的矩阵
     int nLocs = receLocs.cols();/*观测位置总量*/
-    int yRows = receFieldsWFEM.sum();/*观测数据总量， receFieldsWFEM每列记录了每个位置观测哪些量, Exyz,Hxyz */
+    int yRows = receFieldsWFEM.sum(), rowShiftL=0/*用来标记填充的行*/;/*观测数据总量， receFieldsWFEM每列记录了每个位置观测哪些量, Exyz,Hxyz */
     matLLocWFEM.resize(yRows, this->unZipSize);
     Eigen::Vector3d naturalCoord,receLoc;
-    Eigen::Vector6i receFields;
+    Eigen::VectorXi receFields(6);
     OcTreeCell* cellPtr=nullptr;
     Eigen::MatrixXd matNi(3,12), matNi_Curl(3,12), matNiAndNiCurl(6,12); //单元形函数的值
     Eigen::SparseMatrix<double> getEsCell_from_EsTotal(12, this->unZipSize), spMatLForOnePt;
@@ -1806,6 +1823,7 @@ void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, const 
     std::vector<BinEdge*> cellEdgePtr;
     for (int idRece = 0; idRece < nLocs; idRece++){
         receFields = receFieldsWFEM.col(idRece);
+        
         int matNiAndNiCurl_rows = receFields.sum();
         if (matNiAndNiCurl_rows == 0) continue;/*如果该位置没有观测数据，则跳过*/
         bool evalElecField = receFields(Eigen::seqN(0,3)).sum()>0;
@@ -1830,69 +1848,79 @@ void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, const 
 
         matNiAndNiCurl.resize(matNiAndNiCurl_rows, 12);
         matNiAndNiCurl.setZero();
+        int rowShiftA = 0;
         if(evalElecField){
             cellPtr->baseFunc(naturalCoord.data(), matNi.data());//电场用
-            if (receFields(0)==1) matNiAndNiCurl.row(0) = matNi.row(0);
-            if (receFields(1)==1) matNiAndNiCurl.row(1) = matNi.row(1);
-            if (receFields(2)==1) matNiAndNiCurl.row(2) = matNi.row(2);
+            if (receFields(0)==1) matNiAndNiCurl.row(rowShiftA++) = matNi.row(0);
+            if (receFields(1)==1) matNiAndNiCurl.row(rowShiftA++) = matNi.row(1);
+            if (receFields(2)==1) matNiAndNiCurl.row(rowShiftA++) = matNi.row(2);
         }
         if(evalMagField){
             cellPtr->baseFunc_curl(naturalCoord.data(), matNi_Curl.data());//磁场用
-            if (receFields(3)==1) matNiAndNiCurl.row(3) = matNi_Curl.row(0);
-            if (receFields(4)==1) matNiAndNiCurl.row(4) = matNi_Curl.row(1);
-            if (receFields(5)==1) matNiAndNiCurl.row(5) = matNi_Curl.row(2);
+            /*是不是磁化率可以乘在这里？复磁化率会让这里变成复数*/
+            if (receFields(3)==1) matNiAndNiCurl.row(rowShiftA++) = matNi_Curl.row(0);
+            if (receFields(4)==1) matNiAndNiCurl.row(rowShiftA++) = matNi_Curl.row(1);
+            if (receFields(5)==1) matNiAndNiCurl.row(rowShiftA++) = matNi_Curl.row(2);
         }
 
-        spMatLForOnePt = (matNiAndNiCurl*modifiedMat*getEsCell_from_EsTotal).sparseView();
+        spMatLForOnePt = (matNiAndNiCurl*(modifiedMat*getEsCell_from_EsTotal)).sparseView();
         spMatLForOnePt.makeCompressed();
         //将spMatLForOnePt 的每一列分别赋值给matLWFEM的6列
         for (int idCol=0; idCol<spMatLForOnePt.outerSize(); idCol++){
             for (Eigen::SparseMatrix<double>::InnerIterator it(spMatLForOnePt, idCol); it; ++it){
-                triple_matL.push_back(Eigen::Triplet<double>(idRece*6+it.row(), it.col(), it.value()));
+                triple_matL.push_back(Eigen::Triplet<double>(rowShiftL+it.row(), it.col(), it.value()));
             }
         }//end pt
+        rowShiftL += matNiAndNiCurl_rows;
     }//end all pt
     matLLocWFEM.setFromTriplets(triple_matL.begin(), triple_matL.end());
+    matLLocWFEM.makeCompressed();
 }
 
-void OctreeVFEMmpi::evalMatrixL_Freq_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::VectorXi& receFieldsWFEM, const Eigen::VectorXd &freqsWFEM, Eigen::VectorXcd &matLWFEM_freqsCoeff){
-    matLWFEM_freqsCoeff.resize(receLocs.cols()*6*freqsWFEM.size());
-    matLWFEM_freqsCoeff.setZero();
+void OctreeVFEMmpi::evalMatrixL_Freq_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::MatrixXi& receFieldsWFEM, const Eigen::VectorXd &freqsWFEM, Eigen::MatrixXcd &matLfreqWFEM){
+    assert(receLocs.cols()==receFieldsWFEM.cols() && "Error: the size of receLocs and receFieldsWFEM is not equal!");
+    assert(receLocs.rows() == 3 && "Error: the size of receLocs is not equal to 3!");
+    assert(receFieldsWFEM.rows()==6 && "Error: the size of receFieldsWFEM is not equal to 6!");
+    int dataNUM_singleFreq = receFieldsWFEM.sum();
+    matLfreqWFEM.resize(dataNUM_singleFreq, freqsWFEM.size());
+    matLfreqWFEM.setZero();
     double pi = 3.141592653589793;
     double mu0 = 4*pi*1e-7;
     double mur = 1.0;//这里以后可以升级到每个单元考虑磁导率 
     //double mur =cellPtr->meteral.mur;
     double mu = mu0*mur;
-    for (int idFreq = 0; idFreq < this->freqsWFEM.size(); idFreq++){
-        double freq = this->freqsWFEM[idFreq];
+    for (int idFreq = 0; idFreq < freqsWFEM.size(); idFreq++){
+        double freq = freqsWFEM[idFreq];
         double omega = 2*pi*freq;
-        COMPLEX128_t freqCoeff_H_field = 1.0/1.0i*2.0*M_PI*this->freqsWFEM[idFreq];
-        Eigen::VectorXcd freqCoeff_E_H_field(6);
-        freqCoeff_E_H_field<< 1.0, 1.0, 1.0, freqCoeff_H_field, freqCoeff_H_field, freqCoeff_H_field;
+        /*这里mu需要更新到单元属性中 wait_update...*/
+        COMPLEX128_t freqCoeff_H_field = -1.0/(1.0i*2.0*M_PI*freqsWFEM[idFreq]*mu);
+        int indice_row =0;
         for(int idRece = 0; idRece < receLocs.cols(); idRece++){
-            int idShift_freqAndPt = idFreq*receLocs.cols()*6+idRece*6;
-            matLWFEM_freqsCoeff.segment(idShift_freqAndPt, 6) = freqCoeff_E_H_field;//Exs,Eys,Ezs, Hxs,Hys,Hzs
-        }
-    }
+            if (receFieldsWFEM.col(idRece).sum()==0) continue;/*如果该位置没有观测数据，跳过*/
+            if (receFieldsWFEM(0, idRece)) matLfreqWFEM(indice_row++, idFreq) = 1.0;
+            if (receFieldsWFEM(1, idRece)) matLfreqWFEM(indice_row++, idFreq) = 1.0;
+            if (receFieldsWFEM(2, idRece)) matLfreqWFEM(indice_row++, idFreq) = 1.0;
+            if (receFieldsWFEM(3, idRece)) matLfreqWFEM(indice_row++, idFreq) = freqCoeff_H_field;
+            if (receFieldsWFEM(4, idRece)) matLfreqWFEM(indice_row++, idFreq) = freqCoeff_H_field;
+            if (receFieldsWFEM(5, idRece)) matLfreqWFEM(indice_row++, idFreq) = freqCoeff_H_field;
+        }//end for each pt
+    }//end for each freq
 }
 
-void OctreeVFEMmpi::evalMatrixL_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matLWFEM, const Eigen::SparseMatrix<double> &matLLocWFEM, const Eigen::VectorXcd &matLWFEM_freqsCoeff_idFreq_segment)
+void OctreeVFEMmpi::evalMatrixL_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matLWFEM, const Eigen::SparseMatrix<double> &matLLocWFEM, const Eigen::VectorXcd &matLfreqWFEM_col)
 {
+    assert(matLfreqWFEM_col.size()==matLLocWFEM.rows() && "Error: the size of matLfreqWFEM_col and matLLocWFEM is not equal!");
     matLWFEM.resize(matLLocWFEM.rows(), matLLocWFEM.cols());
-    Eigen::VectorXcd matLFreqCoeffs(matLLocWFEM.rows());
-    int ptNum = this->receLocsWFEM.cols();
-    assert(matLWFEM_freqsCoeff_idFreq_segment.size()==6 && "Error: size is not correc, should be 6: (Ex, Ey, Ez, Hx, Hy, Hz)");
-    for(int idRow = 0; idRow < ptNum; idRow++){
-        matLFreqCoeffs.segment(idRow*6, 6) = matLWFEM_freqsCoeff_idFreq_segment;
-    }
-    matLWFEM = matLFreqCoeffs.asDiagonal()*matLLocWFEM.cast<COMPLEX128_t>();/*左乘对角，行缩放*/
+    matLWFEM.setZero();
+    matLWFEM = matLfreqWFEM_col.asDiagonal()*matLLocWFEM.cast<COMPLEX128_t>();/*左乘对角，行缩放*/
     matLWFEM.makeCompressed();
 }
 
 void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjoint){
-    int rank,size;
+    int rank, size;
     MPI_Comm_rank(comm, &rank);
     MPI_Comm_size(comm, &size);
+    if (rank==0) evalTimeInfoChrono("simulation_WFEM");
     //MPI通信类型
     MPI_Datatype complex_type;
     MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
@@ -1905,21 +1933,22 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
         assert(this->receLocsWFEM.cols()>0 && "Error: receLocsWFEM is empty");
         assert(this->matPrimaryFieldWFEM.rows()>0 && "Error: matPrimaryFieldWFEM is empty");
         assert(this->matPrimaryFieldWFEM.cols()==this->freqsWFEM.size() && "Error: matPrimaryFieldWFEM's size is not correct");
+        assert(this->receFieldsWFEM.cols()==this->receLocsWFEM.cols() && "Error: receFieldsWFEM's size is not correct");
+        assert(this->receFieldsWFEM.rows()==6 && "Error: receFieldsWFEM's size is not correct");
         int task = 1+(int)isEvalAdjoint;
         MPI_Bcast(&task, 1, MPI_INT, mpiBcastRoot, comm);//广播任务类型，让本通信子的其他节点来这个函数。
-
         this->yPredWFEM_matFormat.resize(this->receFieldsWFEM.sum(), this->freqsWFEM.size());
-
         this->logger->info("checkConstrain...");
         this->checkConstrain();//检查约束条件
         this->logger->info("assembleSystemMatrx_twoPart...");
         this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);//矩阵的主要计算量
         this->logger->info("eval_Rhs_WFEM...");
         eval_Rhs_WFEM(this->matRhsWFEM, this->matPrimaryFieldWFEM, this->freqsWFEM);//计算全部频率下的WFEM的右端项
-        this->logger->info("evalMatrixL_Freq_WFEM...");
-        evalMatrixL_Freq_WFEM(this->receLocsWFEM, this->freqsWFEM, this->matLWFEM_freqsCoeff);//计算全部频率下的WFEM的矩阵L_left_vec
+
         this->logger->info("evalMatrixL_Loc_WFEM...");
-        evalMatrixL_Loc_WFEM(this->receLocsWFEM, this->matLLocWFEM);//计算全部接收点下的WFEM的矩阵L_right_mat
+        evalMatrixL_Loc_WFEM(this->receLocsWFEM, this->receFieldsWFEM, this->matLLocWFEM);//计算全部接收点下的WFEM的矩阵L_right_mat
+        this->logger->info("evalMatrixL_Freq_WFEM...");
+        evalMatrixL_Freq_WFEM(this->receLocsWFEM, this->receFieldsWFEM, this->freqsWFEM, this->matLfreqWFEM);//计算全部频率下的WFEM的矩阵L_left_vec
 
         //同步信息
         freqsSize = this->freqsWFEM.size();
@@ -1941,41 +1970,43 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
     }
 
     // 计算WFEM的解
-    Eigen::SparseMatrix<COMPLEX128_t> matLWFEM, matSysWFEM_Upper, matSysWFEM;
+    Eigen::SparseMatrix<COMPLEX128_t> matLWFEM, matSysWFEM_Upper;
     for (int idFreq = 0; idFreq < freqsSize; idFreq++){
         if (rank==0) this->logger->info("init mumpsPPSolver...");
         MUMPSpp::ParallelMumpsSolver<COMPLEX128_t> mumpsPPSolver(comm); //MPi并行求解器,同时初始化
-
+        mumpsPPSolver.set_logger(this->logger);
         //forward simulation
         if (rank==0) {
             double freq = this->freqsWFEM[idFreq];
             this->logger->info("WFEM simulation for freq: {}", freq);
             //计算系统矩阵A（计算量小
-            this->logger->info("eval_sysMat_WFEM...");
-            this->eval_sysMat_WFEM(matSysWFEM, freq); //计算WFEM的系统矩阵到 matSysWFEM
-            this->logger->info("setMatrix...");
-            matSysWFEM_Upper = matSysWFEM.triangularView<Eigen::Upper>(); //上三角矩阵
+            this->logger->trace("eval_sysMat_WFEM...");
+            this->eval_sysMat_WFEM(matSysWFEM_Upper, freq); //计算WFEM的系统矩阵到 matSysWFEM_Upper
+            this->logger->trace("setMatrix...");
             mumpsPPSolver.setMatrix(matSysWFEM_Upper);
-            this->logger->info("setRhs...");
-            mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>(this->matRhsWFEM.col(idFreq).data(), this->matRhsWFEM.rows(), 1));
-            this->logger->info("analyzeAndFactorize...");
+            this->logger->trace("setRhs...");
+            mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>(this->matRhsWFEM.data() + idFreq*this->matRhsWFEM.rows(), this->matRhsWFEM.rows(), 1));
+            this->logger->trace("analyzeAndFactorize...");
             mumpsPPSolver.analyzeAndFactorize(); //mpi并行求解器，分析并计算LU分解
 
-            this->logger->info("solve...");
+            this->logger->trace("solve...");
             bool isSolveSuccess = mumpsPPSolver.solve();//mpi并行求解
             if (!isSolveSuccess) this->logger->error("WFEM solve failed");
             assert(isSolveSuccess && "WFEM solve failed");
 
-            this->logger->info("evalMatrixL_WFEM...");// 计算矩阵L
-            evalMatrixL_WFEM(matLWFEM, this->matLLocWFEM, this->matLWFEM_freqsCoeff.segment(idFreq*6, 6));
+            this->logger->trace("evalMatrixL_WFEM...");// 计算矩阵L
+            evalMatrixL_WFEM(matLWFEM, this->matLLocWFEM, this->matLfreqWFEM.col(idFreq));
             // 计算WFEM的解
-            this->logger->info("yPredWFEM_matFormat...");// 计算矩阵L
-            this->logger->info("ySize: rows:{}, cols:{}", this->yPredWFEM_matFormat.rows(), this->yPredWFEM_matFormat.cols());
-            this->logger->info("matRhsWFEM: rows:{}, cols:{}", this->matRhsWFEM.rows(), this->matRhsWFEM.cols());
-            this->logger->info("matLWFEM: rows:{}, cols:{}", matLWFEM.rows(), matLWFEM.cols());
-            this->logger->info("constrainMatrix: rows:{}, cols:{}", this->constrainMatrix.rows(), this->constrainMatrix.cols());
-            this->yPredWFEM_matFormat.col(idFreq) = matLWFEM*this->constrainMatrix*this->matRhsWFEM.col(idFreq);
-        }else{
+            this->logger->trace("yPredWFEM_matFormat...");// 计算矩阵L
+            // this->logger->info("ySize: rows:{}, cols:{}", this->yPredWFEM_matFormat.rows(), this->yPredWFEM_matFormat.cols());
+            // this->logger->info("matRhsWFEM: rows:{}, cols:{}", this->matRhsWFEM.rows(), this->matRhsWFEM.cols());
+            // this->logger->info("matLWFEM: rows:{}, cols:{}", matLWFEM.rows(), matLWFEM.cols());
+            // this->logger->info("constrainMatrix: rows:{}, cols:{}", this->constrainMatrix.rows(), this->constrainMatrix.cols());
+            this->logger->info("yPred_col_{} ({}, 1) = matL*matC*matEs_col_{} ({},{})*({},{})* ({}, 1)", 
+                idFreq, this->yPredWFEM_matFormat.rows(),
+                idFreq, matLWFEM.rows(), matLWFEM.cols(), this->constrainMatrix.rows(), this->constrainMatrix.cols(), this->matRhsWFEM.rows());
+            this->yPredWFEM_matFormat.col(idFreq) = matLWFEM*(this->constrainMatrix*this->matRhsWFEM.col(idFreq)).sparseView();
+            }else{
             mumpsPPSolver.analyzeAndFactorize(); //mpi并行求解器，分析并计算LU分解
             bool isSolveSuccess = mumpsPPSolver.solve(); //mpi并行求解
         }
@@ -2057,10 +2088,10 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
                 }//end for Loop eval adjoint
             }//end mpi_bcast adjoint_eval_num
         }//end if isEvalAdjoint
-
         if (rank==0) this->logger->info("WFEM simulation for freq: {} done", this->freqsWFEM[idFreq]);
     }//end for Loop eval freq
-
+    if (rank==0) this->logger->info("WFEM simulation done in {:6.3f} s", evalTimeInfoChrono("simulation_WFEM")/1e6);
+    return;
 }
 void OctreeVFEMmpi::genDistributedMats_CMCt(const MPI_Comm &comm)
 {   /*将模型单元分组，在各个节点上生成mats_CMCt*/

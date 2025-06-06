@@ -126,3 +126,5 @@ if __name__ == "__main__":
     outDf = pd.DataFrame(outData, columns=outHeaders)
     outDf.to_csv(outFilePath, index=False)
     print(f"电磁场计算完成，结果已保存到 {outFilePath}")
+
+    # python E:\code_jintai\VFEM\src\evalWFEM_primaryField.py -locFile E:\code_jintai\VFEM\tests\outs\WFEM\primaryFields_LayerMod01_write.csv -freq 1.0 -depth 0 1000 1500 -res 1e20 100 10 100 -src -500 500 -3000 -3000 0 0 1

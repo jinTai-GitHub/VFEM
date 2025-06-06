@@ -17,6 +17,7 @@
 #include <string>
 #include <stdio.h>
 #include <complex>
+#include <filesystem> /*核外模式*/
 
 #include "LoggerSpdlog.h"// 日志记录器
 
@@ -328,19 +329,38 @@ template <typename Scalar>
 inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
 {
     // 生成程序当前路径
-    if (my_rank_==0 && (mumps_struct_.n >800000 || mumps_struct_.nnz > 10000000)) {
-        // char current_path[1024];
-        // getcwd(current_path, sizeof(current_path));
-        // strcpy(mumps_struct_.ooc_tmpdir, current_path);
-        // strcpy(mumps_struct_.ooc_prefix, "mumps_temp_");
-        this->log(spdlog::level::info, "n >800000 || nnz > 10000000, Out-of-core factorization and solve phases.");
-        // this->log(spdlog::level::info, "    files in {}/job_pyCall_", MUMPSTempDataFile);
-        this->icntl[22] = 1; // Out-of-core factorization and solve phases.
-        this->icntl[32] = 1; // performs the forward elimination during the factorization (JOB=2).
+    if (my_rank_==0) {
+        if( mumps_struct_.n >800000 || mumps_struct_.nnz > 10000000){
+            this->icntl[22] = 1; // Out-of-core factorization and solve phases.
+            /*检测是否有环境变量 MUMPS_OOC_TMPDIR 和 MUMPS_OOC_PREFIX*/
+            if (getenv("MUMPS_OOC_TMPDIR") != NULL){
+                strcpy(mumps_struct_.ooc_tmpdir, getenv("MUMPS_OOC_TMPDIR"));
+            }else{/*如果没有环境变量，就在当前路径下创建一个*/
+                std::filesystem::path currentPath = std::filesystem::current_path();
+                std::filesystem::path ooc_tmpdir = currentPath / "mumps_ooc_tmpdir";
+                if (!std::filesystem::exists(ooc_tmpdir)) std::filesystem::create_directory(ooc_tmpdir);
+                strcpy(mumps_struct_.ooc_tmpdir, ooc_tmpdir.string().c_str());
+            }
+            if (getenv("MUMPS_OOC_PREFIX") != NULL){
+                strcpy(mumps_struct_.ooc_prefix, getenv("MUMPS_OOC_PREFIX"));
+            }else{
+                strcpy(mumps_struct_.ooc_prefix, "mumps_temp_");
+            }
+            this->log(spdlog::level::info, "n >800000 || nnz > 10000000, Out-of-core factorization and solve phases.");
+            this->log(spdlog::level::info, "    files in {}, prefix: {}", mumps_struct_.ooc_tmpdir, mumps_struct_.ooc_prefix);
+        }
+        MPI_Bcast(&this->icntl[22], 1, MPI_INT, 0, MPI_COMM_WORLD);//广播，只在主进程上设置矩阵
+    }else{
+        //只在host 设置 icntl_22, 这里只是用它来装数值
+        MPI_Bcast(&this->icntl[22], 1, MPI_INT, 0, MPI_COMM_WORLD);
     }; // 只在主进程上设置矩阵
-    
-    
-    this->icntl[1]=-1; //<=0 : no printing 6:
+
+    if(this->icntl[22]==1){/*如果是核外模式，同步路径，前缀*/
+        MPI_Bcast(mumps_struct_.ooc_tmpdir, 1024, MPI_CHAR, 0, MPI_COMM_WORLD);//广播，只在主进程上设置矩阵
+        MPI_Bcast(mumps_struct_.ooc_prefix, 256, MPI_CHAR, 0, MPI_COMM_WORLD);//广播，只在主进程上设置矩阵
+    }
+
+    this->icntl[1]=6; //<=0 : no printing 6:
     this->icntl[2]=-1; //<=0 : no printing
     this->icntl[3]=-1; //<=0 : no printing
     this->icntl[4]=4;//infomation output intel 1~4

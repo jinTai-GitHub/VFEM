@@ -126,7 +126,9 @@
         "numbers": "c",
         "iterativelinearsolvers": "cpp",
         "dmumps_c.h": "c",
-        "cmumps_c.h": "c"
+        "cmumps_c.h": "c",
+        "filesystem": "c",
+        "codecvt": "cpp"
     },
     "cmake.configureOnOpen": true,
     "cmake.ignoreCMakeListsMissing": true,

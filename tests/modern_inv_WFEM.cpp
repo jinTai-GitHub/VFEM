@@ -112,10 +112,11 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
         for (int j = 0; j < nPty; ++j) {
             locs(0, i*nPty+j) = -200 + i*dx;
             locs(1, i*nPty+j) = -200 + j*dy;
-            locs(2, i*nPty+j) = 0.0;
+            locs(2, i*nPty+j) = 0.2;
         }
     }
     Eigen::MatrixXi receFieldsInd(6, nPtx*nPty);
+    receFieldsInd.setZero();
     receFieldsInd(Eigen::seqN(0,2), Eigen::all).setOnes();
 
     octree.setReceLocsWFEM(locs, receFieldsInd);
@@ -123,6 +124,70 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.setBackgroundEC(1e-6);
     octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max
 }
+
+
+void set_layer_grid(std::shared_ptr<PhysicsFDEM<double>> physics){
+    OctreeVFEMmpi& octree = physics->octreeVFEM;
+    double terrin[6] = {-5000, 5000, -5000, 5000, -10, 10};
+    double reces[6] = {-2000, 2000, -200, 200, 0, 10};
+    double layer_a[6] = {-5000, 5000, -5000, 5000, 1000, 1500};
+    int innerDepth = 9;
+    auto embedLayer = [&layer_a](double x,double y,double z)->double{
+        if (z>layer_a[4] && z<layer_a[5]) return -1.0;
+        return 1.0;};
+    auto funGround = [&terrin](double x,double y,double z) -> double {
+        if (z>terrin[4] && z<terrin[5]) return -1.0;
+        return 1.0;};
+    auto funReces = [&reces](double x,double y,double z) -> double {
+        if(x>reces[0] && x<reces[1] && y>reces[2] && y<reces[3] && z>reces[4] && z<reces[5]) return -1.0;
+        return 1.0;};
+
+    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.01, terrin, 6, funGround);
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, reces, 6, funReces);
+    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 0.1, layer_a, 6, embedLayer, 7);
+
+    int64_t maxDepth=20; int64_t minDepth=4;
+    octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
+    octree.subdivideBalanced();
+    auto funObj002_cellsEC = [&terrin, &reces, &layer_a](double x,double y,double z)->double{
+        if(x>layer_a[0] && x<layer_a[1]  && y>layer_a[2]  && y<layer_a[3]  && z>layer_a[4]  && z<layer_a[5]){
+            return 0.1;
+        }else if (z>0){
+            return 0.01; 
+        }else{
+            return 1e-6;
+        }
+    };
+    octree.setMetrialWithFunc(funObj002_cellsEC); 
+    octree.updateIndex();
+}
+
+void set_layer_receivers(std::shared_ptr<PhysicsFDEM<double>> physics){
+    OctreeVFEMmpi& octree = physics->octreeVFEM;
+    int nPtx = 51, nPty = 1, nFreqs = 1;
+    double dx = 60.0, dy=20.0;
+    Eigen::MatrixXd locs(3, nPtx*nPty);
+    Eigen::VectorXd freqs(nFreqs);
+    Eigen::MatrixXi receFieldsInd(6, nPtx*nPty);
+    double xStart = -1500;
+    double yStart = 0.0;
+
+    freqs<< 1.0; //0.5Hz
+    for (int i = 0; i < nPtx; ++i) {
+        for (int j = 0; j < nPty; ++j) {
+            locs(0, i*nPty+j) = xStart + i*dx;
+            locs(1, i*nPty+j) = yStart + j*dy;
+            locs(2, i*nPty+j) = 0.2;
+        }
+    }
+    receFieldsInd.setOnes();
+    
+    octree.setReceLocsWFEM(locs, receFieldsInd);
+    octree.setFreqsWFEM(freqs);
+    octree.setBackgroundEC(1e-6);
+    octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max
+}
+
 
 int main(int argc, char *argv[]){
     // 初始化 MPI
@@ -170,7 +235,7 @@ int main(int argc, char *argv[]){
     }
 
     //Grid and Physics
-    double halfXYZ = 1.0*std::pow(2,10);
+    double halfXYZ = 4.0*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
@@ -179,9 +244,9 @@ int main(int argc, char *argv[]){
     physicsPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
     physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     //init_Grid
-    char* outGrid = "./outs/testOctree.vtk";
+    char* outGrid = "./outs/WFEM/fwdGrid_morden.vtk";
     auto isCellModel = [](double x, double y, double z) -> bool {
-        if(z>0 && z<500 && x>-500 && x<500 && y>-500 && y<500) return true;
+        if(z>0 && z<2000 && x>-800 && x<800 && y>-800 && y<800) return true;
         return false;
     };
     if (runINV){
@@ -189,7 +254,7 @@ int main(int argc, char *argv[]){
         set_INV_Grid(physicsPtr);
     }else{      
         if (rank==0) physicsPtr->log(spdlog::level::info, "set_FWD_Grid...");
-        set_FWD_Grid(physicsPtr);
+        set_layer_grid(physicsPtr);
         if (rank==0) physicsPtr->octreeVFEM.logger->info("updateMaterialsMatrix");//测点信息同步到全部节点
         physicsPtr->octreeVFEM.updateMaterialsFromCells(isCellModel);//设置模型参数矢量
     }
@@ -203,18 +268,24 @@ int main(int argc, char *argv[]){
         physicsPtr->octreeVFEM.logger->info("==========!!!   Forward   !!!===========");
         physicsPtr->octreeVFEM.logger->info("========================================");
         physicsPtr->octreeVFEM.logger->info("setTotalSource_obj001_inversion");//手动设置信息
-        setWFEMReceivers(physicsPtr);
+        set_layer_receivers(physicsPtr);
         // physicsPtr->octreeVFEM.gatherSimulationInfo();
         physicsPtr->octreeVFEM.logger->info("gatherModelInfo");//测点信息同步到全部节点
         physicsPtr->octreeVFEM.gatherModelInfo();
         physicsPtr->octreeVFEM.logger->info("write_PrimaryField_WFEM...");
-        physicsPtr->octreeVFEM.write_PrimaryField_WFEM("./outs/WFEM/primaryFields_write.csv");
+        physicsPtr->octreeVFEM.write_PrimaryField_WFEM("./outs/WFEM/primaryFields_LayerMod01_write.csv");
         //暂停
         physicsPtr->octreeVFEM.logger->info("read_PrimaryField_WFEM...");
-        physicsPtr->octreeVFEM.read_PrimaryField_WFEM(physicsPtr->octreeVFEM.matPrimaryFieldWFEM, physicsPtr->octreeVFEM.matSecondaryFieldWFEM, "./outs/WFEM/primaryFields_write_read.csv");
-        physicsPtr->octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, true);
-        physicsPtr->octreeVFEM.logger->info("write_yPreds_WFEM...");
-        physicsPtr->octreeVFEM.write_yPreds_WFEM("./outs/WFEM/obsData.csv");
+        bool ifsuccess = physicsPtr->octreeVFEM.read_PrimaryField_WFEM(physicsPtr->octreeVFEM.matPrimaryFieldWFEM, physicsPtr->octreeVFEM.matSecondaryFieldWFEM, "./outs/WFEM/primaryFields_LayerMod01_write_read.csv");
+        if (!ifsuccess) {
+            physicsPtr->octreeVFEM.logger->error("read_PrimaryField_WFEM failed :{}! please check the file path and file name!", "./outs/WFEM/primaryFields_LayerMod01_write_read.csv");
+        }else{
+            physicsPtr->octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, false);
+            physicsPtr->octreeVFEM.logger->info("write_yPreds_WFEM...");
+            physicsPtr->octreeVFEM.write_yPreds_WFEM("./outs/WFEM/obsData.csv");
+            physicsPtr->octreeVFEM.logger->info("read_yPreds_WFEM...");
+            physicsPtr->octreeVFEM.read_yObs_WFEM(physicsPtr->octreeVFEM.yObs, "./outs/WFEM/obsData.csv");
+        }
     }else if (rank == 0 && runINV) {
         physicsPtr->octreeVFEM.logger->info("========================================");
         physicsPtr->octreeVFEM.logger->info("==========!!!  Inversion  !!!===========");
@@ -309,7 +380,8 @@ int main(int argc, char *argv[]){
             MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
             if(rank==1) my_logger->info("rank {} receive task: {}", rank, task);
             if (task == 1 || task==2) {//run 并行任务
-                physicsPtr->octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, true);
+                bool isEvalAdjoint = (task == 2);
+                physicsPtr->octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, isEvalAdjoint);
             }else if (task == -1) {//终止
                 break;
             }else if (task == 3) {//同步仿真源和位置参数

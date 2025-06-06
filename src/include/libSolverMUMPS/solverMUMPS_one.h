@@ -25,7 +25,7 @@ typedef std::complex<double> COMPLEX128_t;
 #define ICNTL(I) icntl[(I)-1] /* macro s.t. indices match documentation */
 
 #ifndef MUMPSTempDataFile
-#define MUMPSTempDataFile "F:/temp/mumps_data"
+#define MUMPSTempDataFile "E:/code_jintai/VFEM/tests/mumps_ooc_tmpdir"
 #endif
 
 void getTriElemsInMUMPS(Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> sparseMatrix,
