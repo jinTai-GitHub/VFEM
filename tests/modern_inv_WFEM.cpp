@@ -121,44 +121,50 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 
     octree.setReceLocsWFEM(locs, receFieldsInd);
     octree.setFreqsWFEM(freqs);
-    octree.setBackgroundEC(1e-6);
+    octree.setBackgroundEC_Green(1e-6);
     octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max
 }
 
 
 void set_layer_grid(std::shared_ptr<PhysicsFDEM<double>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    double terrin[6] = {-5000, 5000, -5000, 5000, -10, 10};
-    double reces[6] = {-2000, 2000, -200, 200, 0, 10};
-    double layer_a[6] = {-5000, 5000, -5000, 5000, 1000, 1500};
-    int innerDepth = 9;
-    auto embedLayer = [&layer_a](double x,double y,double z)->double{
-        if (z>layer_a[4] && z<layer_a[5]) return -1.0;
-        return 1.0;};
-    auto funGround = [&terrin](double x,double y,double z) -> double {
-        if (z>terrin[4] && z<terrin[5]) return -1.0;
-        return 1.0;};
+    double seaSurface[6] = {-8000, 8000, -8000, 8000, -10, 10};
+    double seaFloor[6] = {-8000, 8000, -8000, 8000, 1024, 1024+512-128};
+    double reces[6] = {-1700, 1700, -25, 25, 1024-32, 1024+32};
+    double layer_a[6] = {-8000, 8000, -8000, 8000, 1024+512-128, 1024+512};
+    auto funSeaSurface = [&seaSurface](double x,double y,double z) -> double {
+        if (z>seaSurface[4] && z<seaSurface[5]) return -1.0;
+        return 1.0;
+    };
+    auto funSeaFloor = [&seaFloor](double x,double y,double z) -> double {
+        if (z>seaFloor[4] && z<seaFloor[5]) return -1.0;
+        return 1.0;
+    };
     auto funReces = [&reces](double x,double y,double z) -> double {
         if(x>reces[0] && x<reces[1] && y>reces[2] && y<reces[3] && z>reces[4] && z<reces[5]) return -1.0;
-        return 1.0;};
+        return 1.0;
+    };
+    auto funLayer_a = [&layer_a](double x,double y,double z) -> double {
+        if(x>layer_a[0] && x<layer_a[1] && y>layer_a[2] && y<layer_a[3] && z>layer_a[4] && z<layer_a[5]) return -1.0;
+        return 1.0;
+    };
 
-    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.01, terrin, 6, funGround);
-    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, reces, 6, funReces);
-    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 0.1, layer_a, 6, embedLayer, 7);
+    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.01, seaSurface, 6, funSeaSurface);
+    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.01, seaFloor, 6, funSeaFloor);
+    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.01, reces, 6, funReces, 12);
+    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 0.1, layer_a, 6, funLayer_a, 7);
 
     int64_t maxDepth=20; int64_t minDepth=4;
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
-    auto funObj002_cellsEC = [&terrin, &reces, &layer_a](double x,double y,double z)->double{
-        if(x>layer_a[0] && x<layer_a[1]  && y>layer_a[2]  && y<layer_a[3]  && z>layer_a[4]  && z<layer_a[5]){
-            return 0.1;
-        }else if (z>0){
-            return 0.01; 
-        }else{
-            return 1e-6;
-        }
+    auto layerModEC = [](double x,double y,double z)->double{
+        if (z>(1024+512)) return 1.0;
+        if (z>(1024+512-128)) return 0.01;
+        if (z>1024) return 1.0;
+        if (z>0) return 3.3;
+        return 1e-6;
     };
-    octree.setMetrialWithFunc(funObj002_cellsEC); 
+    octree.setMetrialWithFunc(layerModEC);
     octree.updateIndex();
 }
 
@@ -170,21 +176,27 @@ void set_layer_receivers(std::shared_ptr<PhysicsFDEM<double>> physics){
     Eigen::VectorXd freqs(nFreqs);
     Eigen::MatrixXi receFieldsInd(6, nPtx*nPty);
     double xStart = -1500;
-    double yStart = 0.0;
+    double yStart = -50.0;
 
-    freqs<< 1.0; //0.5Hz
+    freqs<< 0.5; //0.5Hz
     for (int i = 0; i < nPtx; ++i) {
         for (int j = 0; j < nPty; ++j) {
             locs(0, i*nPty+j) = xStart + i*dx;
             locs(1, i*nPty+j) = yStart + j*dy;
-            locs(2, i*nPty+j) = 0.2;
+            locs(2, i*nPty+j) = 1024.0;
         }
     }
     receFieldsInd.setOnes();
     
     octree.setReceLocsWFEM(locs, receFieldsInd);
     octree.setFreqsWFEM(freqs);
-    octree.setBackgroundEC(1e-6);
+    octree.setBackgroundEC_Green(1e-6);
+    auto bgModGeometry = [](double x,double y,double z)->double{
+        if (z>1024) return 1.0;
+        if (z>0) return 3.3;
+        return 1e-6;
+    };
+    octree.setBackgroundEC_Geometry(bgModGeometry);
     octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max
 }
 
@@ -318,7 +330,7 @@ int main(int argc, char *argv[]){
         strcpy(physicsPtr->octreeVFEM.invVtkFile, invVtkFile);
         //设置积分区间
         physicsPtr->octreeVFEM.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 0, xyFootPrint);//设置积分区间
-        physicsPtr->octreeVFEM.setBackgroundEC(background_airSigma);
+        physicsPtr->octreeVFEM.setBackgroundEC_Green(background_airSigma);
         //测点信息同步到全部节点
         // physicsPtr->octreeVFEM.gatherSimulationInfo();
 

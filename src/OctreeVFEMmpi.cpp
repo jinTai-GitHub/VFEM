@@ -105,9 +105,6 @@ void OctreeVFEMmpi::setIntegralRangeForMultiPoint(double xIntRange_min, double x
     this->integralRangeForMultiPoint << xIntRange_min, xIntRange_max, yIntRange_min, yIntRange_max, zIntRange_min, zIntRange_max;
 }
 
-void OctreeVFEMmpi::setBackgroundEC(COMPLEX128_t backgroundEC){
-    this->backgroundEC = backgroundEC;
-}
 
 void OctreeVFEMmpi::gatherSimulationInfo()
 {
@@ -118,7 +115,7 @@ void OctreeVFEMmpi::gatherSimulationInfo()
     if (rank == 0) {//让其他节点过来这个函数
         int task =3;
         MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
-        assert(std::abs(this->backgroundEC)>1e-20);
+        assert(std::abs(this->backgroundEC_Green)>1e-20 && "please check the backgroundEC_Green, is it been set?");
     }
     //定义复数类型
     MPI_Datatype complex_type;
@@ -127,7 +124,8 @@ void OctreeVFEMmpi::gatherSimulationInfo()
     //将全部节点的信息同步为主节点的信息，7个参数
     MPI_Bcast(&this->multiSourceNum, 1, MPI_UNSIGNED_LONG_LONG, root, MPI_COMM_WORLD);
     MPI_Bcast(&this->multiFreqNum, 1, MPI_UNSIGNED_LONG_LONG, root, MPI_COMM_WORLD);
-    MPI_Bcast(&this->backgroundEC, 1, complex_type, root, MPI_COMM_WORLD);
+    MPI_Bcast(&this->backgroundEC_Green, 1, complex_type, root, MPI_COMM_WORLD);
+    MPI_Bcast(this->backgroundEC_vec.data(), this->backgroundEC_vec.size(), complex_type, root, MPI_COMM_WORLD);
     if(rank!=0){//初始化
         this->multiSource_Loc.resize(3, this->multiSourceNum);
         this->multiSource_Dir.resize(3, this->multiSourceNum);
@@ -169,7 +167,8 @@ void OctreeVFEMmpi::gatherModelInfo()
     MPI_Bcast(this->materials[this->TOTAL], this->totalLeafCellPtr.size(), complex_type, root, MPI_COMM_WORLD);
     MPI_Bcast(this->materials[this->MODEL], this->modelSize, complex_type, root, MPI_COMM_WORLD);
     //背景电导率（背景场等计算）
-    MPI_Bcast(&this->backgroundEC, 1, complex_type, root, MPI_COMM_WORLD);
+    MPI_Bcast(&this->backgroundEC_Green, 1, complex_type, root, MPI_COMM_WORLD);
+    MPI_Bcast(this->backgroundEC_vec.data(), this->backgroundEC_vec.size(), complex_type, root, MPI_COMM_WORLD);
 }
 
 void OctreeVFEMmpi::updateMaterialsMatrix()
@@ -246,9 +245,22 @@ void OctreeVFEMmpi::updateMaterialsMatrix()
     return;
 }
 
+void OctreeVFEMmpi::setBackgroundEC_Green(COMPLEX128_t backgroundEC_Green){
+    this->backgroundEC_Green = backgroundEC_Green;
+}
+
+void OctreeVFEMmpi::setBackgroundEC_Geometry(std::function<COMPLEX128_t(double, double, double)> EC_geometry){
+    assert(this->totalLeafCellPtr.size()>0 && "please update grid infomation first");
+    this->backgroundEC_vec.resize(this->totalLeafCellPtr.size());
+    for (auto cellPtr : this->totalLeafCellPtr){
+        this->backgroundEC_vec.coeffRef(cellPtr->totalIndex) = EC_geometry(cellPtr->center.x, cellPtr->center.y, cellPtr->center.z);
+    }
+}
+
 void OctreeVFEMmpi::updateMaterialsFromCells(std::function<bool(double, double, double)> isModelCell_in){
     //更新模型参数
     uint64_t cellNum = this->totalLeafCellPtr.size();
+    this->backgroundEC_vec.resize(cellNum);
     //初始化检测, 如果调用这个函数的时候已经有了这些参数，那么删掉重新生成
     if (this->materials.size() != 0){
         for (auto material : this->materials){
@@ -366,7 +378,7 @@ void OctreeVFEMmpi::evalSystemPrimaryField_MagSource(AEMSourceInfo &sourceInfo, 
             greenFuncField(Eigen::Map<Eigen::Vector3d>(&sourceInfo.sourceDir[0]),
                 Eigen::Map<Eigen::Vector3d> (&relaRece_XYZ[0]),
                 Eigen::Map<Eigen::Vector3cd> (&outField3d[0]),
-                this->backgroundEC.real(), sourceInfo.frequency,
+                this->backgroundEC_Green.real(), sourceInfo.frequency,
                 sourceInfo.moments, evalMagneticField);
             //必须用标量.dot复数！，查看.dot函数可以知道会取第一个数值的共轭复数，第二个数值的线性值
             sourceInfo.ElecFieldPrimary.coeffRef(idx)= edgeDir.dot(outField3d);
@@ -1011,18 +1023,19 @@ void OctreeVFEMmpi::pushBackTriplet(OcTreeCell *cellPtr, std::vector<Eigen::Trip
     Eigen::MatrixXd matM;//单元质量矩阵(不包含频率项 coeff_mEC )
     Eigen::MatrixXd cellMat_CtKC;//单元刚度矩阵,转化后的；刚度矩阵全是一样的
     COMPLEX128_t coeff_mEC, coeff_rhsEC;
-    COMPLEX128_t cellEC;// 单元电导率EC
+    COMPLEX128_t cellEC, cellEC_bg;// 单元电导率EC
     double mu = M_mu0*1.0;//暂时mu全部单元统一，后续可以更新在material中
     std::vector<BinEdge *> cellEdgePtr;//变换后的棱边
     Eigen::SparseMatrix<double> cellMatFT;//棱边变换
     uint64_t matSize;
     uint64_t sysRow,sysCol;
     cellEC  = this->materials[this->TOTAL][cellPtr->totalIndex];
+    cellEC_bg = this->backgroundEC_vec[cellPtr->totalIndex];
     assert(cellEC.real()<1e50 && "cellEC is too large, is Error?");
     cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);
     matSize = cellMatFT.cols();
     coeff_mEC = mu*cellEC;//单元信息
-    coeff_rhsEC = mu*(cellEC - this->backgroundEC);//单元信息
+    coeff_rhsEC = mu*(cellEC - cellEC_bg);//单元信息
     matM.resize(matSize, matSize);
     matM = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matM_depth[cellPtr->depth]*cellMatFT;
     cellMat_CtKC = cellMatFT.transpose()*this->matK_depth[cellPtr->depth]*cellMatFT;
@@ -1204,7 +1217,7 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
     triplet_IEmat_partical_x.reserve(cells.size()*maxGaussNum*maxGaussNum*maxGaussNum*3*12);
     size_t modifiedMatColsNum;
     int64_t modIndex, loopIndex=0;
-    COMPLEX128_t deltaSigma,greenTensor[3][3];
+    COMPLEX128_t deltaSigma,cellEC, cellEC_bg, greenTensor[3][3];
     double detJ,distance,distanceRT;//detJ= dx*dy*dz/8
     Eigen::Vector3d globalCoord;
     int rank;
@@ -1212,9 +1225,10 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
     distanceRT = (sourceInfo.receiverLoc -sourceInfo.sourceLoc).norm();
     int gaussNum;
     for(auto cellPtr : cells){
-        modIndex = cellModIndex[loopIndex];
-        loopIndex++;
-        deltaSigma = cellPtr->metrial-this->backgroundEC;
+        modIndex = cellModIndex[loopIndex++];
+        cellEC  = this->materials[this->TOTAL][cellPtr->totalIndex];
+        cellEC_bg = this->backgroundEC_vec[cellPtr->totalIndex];
+        deltaSigma = cellEC-cellEC_bg;
         detJ = cellPtr->halfSize.x*cellPtr->halfSize.y*cellPtr->halfSize.z;
         cellPtr->getTransFromMat_new(modifiedMat, cellEdgePtr);
         modifiedMatColsNum = modifiedMat.cols();
@@ -1238,10 +1252,11 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
         int ed = eds[gaussNum];
         for (size_t idx =st; idx<ed; idx++){
             for (size_t idy =st; idy<ed; idy++){
-                for (size_t idz =st; idz<ed; idz++){greenTensorH(globalCoord.data(), 3,
+                for (size_t idz =st; idz<ed; idz++){
+                    greenTensorH(globalCoord.data(), 3,
                                 sourceInfo.receiverLoc.data(), 3,
                                 (COMPLEX128_t*)greenTensor, 9,
-                                this->backgroundEC, sourceInfo.frequency);
+                                this->backgroundEC_Green, sourceInfo.frequency);
                     globalCoord<<cellPtr->center.x+xpts[idx]*cellPtr->halfSize.x, cellPtr->center.y+xpts[idy]*cellPtr->halfSize.y, cellPtr->center.z+xpts[idz]*cellPtr->halfSize.z;
                     
                     Eigen::Map<Eigen::Matrix<COMPLEX128_t, 3, 3>> Green_JH_Trans(&greenTensor[0][0]);//映射成为3行3列的矩阵,注意列优先存储,greenTensor是行优先计算的，使用时候需要转置
@@ -1353,7 +1368,7 @@ void OctreeVFEMmpi::evalAdjoint_Row(AEMSourceInfo &sourceInfo, Eigen::Map<Eigen:
         cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);
         matSize = cellMatFT.cols();
         // coeff_m = 1.0i*2.0*M_PI*Frequency*mu*cellEC;
-        // coeff_rhs = -1.0i*2.0*M_PI*Frequency*mu*(cellEC - this->backgroundEC);//移动到右边后多了个负号
+        // coeff_rhs = -1.0i*2.0*M_PI*Frequency*mu*(cellEC - CellbackgroundEC);//移动到右边后多了个负号
         coeff_rhsAdjoint = -1.0i*2.0*M_PI*Frequency*mu;
         matM.resize(matSize, matSize);
         matM = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matM_depth[cellPtr->depth]*cellMatFT;
@@ -1453,7 +1468,7 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
     // planB。
     // Hs = (matIE_partical_x*(ElecFieldSecondary+ElecFieldPrimary)).reshaped(3, modelSize).transpose()*delta_x
     Eigen::Map<Eigen::MatrixXcd> vecModSigma(this->materials[this->MODEL], this->modelSize, 1);
-    Eigen::MatrixXcd vecDeltaSigma = vecModSigma - Eigen::MatrixXcd::Constant(this->modelSize, 1, this->backgroundEC);
+    Eigen::MatrixXcd vecDeltaSigma = vecModSigma - Eigen::MatrixXcd::Constant(this->modelSize, 1, this->backgroundEC_Green);
     Eigen::SparseMatrix<COMPLEX128_t> spViewDeltaSigma = vecDeltaSigma.sparseView();
     uint64_t cellsNonZero = spViewDeltaSigma.nonZeros();
     if(isEvalAdjoint){
@@ -1509,7 +1524,7 @@ void OctreeVFEMmpi::eval_Hp(AEMSourceInfo &sourceInfo)
     greenFuncField(Eigen::Map<Eigen::Vector3d>(sourceInfo.sourceDir.data()),
         Eigen::Map<Eigen::Vector3d> (&relaRece_XYZ[0]),
         Eigen::Map<Eigen::Vector3cd> (sourceInfo.obsHp3d.data()),
-        this->backgroundEC.real(), sourceInfo.frequency,
+        this->backgroundEC_Green.real(), sourceInfo.frequency,
         sourceInfo.moments, evalMagneticField);
 }
 
@@ -1611,6 +1626,11 @@ void OctreeVFEMmpi::setReceLocsWFEM(const Eigen::MatrixXd &receLocs, const Eigen
     assert(receFields.cols()==receLocs.cols() && "Error: receLocsWFEM and receFieldsWFEM have different number of columns");
     this->receLocsWFEM = receLocs;
     this->receFieldsWFEM = receFields;
+}
+
+void OctreeVFEMmpi::setBackgroundECvec(const Eigen::VectorXcd &ECvec){
+    assert(ECvec.size()==this->totalLeafCellPtr.size() && "Error: input ECvec's size is not equal to the number of all cells");
+    this->backgroundEC_vec = ECvec;
 }
 
 void OctreeVFEMmpi::getYpredWFEM(Eigen::VectorXcd &yPreds){
@@ -1893,7 +1913,7 @@ void OctreeVFEMmpi::evalMatrixL_Freq_WFEM(const Eigen::MatrixXd &receLocs, const
         double freq = freqsWFEM[idFreq];
         double omega = 2*pi*freq;
         /*这里mu需要更新到单元属性中 wait_update...*/
-        COMPLEX128_t freqCoeff_H_field = -1.0/(1.0i*2.0*M_PI*freqsWFEM[idFreq]*mu);
+        COMPLEX128_t freqCoeff_H_field = -1.0/(1.0i*omega*mu);
         int indice_row =0;
         for(int idRece = 0; idRece < receLocs.cols(); idRece++){
             if (receFieldsWFEM.col(idRece).sum()==0) continue;/*如果该位置没有观测数据，跳过*/

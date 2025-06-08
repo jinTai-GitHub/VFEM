@@ -15,7 +15,6 @@ class OctreeVFEMmpi: public Octree{
     std::vector<OcTreeCell*> modCellsPtr, nonModCellsPtr;//模型单元与非模型单元的指针
     std::vector<int64_t> edgeIndexUnZip, edgeIndexZip; //降维压缩前后对应关系
     std::vector<double> sourceFreqs;
-    COMPLEX128_t backgroundEC = 0.0; //设置一个明显错误的值，用于检查是否赋值
     COMPLEX128_t *ElecFieldPrimary=nullptr, *ElecFieldSecondary=nullptr; //主电场
     uint64_t zipSize, unZipSize; //压缩后未知数大小，压缩前未知数大小
     Eigen::SparseMatrix<double> constrainMatrix; //约束矩阵unZipSize*zipSize，压缩未知数
@@ -38,6 +37,7 @@ class OctreeVFEMmpi: public Octree{
     uint64_t TOTAL=0; //介质参数1
     uint64_t MODEL=1; //介质参数2
     uint64_t UPDATE=2; //介质参数更新2
+    COMPLEX128_t backgroundEC_Green = 0.0; //设置一个明显错误的值，用于检查是否赋值
     std::vector<COMPLEX128_t*> materials; 
     std::vector<COMPLEX128_t*> materials_modelx;
     Eigen::SparseMatrix<double> updateModelMatrix; //materials = updateModelMatrix*materials_modelx
@@ -86,7 +86,7 @@ class OctreeVFEMmpi: public Octree{
     void setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> multiSource_Loc, Eigen::Map<Eigen::MatrixXd> multiSource_Dir, Eigen::Map<Eigen::MatrixXd> multiTarget_Loc, Eigen::Map<Eigen::MatrixXd> multiTarget_Dir, Eigen::Map<Eigen::MatrixXi> multiSource_IsMagDipole);
     void setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> multi_momentForEachSource, Eigen::Map<Eigen::MatrixXd> multi_freqsForEachSource);
     void setIntegralRangeForMultiPoint(double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max);
-    void setBackgroundEC(COMPLEX128_t backgroundEC);
+    
     void gatherSimulationInfo();
     void gatherModelInfo(); //广播materials[MODEL], materials[TOTAL]
 
@@ -145,20 +145,22 @@ class OctreeVFEMmpi: public Octree{
     void updateMaterialsMatrix();//这个函数兼容性有问题，只支持AEM的数据。需要调整
     void updateMaterialsFromCells(std::function<bool(double, double, double)> isModelCell_in);
     bool isModCell(OcTreeCell *cellptr, double &maxDistance2);
-    
-
+    void setBackgroundEC_Green(COMPLEX128_t backgroundEC_Green);
+    void setBackgroundEC_Geometry(std::function<COMPLEX128_t(double, double, double)> EC_geometry);
+    void setBackgroundECvec(const Eigen::VectorXcd &ECvec);/*设置 backgroundEC_vec*/
 
     /*WFEM modules*/
-    Eigen::MatrixXd receLocsWFEM/*接受点位置3*nLocs*/;
-    Eigen::MatrixXi receFieldsWFEM/*每个接收点是否接收场(Esx,Esy,Esz,Hsx,Hsy,Hsz)6*nLocs*/;
-    Eigen::VectorXd freqsWFEM;
-    Eigen::VectorXcd yPredWFEM_vecFormat;
+    Eigen::VectorXcd backgroundEC_vec/*一次场的（背景）电导率, nCells*/;//可能别的地方也要用
+    Eigen::MatrixXd receLocsWFEM/*接受点位置(3, nLocs)*/;
+    Eigen::MatrixXi receFieldsWFEM/*每个接收点是否接收场(6, nLocs)(Esx,Esy,Esz,Hsx,Hsy,Hsz)*/;
+    Eigen::VectorXd freqsWFEM/*频率向量,nFreqs*/;
+    Eigen::VectorXcd yPredWFEM_vecFormat/*观测值(nLocs*nField, nFreqs)*/;
     Eigen::MatrixXcd yPredWFEM_matFormat, jacobiWFEM, matRhsWFEM, matPrimaryFieldWFEM, matSecondaryFieldWFEM, matLfreqWFEM;
     Eigen::SparseMatrix<double> matLLocWFEM;
     //存储每个单元的质量矩阵*mu，理论上来说这里每个矩阵的非零元素应该是12*12,
     //jacobian矩阵的计算，计算时候需要乘以频率相关的参数 j*omega*mats_CMCt*(Ep+Es) 
     std::vector<Eigen::SparseMatrix<double>> mats_CMCt;
-    Eigen::MatrixXi recvcounts_displs;//用于存储每个节点上单元数量和偏移量
+    Eigen::MatrixXi recvcounts_displs/*用于存储每个节点上单元数量和偏移量*/;
 
     void setFreqsWFEM(const Eigen::VectorXd &freqs);
     void setReceLocsWFEM(const Eigen::MatrixXd &receLocs, const Eigen::MatrixXi &receFields);
