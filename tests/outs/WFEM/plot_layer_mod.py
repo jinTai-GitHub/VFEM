@@ -41,12 +41,12 @@ if __name__ == '__main__':
     df,(freqsNum, locNum, isContainE, isContainH) = readWFEMObsData(dataFile)
     EandH = np.array(isContainE + isContainH, dtype=np.int32)
     # python E:\code_jintai\VFEM\src\evalWFEM_primaryField.py -locFile E:\code_jintai\VFEM\tests\outs\WFEM\primaryFields_LayerMod01_write.csv -freq 1.0 -depth 0 1000 1500 -res 1e20 100 10 100 -src -500 500 -3000 -3000 0 0 1
-    src = [-0.5 , 0.5, 0, 0 , 950, 950]
+    src = [-0.5 , 0.5, 800, 800 , 968.5, 968.5]
     mom_src = 100.0
     freq = 0.5
     depth = [0, 1024, 1408, 1536]
-    res = [1e6, 0.303, 1.0, 100, 1.0]
-    resBg = [1e6, 0.303, 1.0, 1.0, 1.0]
+    res = [1e6, 0.30303, 1.0, 100, 1.0]
+    resBg = [1e6, 0.30303, 1.0, 1.0, 1.0]
     anistropy = [1,1,1,1,1]
 # python E:\code_jintai\VFEM\src\evalWFEM_primaryField.py -locFile E:\code_jintai\VFEM\tests\outs\WFEM\primaryFields_LayerMod01_write.csv -freq 0.5 -depth 0 1000 1400 1500 -res 1e6 0.30303 1.0 1.0 1.0 -src -0.5 0.5 0 0 950 950 100
     totalField_empy = np.zeros((df.shape[0], EandH.sum()), dtype=np.complex128)
@@ -60,7 +60,7 @@ if __name__ == '__main__':
     evalCol=0
     recs_mrec_azimuth_dip = [
         (r'E$_x$(V/m)', 'Ex'    ,False, 0, 0),
-        (r'E$_y$(V/m)', 'Ey'    ,False,90, 0),
+        (r'E$_y$(V/m)', 'Ey'    ,False, 90, 0),
         (r'E$_z$(V/m)', 'Ez'    ,False, 0, 90),
         (r'H$_x$(A/m)', 'Hx'    ,True, 0, 0),
         (r'H$_y$(A/m)', 'Hy'    ,True, 90, 0),
@@ -74,7 +74,7 @@ if __name__ == '__main__':
             (_,_, mrec, azimuth, dip) = recs_mrec_azimuth_dip[idEH]
             for i in range(df.shape[0]):
                 rec = [df.iloc[i, 1], df.iloc[i, 2], df.iloc[i, 3], azimuth, dip]
-                # rec[1] = rec_Y_loc[idEH]
+                # rec[1] = -50
                 inpdat = {
                     'src': src,
                     'rec': rec,
@@ -101,12 +101,12 @@ if __name__ == '__main__':
         fig, ax = plt.subplots(1, 1, figsize=(6, 2), dpi=600)
         yLabel, figName, _, _,_ = recs_mrec_azimuth_dip[idEH]
         saveFigName = os.path.join(cwd, f'layerMod_{figName}.png')
-        # ax.plot(plotX, np.real(secondaryField_vfem[:, plotCol]), 'k', label='VFEM(Re)')
-        # ax.plot(plotX, np.imag(secondaryField_vfem[:, plotCol]), 'k--', label='VFEM(Im)')
-        # ax.scatter(plotX, np.real(secondaryField_empy[:, plotCol]),s=5, c='none',marker='o',edgecolors='r', label='Analystic(Re)')
-        # ax.scatter(plotX, np.imag(secondaryField_empy[:, plotCol]),s=5, c='none',marker='o',edgecolors='g', label='Analystic(Im)')
-        ax.plot(plotX, np.real(secondaryField_empy[:, plotCol])/np.real(secondaryField_vfem[:, plotCol]), 'ro-', label='Analystic(Re)')
-        ax.plot(plotX, np.imag(secondaryField_empy[:, plotCol])/np.imag(secondaryField_vfem[:, plotCol]), 'go-', label='Analystic(Im)')
+        ax.plot(plotX, np.real(secondaryField_vfem[:, plotCol]), 'k', label='VFEM(Re)')
+        ax.plot(plotX, np.imag(secondaryField_vfem[:, plotCol]), 'k--', label='VFEM(Im)')
+        ax.scatter(plotX, np.real(secondaryField_empy[:, plotCol]),s=5, c='none',marker='o',edgecolors='r', label='Analystic(Re)')
+        ax.scatter(plotX, np.imag(secondaryField_empy[:, plotCol]),s=5, c='none',marker='o',edgecolors='g', label='Analystic(Im)')
+        # ax.plot(plotX, -1+np.real(secondaryField_empy[:, plotCol])/np.real(secondaryField_vfem[:, plotCol]), 'ro-', label='Analystic(Re)')
+        # ax.plot(plotX, -1+np.imag(secondaryField_empy[:, plotCol])/np.imag(secondaryField_vfem[:, plotCol]), 'go-', label='Analystic(Im)')
         ax.set_xlabel('X(m)')
         ax.set_ylabel(yLabel)
         ax.legend(frameon=False)

@@ -128,10 +128,10 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 
 void set_layer_grid(std::shared_ptr<PhysicsFDEM<double>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    double seaSurface[6] = {-8000, 8000, -8000, 8000, -10, 10};
+    double seaSurface[6] = {-8000, 8000, -8000, 8000, 0, 1024};
     double seaFloor[6] = {-8000, 8000, -8000, 8000, 1024, 1024+512-128};
-    double reces[6] = {-1700, 1700, -25, 25, 1024-32, 1024+32};
     double layer_a[6] = {-8000, 8000, -8000, 8000, 1024+512-128, 1024+512};
+    double reces[6] = {-1700, 1700, -64, 64, 1024-64, 1024+64};
     auto funSeaSurface = [&seaSurface](double x,double y,double z) -> double {
         if (z>seaSurface[4] && z<seaSurface[5]) return -1.0;
         return 1.0;
@@ -148,13 +148,16 @@ void set_layer_grid(std::shared_ptr<PhysicsFDEM<double>> physics){
         if(x>layer_a[0] && x<layer_a[1] && y>layer_a[2] && y<layer_a[3] && z>layer_a[4] && z<layer_a[5]) return -1.0;
         return 1.0;
     };
+    int64_t maxDepth=20; int64_t minDepth=4;
 
     octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.01, seaSurface, 6, funSeaSurface);
+    octree.subdivideBalanced();
     octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.01, seaFloor, 6, funSeaFloor);
-    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.01, reces, 6, funReces, 12);
-    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 0.1, layer_a, 6, funLayer_a, 7);
+    octree.subdivideBalanced();
+    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 0.01, layer_a, 6, funLayer_a, 7);
+    octree.subdivideBalanced();
+    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.01, reces, 6, funReces, 10);
 
-    int64_t maxDepth=20; int64_t minDepth=4;
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
     auto layerModEC = [](double x,double y,double z)->double{
@@ -181,9 +184,9 @@ void set_layer_receivers(std::shared_ptr<PhysicsFDEM<double>> physics){
     freqs<< 0.5; //0.5Hz
     for (int i = 0; i < nPtx; ++i) {
         for (int j = 0; j < nPty; ++j) {
-            locs(0, i*nPty+j) = xStart + i*dx;
-            locs(1, i*nPty+j) = yStart + j*dy;
-            locs(2, i*nPty+j) = 1024.0;
+            locs(0, i*nPty+j) = xStart + i*dx+0.5;
+            locs(1, i*nPty+j) = yStart + j*dy+0.5;
+            locs(2, i*nPty+j) = 1024.0+0.5;
         }
     }
     receFieldsInd.setOnes();

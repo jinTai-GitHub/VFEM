@@ -45,9 +45,9 @@ if __name__ == '__main__':
     src_dipole = [0, 0, 950]
     mom_src = 100.0
     freq = 0.5
-    depth = [0, 1000, 1400, 1500]
-    res = [1e6, 0.3, 1.0, 100, 1.0]
-    resBg = [1e6, 0.3, 1.0, 1.0, 1.0]
+    depth = [0, 1024, 1408, 1536]
+    res = [1e6, 0.30303, 1.0, 100, 1.0]
+    resBg = [1e6, 0.30303, 1.0, 1.0, 1.0]
     anistropy = [1,1,1,1,1]
 # python E:\code_jintai\VFEM\src\evalWFEM_primaryField.py -locFile E:\code_jintai\VFEM\tests\outs\WFEM\primaryFields_LayerMod01_write.csv -freq 0.5 -depth 0 1000 1400 1500 -res 1e6 0.30303 1.0 1.0 1.0 -src -0.5 0.5 0 0 950 950 100
     totalField_empy = np.zeros((df.shape[0], EandH.sum()), dtype=np.complex128)
@@ -75,7 +75,7 @@ if __name__ == '__main__':
             for i in range(df.shape[0]):
                 rec = [df.iloc[i, 1], df.iloc[i, 2], df.iloc[i, 3], azimuth, dip]
                 rec_dipole = [df.iloc[i, 1], df.iloc[i, 2], df.iloc[i, 3]]
-                rec_dipole[1] = rec_Y_loc[idEH]
+                rec_dipole[1] = -20
                 inpdat = {
                     'src': src_dipole,
                     'rec': rec_dipole,
