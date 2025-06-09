@@ -741,32 +741,6 @@ void OcTreeCell::baseFunc(double *inLocPtr, double *outVecFunsPtr)
                 0., 0., 0.25*(1-xi)*(1+eta),
                 0., 0., 0.25*(1+xi)*(1+eta) ;
     return;
-    //self.edges[edgeID].ptA.y,选取对应棱边某一点的对应坐标，整个棱边该坐标值相等
-    // double naturalCoord[3];
-    // for (int edgeID=0;edgeID<=4-1;edgeID++){
-    //     naturalCoord[0]=OcTreeCell::xi[edgeID];
-    //     naturalCoord[1]=OcTreeCell::eta[edgeID];
-    //     naturalCoord[2]=OcTreeCell::zeta[edgeID];
-    //     outVecFunsPtr[edgeID*3+0] = 1.0/4.0*(1+ naturalCoord[1]*eta)*(1+naturalCoord[2]*zeta);
-    //     outVecFunsPtr[edgeID*3+1] = 0;
-    //     outVecFunsPtr[edgeID*3+2] = 0;
-    // }
-    // for (int edgeID=4;edgeID<=8-1;edgeID++){
-    //     naturalCoord[0]=OcTreeCell::xi[edgeID];
-    //     naturalCoord[1]=OcTreeCell::eta[edgeID];
-    //     naturalCoord[2]=OcTreeCell::zeta[edgeID];
-    //     outVecFunsPtr[edgeID*3+0] = 0;
-    //     outVecFunsPtr[edgeID*3+1] = 1.0/4.0*(1+naturalCoord[0]*xi)*(1+naturalCoord[2]*zeta);
-    //     outVecFunsPtr[edgeID*3+2] = 0;
-    // }
-    // for (int edgeID=8;edgeID<=12-1;edgeID++){
-    //     naturalCoord[0]=OcTreeCell::xi[edgeID];
-    //     naturalCoord[1]=OcTreeCell::eta[edgeID];
-    //     naturalCoord[2]=OcTreeCell::zeta[edgeID];
-    //     outVecFunsPtr[edgeID*3+0] = 0;
-    //     outVecFunsPtr[edgeID*3+1] = 0;
-    //     outVecFunsPtr[edgeID*3+2] = 1.0/4.0*(1+naturalCoord[0]*xi)*(1+naturalCoord[1]*eta);
-    // }
 }
 
 void OcTreeCell::baseFunc_curl(double *inLocPtr, double *outVecFunsPtr)
@@ -794,42 +768,6 @@ void OcTreeCell::baseFunc_curl(double *inLocPtr, double *outVecFunsPtr)
          (1.0+xi)/ly, -(1.0+eta)/lx,            0.0 ;
     outVecFuns.array() *= 0.5;
     return;
-    // for (int edgeID=0;edgeID<=4-1;edgeID++){
-    //     naturalCoord[0]=OcTreeCell::xi[edgeID];
-    //     naturalCoord[1]=OcTreeCell::eta[edgeID];
-    //     naturalCoord[2]=OcTreeCell::zeta[edgeID];
-    //     double vec0[] = {0.125*0.0,
-    //                     0.125*2.0/ly*(naturalCoord[1]+ naturalCoord[1]*naturalCoord[2]*zeta),    
-    //                     0.125*2.0/lz*(naturalCoord[2]+ naturalCoord[1]*naturalCoord[2]*eta)};
-    //     double vec1[] = {2.0/lx, 0.0, 0.0};
-    //     outVecFunsPtr[edgeID*3+0] = vec0[1]*vec1[2]-vec0[2]*vec1[1];
-    //     outVecFunsPtr[edgeID*3+1] = vec0[2]*vec1[0]-vec0[0]*vec1[2];
-    //     outVecFunsPtr[edgeID*3+2] = vec0[0]*vec1[1]-vec0[1]*vec1[0];
-    // }
-    // for (int edgeID=4;edgeID<=8-1;edgeID++){
-    //     naturalCoord[0]=OcTreeCell::xi[edgeID];
-    //     naturalCoord[1]=OcTreeCell::eta[edgeID];
-    //     naturalCoord[2]=OcTreeCell::zeta[edgeID];
-    //     double vec0[] = {0.125*2.0/lx*(naturalCoord[0]+ naturalCoord[0]*naturalCoord[2]*zeta),
-    //                     0.125*0.0,
-    //                     0.125*2.0/lz*(naturalCoord[2]+ naturalCoord[0]*naturalCoord[2]*xi)};
-    //     double vec1[] = {0.0, 2.0/ly, 0.0};
-    //     outVecFunsPtr[edgeID*3+0] = vec0[1]*vec1[2]-vec0[2]*vec1[1];
-    //     outVecFunsPtr[edgeID*3+1] = vec0[2]*vec1[0]-vec0[0]*vec1[2];
-    //     outVecFunsPtr[edgeID*3+2] = vec0[0]*vec1[1]-vec0[1]*vec1[0];
-    // }
-    // for (int edgeID=8;edgeID<=12-1;edgeID++){
-    //     naturalCoord[0]=OcTreeCell::xi[edgeID];
-    //     naturalCoord[1]=OcTreeCell::eta[edgeID];
-    //     naturalCoord[2]=OcTreeCell::zeta[edgeID];
-    //     double vec0[] = {0.125*2.0/lx*(naturalCoord[0]+ naturalCoord[0]*naturalCoord[1]*eta),
-    //                     0.125*2.0/ly*(naturalCoord[1]+ naturalCoord[0]*naturalCoord[1]*xi),
-    //                     0.125*0.0};
-    //     double vec1[] = {0.0, 0.0, 2.0/lz};
-    //     outVecFunsPtr[edgeID*3+0] = vec0[1]*vec1[2]-vec0[2]*vec1[1];
-    //     outVecFunsPtr[edgeID*3+1] = vec0[2]*vec1[0]-vec0[0]*vec1[2];
-    //     outVecFunsPtr[edgeID*3+2] = vec0[0]*vec1[1]-vec0[1]*vec1[0];
-    // }
 }
 
 Octree::Octree(vec3 center,COMPLEX128_t metrial, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth): maxDepth(maxDepth), minDepth(minDepth) {
