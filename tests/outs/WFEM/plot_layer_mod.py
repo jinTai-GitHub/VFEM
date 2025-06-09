@@ -41,7 +41,7 @@ if __name__ == '__main__':
     df,(freqsNum, locNum, isContainE, isContainH) = readWFEMObsData(dataFile)
     EandH = np.array(isContainE + isContainH, dtype=np.int32)
     # python E:\code_jintai\VFEM\src\evalWFEM_primaryField.py -locFile E:\code_jintai\VFEM\tests\outs\WFEM\primaryFields_LayerMod01_write.csv -freq 1.0 -depth 0 1000 1500 -res 1e20 100 10 100 -src -500 500 -3000 -3000 0 0 1
-    src = [-0.5 , 0.5, 800, 800 , 968.5, 968.5]
+    src = [-0.5 , 0.5, 0, 0 , 968.5, 968.5]
     mom_src = 100.0
     freq = 0.5
     depth = [0, 1024, 1408, 1536]
