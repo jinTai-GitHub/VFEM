@@ -125,6 +125,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     assert(rank_ == 0 && "rank_ != 0 为主机节点, 不能调用solveHost, 而应该调用 solveWorker");
     assert(matU_.rows() == rhs_.rows() && "matU_.rows() != rhs_.rows()");
     assert(matU_.cols() == matVt_.rows() && "matU_.cols() != matVt_.rows()");
+    bool isOutPutLog=false;
     log(spdlog::level::info, "smwpp: 开始计算 init locals...");
     int task_data_type = SMWpp::TypeMapper<Scalar>();
     int task = SMWpp::MPI_TASK_SHIFT + task_data_type;
@@ -145,7 +146,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     MPI_Bcast(&groupsNum, 1, MPI_INT, 0, comm_);
     for (int i = 0; i < groupsNum; i++) {//求解
         nCols = (i<(groupsNum-1)) ? size_ : rhsAndU.cols() - i * size_;
-        log(spdlog::level::info,"smwpp: solve eq01 & eq02,   total cols:{}, groupsNum:{}/{}, cols:{}", rhsAndU.cols(), i+1,  groupsNum, nCols);
+        if(isOutPutLog) log(spdlog::level::info,"smwpp: solve eq01 & eq02,   total cols:{}, groupsNum:{}/{}, cols:{}", rhsAndU.cols(), i+1,  groupsNum, nCols);
         mumpsSolverPtr_->setRhs(Eigen::Map<ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix>(rhsAndU.data()+i*size_*rhsAndU.rows(), rhsAndU.rows(), nCols));
         bool isAllRight = mumpsSolverPtr_->solve();
         if(!isAllRight) log(spdlog::level::err, "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");

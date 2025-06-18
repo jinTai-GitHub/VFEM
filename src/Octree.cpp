@@ -1045,10 +1045,11 @@ void Octree::writeEdgeLoc(const std::string &filename)
     }
 }
 
-void Octree::locateCell(double *inLocPtr, uint64_t locLen, OcTreeCell *outCellPtr)
+void Octree::locateCell(double *inLocPtr, uint64_t locLen, OcTreeCell*& outCellPtr)
 {
     assert(locLen==3);
-    this->root->locateCell(inLocPtr,locLen, outCellPtr);
+    this->root->locateCell(inLocPtr, locLen, outCellPtr);
+    return;
 }
 
 void Octree::collectCells(std::vector<OcTreeCell *> &cellsVec, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
@@ -1137,4 +1138,21 @@ int isHexahedral(const std::array<BinEdge *, 12> &outerEdgePtr)
     if(outerEdgePtr[3]->endPtr!=outerEdgePtr[7]->endPtr) return 70;
     if(outerEdgePtr[3]->endPtr!=outerEdgePtr[11]->endPtr) return 71;
     return -1;
+}
+
+void Octree::subdividePoints(double* locPts, const uint64_t ptNum, const uint64_t ptDepth){
+    static std::shared_ptr<spdlog::logger> _logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+    for(uint64_t i = 0; i < ptNum; ++i){
+        OcTreeCell* leafCellPtr =nullptr;/*reset pointer*/
+        this->locateCell(locPts+i*3, 3, leafCellPtr);/*寻找该点在本octree中哪个*叶子*单元, 可能不在（nullptr）*/
+        if (leafCellPtr == nullptr) continue;/*不在本octree中，跳过*/
+        /*一个循环体，不停地剖分直到达到指定深度ptDepth*/
+        int startDepth = leafCellPtr->depth;
+        while(leafCellPtr->depth < ptDepth){/*如果*叶子*单元的深部没达到给定值，剖分该叶子单元*/
+            leafCellPtr->subdivide(this->maxDepth, this->minDepth);
+            leafCellPtr->locateCell(locPts+i*3, 3, leafCellPtr);/*寻找该点在本leafCellPtr中哪个*叶子*单元, 必定在*/
+            assert(leafCellPtr!=nullptr && "it should be a valid cell, as the point is in the cell");
+        }/*此时单元的深度应该达到要求了*/
+    }//end for pts
+    return;
 }

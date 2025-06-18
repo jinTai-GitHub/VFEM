@@ -146,9 +146,10 @@ class Octree{
     void subdivideBalanced();
     void subdivideWithMetralFunc(uint64_t MaxDepth, uint64_t innerDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace, const int& insideMinDepth=-1);
     void subdivideWithDepthConstraint(std::function<double(double, double, double)> depthOfLoc);
+    
     void saveToFile_csv(std::string filename);
 
-    void locateCell(double *inLocPtr, uint64_t locLen,OcTreeCell *outCellPtr);
+    void locateCell(double *inLocPtr, uint64_t locLen, OcTreeCell*& outCellPtr);
     void collectCells(std::vector<OcTreeCell*>& cellsVec, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max);
     void toVTKFile(const char *filename);
 
@@ -156,5 +157,6 @@ class Octree{
     void updateTotalLeafEdgeIndex();
     void setEdgeConstrainType(uint64_t edgeConstrainType);
     void writeEdgeLoc(const std::string& filename);
+    void subdividePoints(double* locPts, const uint64_t ptNum, const uint64_t ptDepth);
 };
 #endif

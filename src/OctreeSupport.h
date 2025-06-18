@@ -144,7 +144,7 @@ uint64_t neighborMortonCode(uint64_t xyzCode, const uint64_t &depth){
 /// @param currentCode 
 /// @param depth 
 /// @param assignedCodetrs 
-/// @param inOrder 为true时，返回的6个相邻单元按顺序排列{LEFT=0, RIGHT, FRONT, BACK, BOTTOM, TOP}
+/// @param inOrder 为true时，返回的6个相邻单元按顺序排列左边的邻居0，右边的邻居1...{LEFT=0, RIGHT, FRONT, BACK, BOTTOM, TOP}
 void assignNeighborMortonCode(const uint64_t &currentCode, const uint64_t &depth, uint64_t* assignedCodetrs, bool inOrder){   //赋值相同深度的6个相邻单元assignedCodetrs（x同胞，y同胞，z同胞，x邻居，y邻居，z邻居）
 //如果返回值等于输入值，说明没有邻居，在单元边缘
     uint64_t xCode, yCode, zCode;

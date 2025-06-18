@@ -176,8 +176,12 @@ class OctreeVFEMmpi: public Octree{
     void evalMatrixL_Freq_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::MatrixXi& receFieldsWFEM, const Eigen::VectorXd &freqsWFEM, Eigen::MatrixXcd &matLfreqWFEM);
     void evalMatrixL_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matLWFEM, const Eigen::SparseMatrix<double> &matLLocWFEM, const Eigen::VectorXcd &matLfreqWFEM_col);
     void simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjoint);
+    void simulation_WFEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = ""); /*只正演，并且保存数据到指定路径*/
+    void genJacobi_WFEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = "");/*从指定路径获取mumps状态，进行伴随正演获取jacobi矩阵*/
     /*将模型单元分组，在各个节点上生成mats_CMCt*/
     void genDistributedMats_CMCt(const MPI_Comm& comm);
     void evalDistributedJacobian(Eigen::MatrixXcd& jacobian_Hostout, const Eigen::MatrixXcd& matVt_cols, const MPI_Comm& comm, const double& frequency, const Eigen::VectorXcd& Ep_plus_Es);
+    
+    void genConstraintWm(std::vector<Eigen::SparseMatrix<double>> &modelConstraints);
 };
 #endif

@@ -48,10 +48,10 @@ template <> struct MumpsTypes<std::complex<float>> {
     static constexpr MPI_Datatype mpi_type = MPI_COMPLEX;};
 
 
-enum class JOB : int {INIT = -1, END = -2, ANALYSIS=1, FACTORLIZE=2, SOLVE=3};// 作业指令
-#define USE_COMM_WORLD -987654
-#define JOB_INIT static_cast<int>(JOB::INIT) //处理遗留代码
-#define JOB_END static_cast<int>(JOB::END)//处理遗留代码
+enum class JOB : int {INIT = -1, END = -2, ANALYSIS=1, FACTORLIZE=2, SOLVE=3, SAVE=7, RESTORE=8, REMOVE=-3};// 作业指令
+// #define USE_COMM_WORLD -987654
+// #define JOB_INIT static_cast<int>(JOB::INIT) //处理遗留代码
+// #define JOB_END static_cast<int>(JOB::END)//处理遗留代码
 
 // 控制参数访问器
 class IcntlAccessor {
@@ -100,7 +100,7 @@ public:
     explicit ParallelMumpsSolver(const MPI_Comm &COMM, const int &SYM=2, const int &PAR = 1);
 
     ~ParallelMumpsSolver();
-    void initialize_mumps(const MPI_Comm &COMM, const int &SYM, const int &PAR);//初始化MUMPS
+    void initialize_mumps(const MPI_Comm &COMM, const int &SYM=2, const int &PAR= 1);//初始化MUMPS
     //移动语义初始化
     ParallelMumpsSolver(ParallelMumpsSolver&&) = default;
     ParallelMumpsSolver& operator=(ParallelMumpsSolver&&) = default;
@@ -128,6 +128,9 @@ public:
     // 分布式稀疏向量输入(未测试)
     // void setRhsDistributed(EigenSparseVector& rhs);
 
+    void saveState(const std::string &save_dir, const std::string &save_prefix);/*保存mumps状态*/
+    void restoreState(const std::string &save_dir, const std::string &save_prefix); /*读取mumps状态，但是需要重新设置Matrix, rhs*/
+    void removeState();/*删除save_dir/save_prefix的哪些mumps状态*/
     // --------------------------
     // 求解控制
     // --------------------------
@@ -138,17 +141,14 @@ public:
     bool solve();
 
     // --------------------------
-    // 结果获取（返回Eigen对象）
+    // 信息,结果获取
     // --------------------------
-    // 检查求解是否成功
-    // bool isSuccessful() const;
-    // 获取错误信息（若失败）
-    // std::string getErrorInfo() const;
+
 
 private:
     // MUMPS控制结构体
+    MUMPSpp::IcntlAccessor icntl; // MUMPS控制参数访问器
     MUMPS_STRUC mumps_struct_;
-    MUMPSpp::IcntlAccessor icntl;
     MPI_Comm mpi_comm_;
     int my_rank_, nprocs_, ierr_=0, mpiInit_=false;//MPI进程号和总进程数
     bool is_initialized_ = false, is_analyzed_ = false, is_factorized_ = false, is_solved_ = false; //是否已经初始化了MUMPS实例
@@ -236,11 +236,6 @@ inline void ParallelMumpsSolver<Scalar>::setMatrix(const ParallelMumpsSolver<Sca
     mumps_struct_.jcn = col_indices_.data();
     mumps_struct_.a = reinterpret_cast<mumps_data_type*>(values_.data()); // MUMPS需要它自己类型的指针，所以需要转换
 
-    // this->log(spdlog::level::info, "Matrix set with {} or {} non-zeros, {} rows, {} columns",
-    // values_.size(), mat.nonZeros(), mat.rows(), mat.cols());
-    // this->log(spdlog::level::info, "irn_last={}, jcn_last={}, a_last={}", mumps_struct_.irn[mumps_struct_.nnz-1], mumps_struct_.jcn[mumps_struct_.nnz-1], mumps_struct_.a[mumps_struct_.nnz-1]);
-
-    // this->log(spdlog::level::info, "Matrix set with {} non-zeros", values_.size());
     return;
 }
 
@@ -311,8 +306,74 @@ inline void ParallelMumpsSolver<Scalar>::setSpRhs(EigenSparseMatrix& rhs_in, Eig
     mumps_struct_.rhs_sparse = reinterpret_cast<mumps_data_type*>(rhs_sparse_datas_.data()); //每列非零元素值
     mumps_struct_.irhs_sparse = irhs_sparse_datas.data(); //每列非零元素行号
     mumps_struct_.irhs_ptr = irhs_ptr_datas.data(); //每列起始位置
+    /*因为输出是稠密矩阵，所以需要想稠密rhs输入一样输入参数nrhs，lrhs, rhs*/
     mumps_struct_.rhs  = reinterpret_cast<mumps_data_type*>(rhs_out.data()); //指向求解后输出的向量X
+    mumps_struct_.nrhs = rhs_out.cols(); //待求解的右端向量个数
+    mumps_struct_.lrhs = rhs_out.rows(); //每个右端向量的长度
     return;
+}
+
+template <typename Scalar>
+inline void ParallelMumpsSolver<Scalar>::saveState(const std::string &save_dir, const std::string &save_prefix){
+    /*需要全部节点都call这个job*/
+    if (my_rank_==0){/*只有host的文件路径靠谱，打算把他们发送到全部节点*/
+        strcpy(mumps_struct_.save_prefix, save_prefix.c_str());
+        strcpy(mumps_struct_.save_dir, save_dir.c_str());
+    }
+    MPI_Bcast(mumps_struct_.save_dir, 1024, MPI_CHAR, 0, MPI_COMM_WORLD);//广播路径
+    MPI_Bcast(mumps_struct_.save_prefix, 256, MPI_CHAR, 0, MPI_COMM_WORLD);//广播路径
+
+    /*检查文件夹是否存在并创建*/
+    std::filesystem::path save_dir_path(mumps_struct_.save_dir);
+    if (!std::filesystem::exists(save_dir_path)) std::filesystem::create_directories(save_dir_path);
+    /*检查该文件夹下，是否已经有需要存储的文件并删除，save_prefix_myid.mumps && save_prefix_myid.info */
+    std::string savePrefixStr = mumps_struct_.save_prefix;
+    std::filesystem::path mumps_file = save_dir_path / ( savePrefixStr + "_"+std::to_string(my_rank_) + ".mumps");
+    std::filesystem::path info_file = save_dir_path / (savePrefixStr + "_"+std::to_string(my_rank_) + ".info");
+    if (std::filesystem::exists(mumps_file)) std::filesystem::remove(mumps_file);
+    if (std::filesystem::exists(info_file)) std::filesystem::remove(info_file);
+    
+    /*检查现在是否是核外模式,留下核外模式的文件*/
+    if (my_rank_ == 0 && this->icntl[22] == 1) {
+        this->log(spdlog::level::info, "JOB 7: Out-of-core files will not be delete.");
+        this->icntl[34] =1; // 1: do not delete files, default is 0, means delete files
+        /*核外模型要不要考虑也检查并删除呢？*/
+    }
+
+    mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::SAVE); // 7: save features to disk
+    MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
+    assert(checkJOBstate() && "Error: save state failed");
+}
+
+template <typename Scalar>
+inline void ParallelMumpsSolver<Scalar>::restoreState(const std::string &save_dir, const std::string &save_prefix){
+    /*需要全部节点都call这个job*/
+    if (my_rank_==0){/*只有host的文件路径靠谱，打算把他们发送到全部节点*/
+        strcpy(mumps_struct_.save_prefix, save_prefix.c_str());
+        strcpy(mumps_struct_.save_dir, save_dir.c_str());
+    }
+    MPI_Bcast(mumps_struct_.save_dir, 1024, MPI_CHAR, 0, MPI_COMM_WORLD);//广播路径
+    MPI_Bcast(mumps_struct_.save_prefix, 256, MPI_CHAR, 0, MPI_COMM_WORLD);//广播路径
+
+    /*在读取之前没有设置信息输出状态，设置一下，忽略掉不重要的加载时信息*/
+    this->icntl[1]=-1; //<=0 : no printing 6:
+    this->icntl[2]=-1; //<=0 : no printing
+    this->icntl[3]=-1; //<=0 : no printing
+    this->icntl[4]= 1;//infomation output intel 1~4, 1:only Error, 4:all, default is 2
+
+    mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::RESTORE); // 8: restore features from disk
+    MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
+    assert(checkJOBstate() && "Error: restore state failed");
+    /*不会读取 input matrix, right-hand-side-vectors, Scaling arrays*/
+    this->is_analyzed_= true;
+    this->is_factorized_ = true;
+}
+
+template <typename Scalar>
+inline void ParallelMumpsSolver<Scalar>::removeState(){
+    mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::REMOVE); // 9: delete features from disk
+    MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
+    assert(checkJOBstate() && "Error: remove state failed");
 }
 
 template <typename Scalar>
@@ -360,10 +421,10 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
         MPI_Bcast(mumps_struct_.ooc_prefix, 256, MPI_CHAR, 0, MPI_COMM_WORLD);//广播，只在主进程上设置矩阵
     }
 
-    this->icntl[1]=6; //<=0 : no printing 6:
+    this->icntl[1]=-1; //<=0 : no printing 6:
     this->icntl[2]=-1; //<=0 : no printing
     this->icntl[3]=-1; //<=0 : no printing
-    this->icntl[4]=4;//infomation output intel 1~4
+    this->icntl[4]= 1;//infomation output intel 1~4, 1:only Error, 4:all, default is 2
 
     this->icntl[5]=0; //(default)assembled format. input Matrix is assembled
     this->icntl[18]=0; //the input matrix is centralized on the host
@@ -396,15 +457,11 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
 
 template <typename Scalar>
 inline bool ParallelMumpsSolver<Scalar>::solve(){
-    assert(this->is_analyzed_ && this->is_factorized_); // 分析、分解阶段必须成功
+    assert(this->is_analyzed_ && this->is_factorized_ && "MUMPS analyze or factorize failed"); // 分析、分解阶段必须成功
     mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::SOLVE);
     MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
     this->is_solved_ = this->checkJOBstate();
-    if (!this->is_solved_) {
-        if (my_rank_ == 0) this->log(spdlog::level::err, "MUMPS: (job {}, PROC {}) ERROR RETURN: INFOG(1)= {}, INFOG(2)= {}", mumps_struct_.job, my_rank_, mumps_struct_.infog[0], mumps_struct_.infog[1]);
-        assert(this->is_solved_); // 解算阶段必须成功
-        return false;
-    }
+    assert(this->is_solved_ && "MUMPS solve failed"); // 解算阶段必须成功
     return true;
 }
 

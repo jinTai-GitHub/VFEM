@@ -224,16 +224,15 @@ public:
     {
         // Check the value of step
         if (step <= Scalar(0)){
-            _logger->info("LinSearch: Bracketing Phase :'step' must be positive");
-            throw std::invalid_argument("'step' must be positive");
+            _logger->error("LinSearch: 初始步长必须为正!!");
+            // throw std::invalid_argument("'step' must be positive");
         }
 
         if (param.linesearch != LINE_SEARCH_TERMINATION_CONDITION::LINESEARCH_BACKTRACKING_STRONG_WOLFE){
-            _logger->info("LinSearch: Bracketing Phase :'param.linesearch' must be 'LINESEARCH_BACKTRACKING_STRONG_WOLFE' for LineSearchNocedalWright");
-            throw std::invalid_argument("'param.linesearch' must be 'LINESEARCH_BACKTRACKING_STRONG_WOLFE' for LineSearchNocedalWright");
+            _logger->error("LinSearch: 只能为wolfe准则..");
+            // throw std::invalid_argument("'param.linesearch' must be 'LINESEARCH_BACKTRACKING_STRONG_WOLFE' for LineSearchNocedalWright");
         }
             
-
         // To make this implementation more similar to the other line search
         // methods in LBFGSpp, the symbol names from the literature
         // ("Numerical Optimizations") have been changed.
@@ -253,15 +252,15 @@ public:
         // Make sure d points to a descent direction
         if (dg_init > Scalar(0)) //梯度方向必须为负数
         {
-            _logger->info("LinSearch: Bracketing Phase :the moving direction increases the objective function value");
-            throw std::logic_error("the moving direction increases the objective function value");
+            _logger->error("LinSearch: Bracketing 扩张搜索:ERROR. 初始梯度大于0!!!");
+            // throw std::logic_error("the moving direction increases the objective function value");
         }
         const Scalar test_decr = param.ftol * dg_init,  // Sufficient decrease  线搜索必须在这个曲线下
             test_curv = -param.wolfe * dg_init;         // Curvature 步长处的斜率要求要大于这个值， 负号是为了把这个数值转为正的。后续直接比较斜率绝对值小于这个值即可
 
         // Ends of the line search range (step_lo > step_hi is allowed)
         // We can also define dg_hi, but it will never be used
-        Scalar step_hi, fx_hi;
+        Scalar step_hi=1e20, fx_hi;
         Scalar step_lo = Scalar(0), fx_lo = fx_init, dg_lo = dg_init;
         // We also need to save x and grad for step=step_lo, since we want to return the best
         // step size along the path when strong Wolfe condition is not met
@@ -282,19 +281,19 @@ public:
         int iter = 0;
         for (;;)
         {
-            _logger->info("LinSearch: Bracketing Phase evaluate: iter:{}, fx and dg at step:{}, xp.size()={}, drt.size()={}", iter, step, xp.size(), drt.size());
+            _logger->info("LinSearch: Bracketing 扩张搜索:iter:{:4d}, step:{:.4f}, loAndhi: ({:.4f},{:.4f})", iter, step, step_lo, step_hi);
             // Evaluate the current step size
             x.noalias() = xp + step * drt;
-            fx = f(x, grad);
-            dg = drt.dot(grad);
-            _logger->info("LinSearch: Bracketing Phase finished: iter:{}, step:{}, fx:{:.4e}, dg:{:.4e}", iter, step, fx, dg);
-
+            fx = f(x);
+            _logger->info("LinSearch: Bracketing 扩张搜索:iter:{:4d}, fx:{:.6e}, step:{:.4f}, loAndhi: ({:.4f},{:.4f})", iter, fx, step, step_lo, step_hi);
             // Test the sufficient decrease condition
             if (fx - fx_init > step * test_decr || (Scalar(0) < step_lo && fx >= fx_lo))
-            {//不满足条件 Armijo condition或者 || 不满足条件, 目标函数变大了
+            {//不满足条件 Armijo condition或者 || 不是第一次迭代并且这次目标函数比上次变大了
                 // Case (1) and (2)
-                if (fx - fx_init > step * test_decr ) _logger->info("LinSearch: Bracketing Phase Exit. 不满足Armijo.       not satisfy Armijo condition", iter, step, fx, dg);
-                if (Scalar(0) < step_lo && fx >= fx_lo) _logger->info("LinSearch: Bracketing Phase Exit. fx 大于前一个 fx.   fx is larger than previous fx", iter, step, fx, dg);
+                if (fx - fx_init > step * test_decr ) 
+                    _logger->info("LinSearch: Bracketing 扩张搜索: 退出 exit. 不满足Armijo. fx:{:.6e} 大于 fx0:{:.6e}+step:{:.4f} * test_decr:{:.6e}", fx, fx_init, step, test_decr);
+                if (Scalar(0) < step_lo && fx >= fx_lo) 
+                    _logger->info("LinSearch: Bracketing 扩张搜索: 退出 exit. fx大于前一个fx. fx:{:.6e}> fx_lo:{:.6e}", fx, fx_lo);
                 step_hi = step;
                 fx_hi = fx;
                 // dg_hi = dg;
@@ -303,12 +302,15 @@ public:
             // If reaching here, then the sufficient decrease condition is satisfied
 
             // Test the curvature condition
+            f.computeGradient(grad);
+            dg = drt.dot(grad);
+            _logger->info("LinSearch: Bracketing 扩张搜索:iter:{:4d}, fx:{:.6e}, fx0:{:.6e} dg:{:.6e}, c2*dg0:{:.6e}", iter, fx, fx_init, dg, test_curv);
             if (std::abs(dg) <= test_curv) {//强worlf 条件
-                _logger->info("LinSearch: find x satisfy strong Wolfe condition: iter:{}, step:{}, xNorm:{:.6e}, fx:{:.4e}, dg:{:.4e}", iter, step, x.norm(), fx, dg);
-                _logger->info("LinSearch: Bracketing Phase Exit. move to new point. iter:{}, step:{}, x.Norm:{:.6e} ==>{:.6e}", iter, step, xp.norm(), x.norm());
+                _logger->info("LinSearch: Bracketing 扩张搜索:exit. 找到满足强wolfe条件. step:{:.4f}, fx:{:.6e}, dg:{:.6e}", step, fx, dg);
                 return true;  // Case (4)
             }
 
+            _logger->info("LinSearch: Bracketing 扩张搜索:更新迭代参数. step_lo to step, step_hi to step_lo...");
             step_hi = step_lo; // 这里 step_hi 是上一步的值(here)，或者一个更大的值，不满足amijo准则 case (1),(2)
             fx_hi = fx_lo;
             // dg_hi = dg_lo;
@@ -320,7 +322,7 @@ public:
             grad_lo.swap(grad);
 
             if (dg >= Scalar(0)) {
-                _logger->info("LinSearch: Bracketing Phase Exit. dg 大于0. dg is larger than 0 : {:.4e}",dg);
+                _logger->info("LinSearch: Bracketing 扩张搜索:exit. dg 大于0. step:{:.4f}, fx:{:.6e}, dg:{:.6e}", step, fx, dg);
                 break;  // Case (3) 
             }/// 这里break 跳出循环，进入zoom phase, 在 （step_hi, step_lo）中寻找满足条件的步长, 两个反了
                 
@@ -334,12 +336,11 @@ public:
             if (iter >= param.max_linesearch)
             {
                 // throw std::runtime_error("the line search routine reached the maximum number of iterations");
-                _logger->warn("LinSearch: Bracketing Phase Exit. 达到最大迭代次数. Reached max_iter:{}, step:{}, fx:{:.4e}, dg:{:.4e}", iter, step, fx, dg);
+                _logger->warn("LinSearch: Bracketing 扩张搜索:达到最大迭代次数.返回step_lo. iter:{:4d}, step:{:.4f}, fx:{:.6e}, dg:{:.6e}", iter, step, fx, dg);
                 // At this point we can guarantee that {step, fx, dg}=={step, fx, dg}_lo
                 // But we need to move {x, grad}_lo back before returning
                 x.swap(x_lo);// 达到了最大线收索次数，直接返回当前步长，不进入zoom phase了
                 grad.swap(grad_lo);
-                _logger->info("LinSearch: Bracketing Phase Exit. move to new point. iter:{}, step:{}, x.Norm:{:.6e} ==>{:.6e}", iter, step, xp.norm(), x.norm());
                 return true;
             }
 
@@ -367,14 +368,15 @@ public:
             // Use {fx_lo, fx_hi, dg_lo} to make a quadratic interpolation of
             // the function, and the fitted quadratic function is used to
             // estimate the minimum
-            _logger->info("LinSearch: Zoom Phase. 插值寻找step...");
+            _logger->warn("LinSearch: Zoom Phase 插值搜索: iter:{:4d}, step:{:.4f} in ({:.4f},{:.4f})", iter, step, step_lo, step_hi);
+            _logger->warn("LinSearch: Zoom Phase 插值搜索: iter:{:4d}, lo:step:{:.4f}, fx:{:.6e}, dg:{:.6e}",iter, step_lo, fx_lo, dg_lo);
+            _logger->warn("LinSearch: Zoom Phase 插值搜索: iter:{:4d}, hi:step:{:.4f}, fx:{:.6e}",iter, step_hi, fx_hi);
             step = quad_interp(step_lo, step_hi, fx_lo, fx_hi, dg_lo);
-            _logger->info("LinSearch: Zoom Phase.   new state: iter:{}, step:{}, fx:{:.4e}, dg:{:.4e}", iter, step, fx, dg);
+            _logger->info("LinSearch: Zoom Phase 插值搜索: iter:{:4d}, new step:{:.4f}",iter, step);
             // Evaluate the current step size
             x.noalias() = xp + step * drt;
-            fx = f(x, grad);
-            dg = drt.dot(grad);
-
+            fx = f(x);
+            _logger->info("LinSearch: Zoom Phase 插值搜索: iter:{:4d}, step:{:.4f}, fx:{:.6e}",iter, step, fx);
             // Test the sufficient decrease condition
             if (fx - fx_init > step * test_decr || fx >= fx_lo)
             {//新的点仍然不满足 amijo 准则，新的值赋值给step_hi
@@ -382,45 +384,52 @@ public:
                     _logger->error("LinSearch: Zoom Phase: the line search routine failed, possibly due to insufficient numeric precision");
                     // throw std::runtime_error("the line search routine failed, possibly due to insufficient numeric precision");
                     return false;
-                }   
-                _logger->info("LinSearch: Zoom Phase. 不满足Armijo? {}. fx:{:.4e}, fx_init:{:.4e}, step:{}, test_decr:{:.4e} ",fx - fx_init > step * test_decr, fx, fx_init, step, test_decr);
-                _logger->info("LinSearch: Zoom Phase. fx >= fx_lo? {}. fx:{:.4e}, fx_lo:{:.4e}, step:{}",fx >= fx_lo, fx, fx_lo, step);
+                }
+                if(fx - fx_init > step * test_decr ) 
+                _logger->info("LinSearch: Zoom Phase 插值搜索: 不满足Armijo. step:{:.4f}, fx:{:.6e}, fx0:{:.6e}, step*test_decr:{:.6e}", step, fx, fx_init, step * test_decr);
+                if(fx >= fx_lo)
+                _logger->info("LinSearch: Zoom Phase 插值搜索: 比step_lo还大. step:{:.4f}, fx:{:.6e}, fx_lo:{:.6e}", step, fx, fx_lo);
+                _logger->info("LinSearch: Zoom Phase 插值搜索: 缩小区间. ({:.4f},{:.4f}) ==> ({:.4f},{:.4f})",step_lo, step_hi, step_lo, step);
                 step_hi = step;
                 fx_hi = fx;
                 // dg_hi = dg;
-            }
-            else
-            {//满足 sufficient decrease condition
-                // Test the curvature condition
+            }else{//满足 sufficient decrease condition，Test the curvature condition
+                
+                
+                f.computeGradient(grad);
+                dg = drt.dot(grad);
+                _logger->info("LinSearch: Zoom Phase 插值搜索:iter:{:4d}, fx_lo:{:.6e}, fx:{:.6e}, dg:{:.6e}, dg_lo:{:.6e}, test_curv:{:.6e}", iter, fx_lo, fx, dg, dg_lo, test_curv);
+
                 if (std::abs(dg) <= test_curv) {//满足curvature condition
-                    _logger->info("LinSearch: Zoom Phase: find x satisfy strong Wolfe condition: iter:{}, step:{}, fx:{:.4e}, dg:{:.4e}", iter, step, fx, dg);
-                    _logger->info("LinSearch: Zoom phase Exit. move to new point. iter:{}, step:{}, x.Norm:{:.6e} ==>{:.6e}", iter, step, xp.norm(), x.norm());
+                    _logger->info("LinSearch: Zoom Phase 插值搜索:exit. 找到满足强wolfe条件.iter:{:4d}, step:{:.4f}, fx:{:.6e}, dg:{:.6e}",iter, step, fx, dg);
                     return true; //直接返回，x,fx已经保存了
                 }
-
-                if (dg * (step_hi - step_lo) >= Scalar(0))
-                {// 无论，step_hi>step_lo 还是 step_hi<step_lo, dg*(d_step)>0 后更新hi到当前位置，都是在缩短区间。且不改变区间内函数趋势形态
-                    _logger->info("LinSearch: Zoom Phase: narrow range move step_hi, now: iter:{}, step_hi:{} ==> step_lo:{}, ", iter,step_hi, step_lo);
+                /*既然满足amojo条件，说明接下来 step_lo应该移动到这个点， step_lo需要梯度信息，进行插值，所以，计算梯度*/
+                /*step_lo 移动到step, 那么下次迭代的区间，还需要确定step_hi，取决于step最低点在哪个区间：
+                case 11.step_hi应该移动到step_lo, 下次迭代在 step_lo     ~   step(step_lo);
+                case 22.step_h 不移动，         下次迭代在 step(step_lo)~   step_hi*/
+                if (dg * (step_hi - step_lo) >= Scalar(0)){
+                    /*case 11, 最低点处于 step_lo~step之间，移动step_hi到step_lo, step_lo到step*/
+                    _logger->info("LinSearch: Zoom Phase 插值搜索: 区间调整, iter:{:4d}, step_hi:{:.4f} ==> step_lo:{:.4f}", iter, step_hi, step_lo);
                     step_hi = step_lo;
                     fx_hi = fx_lo;
                     // dg_hi = dg_lo;
                 }
 
                 if (step == step_lo){
-                    _logger->error("LinSearch: Zoom Phase: the line search routine failed, possibly due to insufficient numeric precision");
+                     _logger->error("LinSearch: Zoom Phase 插值失败: error, step==step_lo!!!,possibly due to insufficient numeric precision");
                     // throw std::runtime_error("LinSearch: Zoom Phase: the line search routine failed, possibly due to insufficient numeric precision");
                     return false;
                 }
                     
-                
                 // 显然，不更新step_hi,到了这里就应该更新step_lo了，
                 // step_lo仍然是满足aimijo准则的。
                 // If reaching here, then the current step satisfies sufficient decrease condition
-                _logger->info("LinSearch: Zoom Phase: narrow range move step_lo, now: iter:{}, step_lo:{} ==> step:{}, ", iter,step_lo, step);
+                _logger->info("LinSearch: Zoom Phase 插值搜索: 区间调整, iter:{:4d}, step_lo:{:.4f} ==> step:{:.4f}", iter, step_lo, step);
                 step_lo = step;
                 fx_lo = fx;
                 dg_lo = dg;
-                _logger->info("LinSearch: Zoom Phase: now step_range, iter:{}, step_lo:{} ==> step_hi:{}, ", iter,step_lo, step_hi);
+                _logger->info("LinSearch: Zoom Phase 插值搜索: 区间调整 新区间: ({:.4f} ,{:.4f})", step_lo, step_hi);
                 // Move x and grad to x_lo and grad_lo, respectively
                 x_lo.swap(x);
                 grad_lo.swap(grad);
@@ -436,7 +445,7 @@ public:
             {
                 // throw std::runtime_error("the line search routine reached the maximum number of iterations");
                 if (step_lo <= Scalar(0)){
-                    _logger->error("LinSearch: Zoom Phase: the line search routine failed, unable to sufficiently decrease the function value. step_lo:{:.4e}<=0", step_lo);
+                     _logger->info("LinSearch: Zoom Phase 插值搜索: ERROR, step_lo{:.4f}<=0", step_lo);
                     // throw std::runtime_error("the line search routine failed, unable to sufficiently decrease the function value");
                     return false;
                 }
@@ -444,11 +453,10 @@ public:
                 step = step_lo;
                 fx = fx_lo;
                 dg = dg_lo;
-                _logger->warn("LinSearch: Zoom phase Exit. 达到最大迭代次数. Reached max_iter:{}, step:{}, fx:{:.4e}, dg:{:.4e}", iter, step, fx, dg);
+                _logger->warn("LinSearch: Zoom Phase 插值搜索:达到最大迭代次数.返回step_lo. iter:{:4d}, step:{:.4f}, fx:{:.6e}, dg:{:.6e}", iter, step, fx, dg);
                 // Move {x, grad}_lo back
                 x.swap(x_lo);
                 grad.swap(grad_lo);
-                _logger->info("LinSearch: Zoom phase Exit. move to new point. iter:{}, step:{}, x.Norm:{:.6e} ==>{:.6e}", iter, step, xp.norm(), x.norm());
                 return true;
             }
         }
@@ -456,7 +464,4 @@ public:
 };//end class LinearSearch
 
 };
-
-
-
 #endif /* LinearSearch_hpp */

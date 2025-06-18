@@ -19,7 +19,8 @@ example/
 *.tmp
 # *.ipynb
 !.gitignore
-
+*.info
+*.mumps
 # Prerequisites
 *.d
 *.ilk
