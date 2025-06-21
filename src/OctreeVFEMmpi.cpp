@@ -1087,7 +1087,6 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
     this->matSystem_M_Model.data().squeeze();
     this->matSystem_M_Model_RHS.data().squeeze();
     
-
     //prepare parameters
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_matK;//adjoint
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_matM_notModel;//非模型单元
@@ -1100,18 +1099,20 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
     // triplet_matM_Model.reserve(reserveSize);
     // triplet_matM_notModel_RHS.reserve(reserveSize);
     // triplet_matM_Model_RHS.reserve(reserveSize);
-
     for(auto cellPtr: this->modCellsPtr){//模型单元
         this->pushBackTriplet(cellPtr, triplet_matK, triplet_matM_Model, triplet_matM_Model_RHS, isEvalTwoComponents);
     }//triplet_matK这里也会装填，但是只在  isEvalTwoComponents 时才会最终装填到matSystem_K中，否则是不会启用的。
     //如果只更新一部分(isEvalTwoComponents==false)的话 ，那么这里虽然也会装填，但是triplet_matK中的数据不会更新，如果更新就出问题了
 
+    if(rank==0){
+        this->logger->trace("assembleSystemMatrx_twoPart,02 sysRhsSize: {}, zipSize: {}, unZipSize: {}, totalLeafCellPtr size: {}",
+                            sysRhsSize, this->zipSize, this->unZipSize, this->totalLeafCellPtr.size());
+    }
     if(isEvalTwoComponents){//处理全部单元，就在基础上增加非模型单元
         for(auto cellPtr: this->nonModCellsPtr){
             this->pushBackTriplet(cellPtr, triplet_matK, triplet_matM_notModel, triplet_matM_notModel_RHS, isEvalTwoComponents);
         }
     }
-
 
     //矩阵设置元素
     if (isEvalTwoComponents){//非模型项目

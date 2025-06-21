@@ -173,7 +173,7 @@ int main(int argc, char *argv[]){
     physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     //init_Grid
 
-    double mayMods[6] = {-1024, 1024, -1024, 1024, 200, 1024};
+    double mayMods[6] = {-800, 800, -800, 800, 300, 1024};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;
@@ -290,7 +290,8 @@ int main(int argc, char *argv[]){
         XRef  = 0.01*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置参考模型,
         XInit = 0.02*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
         physicsPtr->octreeVFEM.getModel(XReal);
-        XRef.noalias() = 0.9*XReal+0.1*XRef;
+        XRef.noalias() = XReal;
+        // XInit.coeffRef(1000) -= 1e-5*XInit.coeff(1000);
         // XInit = 0.7*XReal+0.3*XRef;
 
         modelComp.resize(physicsPtr->octreeVFEM.modelSize, 3);
@@ -304,6 +305,9 @@ int main(int argc, char *argv[]){
         my_logger->info("设置反演参数...");
         logXinit = physicsPtr->octreeVFEM.EC2lnEC(XInit).real(); //这是反演中使用的模型
         logXref = physicsPtr->octreeVFEM.EC2lnEC(XRef).real(); //这是反演中使用的模型
+
+        my_logger->info("logXinit.size(): {}, logXinit[1000]: {:.10e}, xInit[1000]: {:.10e}", logXinit.size(), logXinit(1000), XInit(1000).real());
+        // logXinit.coeffRef(1000) += 1e-5*logXinit.coeff(1000); 
         //设置lambda
         physicsPtr->octreeVFEM.setlambda(1.0, 1.0, 1.0, 1.0);
         
@@ -347,7 +351,7 @@ int main(int argc, char *argv[]){
             int task;
             MPI_Status status;
             int root = 0;
-            int tagIcan = 0;
+          int tagIcan = 0;
             //等待任务
             MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
             if(rank==1) my_logger->info("rank {} receive task: {}", rank, task);
@@ -371,7 +375,7 @@ int main(int argc, char *argv[]){
             }//end if
             // if(rank==1) my_logger->info("rank {} task: {}, finished.", rank, task);
         }//end while (1)
-    }//endif
+    }//endif  
 
     if (rank == 0) {//终止其他节点的循环
         int tagForThem =0;

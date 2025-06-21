@@ -12,7 +12,9 @@ namespace logsNS{
         Logger() = default;
         ~Logger() = default;
         void set_logger(std::shared_ptr<spdlog::logger> logger) noexcept; // 设置日志器
+        void setLogger(std::shared_ptr<spdlog::logger> logger) noexcept; // 设置日志器
         std::shared_ptr<spdlog::logger> get_logger() noexcept; // 获取日志器
+        std::shared_ptr<spdlog::logger> getLogger() noexcept; // 获取日志器
         template <typename... Args>
         void log(spdlog::level::level_enum lvl, const char* fmt, Args&&... args); // 日志记录函数
         // --------------------------
@@ -27,8 +29,17 @@ inline void Logger::set_logger(std::shared_ptr<spdlog::logger> logger) noexcept{
     logger_ = std::move(logger);
 }
 
+inline void Logger::setLogger(std::shared_ptr<spdlog::logger> logger) noexcept{
+    logger_ = std::move(logger);
+}
+
 inline std::shared_ptr<spdlog::logger> Logger::get_logger() noexcept{
     return logger_;
+}
+
+inline std::shared_ptr<spdlog::logger> Logger::getLogger() noexcept
+{
+    return std::shared_ptr<spdlog::logger>();
 }
 
 template <typename... Args>

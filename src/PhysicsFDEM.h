@@ -113,13 +113,25 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
     Eigen::MatrixXcd matJacobiComplex(yObsSize, modelSize);
     octreeVFEM.getJacobiWFEM(matJacobiComplex);
     Eigen::VectorXcd vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
-    matJacobiComplex.noalias() = matJacobiComplex*vec_EC_partial_lnEC.asDiagonal();
+
+
+
+    // matJacobiComplex.noalias() = matJacobiComplex*vec_EC_partial_lnEC.asDiagonal();/*计算雅可比矩阵对数电导率的偏导数，记得到时候改回来*/
 
     ///Jacobi Matrix
     jacobianOut.resize(yObsSize*2, modelSize);
     jacobianOut.setZero();
     jacobianOut.block(0, 0, yObsSize, modelSize) = matJacobiComplex.real();
     jacobianOut.block(yObsSize, 0, yObsSize, modelSize) = matJacobiComplex.imag();
+
+    std::filesystem::path outFile("./outs/WFEM");
+    if (!std::filesystem::exists(outFile)) std::filesystem::create_directories(outFile);
+    std::filesystem::path pathFile = outFile / "outJacobi.txt";
+    std::ofstream file2(pathFile.string(), std::ios::out);
+    file2 << jacobianOut;
+    file2.close();
+    
+    return;
 }
 
 template <GeophysicsInversion::InversionScalar Scalar>

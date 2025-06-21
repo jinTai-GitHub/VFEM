@@ -157,7 +157,7 @@ public:
     // 并行计算支持
     // void setParallelExecutor(std::function<void(std::function<void()>)> executor);
     // 日志记录接口
-private:
+// private:
     std::shared_ptr<InversionConfig<Scalar>> config_;
     InversionResult<Scalar> result_;
     std::shared_ptr<PhysicsStrategy<Scalar>> forwardModel_;//物理场计算策略
@@ -206,19 +206,22 @@ inline bool Utils::isOrthogonal(const EigenDenseVector<Scalar>& updateDirection,
 template <InversionScalar Scalar>
 inline auto Utils::calculateAngleCos(const EigenDenseVector<Scalar>& a, const EigenDenseVector<Scalar>& b){
     // 计算 Hermitian 内积（自动处理复数共轭）
-    auto logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+    // auto logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     const auto inner_product = a.dot(b);
     const auto norm_a = a.norm();
     const auto norm_b = b.norm();
     if (std::isinf(norm_a) || std::isinf(norm_b)) {
-        logger->error("向量a或向量b的模长为无穷大, 无法计算夹角");
+        // logger->error("向量a或向量b的模长为无穷大, 无法计算夹角");
+        throw std::invalid_argument("向量a或向量b的模长为无穷大, 无法计算夹角");
     }
     if (std::isnan(norm_a) || std::isnan(norm_b)) {
-        logger->error("向量a或向量b的模长为NaN, 无法计算夹角");
+        // logger->error("向量a或向量b的模长为NaN, 无法计算夹角");
+        throw std::invalid_argument("向量a或向量b的模长为NaN, 无法计算夹角");
     }
     if (std::abs(norm_a) < std::numeric_limits<Scalar>::epsilon()
         ||std::abs(norm_b) < std::numeric_limits<Scalar>::epsilon()) {
-            logger->error("向量a或向量b的模长接近于零, 无法计算夹角");
+            // logger->error("向量a或向量b的模长接近于零, 无法计算夹角");
+            throw std::invalid_argument("向量a或向量b的模长接近于零, 无法计算夹角");
             return 0.0; // 零向量与任何向量的夹角都是 0
         }
     return std::abs(inner_product) / (norm_a * norm_b); // 计算夹角的余弦值（取绝对值）
@@ -297,6 +300,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
             //调用forwardModel_指向对象的operator()函数
             (*forwardModel_)(result_.currentModel, result_.currentPreds);/*计算预测值*/
             (*forwardModel_).computeJacobian(result_.jacobian);/*计算雅可比矩阵*/
+
             reguStrategy_->initialize(config_, result_.jacobian);//初始化正则化因子
             result_.currentResidual = result_.currentPreds - config_->observations; //计算初始残差
         }else if (result_.linearSearchSuccess){
@@ -312,6 +316,20 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         log(spdlog::level::info, "计算新的反演参数");/*lambda更新了，所以要更新目标函数和梯度*/
         result_.currentObjective = 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm() + reguStrategy_->computeObjective(config_, result_.currentModel);
         result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*result_.currentResidual;
+
+// 对logX 测试
+// 数据拟合项函数值：6.416695487163897e+10,目对1000号单元的梯度: 4.967962e+11, 单元X=-3.943114e+00
+// 数据拟合项函数值：6.415242369560726e+10,目对1000号单元的梯度: 2.629949e+11, 单元X=-3.982545e+00
+// 数据拟合项函数值：6.416694014541554e+10,目对1000号单元的梯度: 4.965542e+11, 单元X=-3.943153e+00
+// 计算出来的差分：3.775955e+08，3.685216e+08，3.685126e+08
+// 说明差分之间算出来的差距非常小，但是梯度算出来却非常大，可能梯度算错了
+
+// 对X测试
+// 数据拟合项函数值：6.416695487173376e+10,目对1000号单元的梯度: 2.665411e+13, 单元X=-3.943114e+00, xInit[1000]: 2.0000000000e-02
+// 数据拟合项函数值：6.416695887908796e+10,目对1000号单元的梯度: 2.665736e+13, 单元X=-3.943103e+00, xInit[1000]: 2.0000200000e-02
+// 数据拟合项函数值：6.416695086421186e+10,目对1000号单元的梯度: 2.665084e+13, 单元X=-3.943124e+00, xInit[1000]: 1.9999800000e-02
+// 计算出来的差分：2.003677e+10, 2.003761e+10, 2.003719e+10
+        log(spdlog::level::info, "数据拟合项函数值：{:.15e},目对1000号单元的梯度: {:.6e}, 单元X={:.6e}", 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm(), result_.currentGradient(1000), result_.currentModel(1000));
         result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
         result_.currentRMS = (config_->observationWeights*result_.currentResidual).norm() / config_->observations.size();
 
@@ -333,7 +351,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         //收敛测试
         if (std::abs(result_.currentRMS ) < 1.0+config_->RMS_threshold ) {
             log(spdlog::level::info, "Convergence reached at iteration {}, RMS={:.6e}, RMS_threshold={:.3e}", iter, result_.currentRMS, 1.0+config_->RMS_threshold);
-            // break;
+            // break; /*收敛测试通过，跳出循环*/
         }else{
             log(spdlog::level::info, "Convergence not reached at iteration {}, RMS={:.6e}, RMS_threshold={:.3e}", iter, result_.currentRMS, 1.0+config_->RMS_threshold );
         }//end if 收敛测试

@@ -126,7 +126,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     assert(matU_.rows() == rhs_.rows() && "matU_.rows() != rhs_.rows()");
     assert(matU_.cols() == matVt_.rows() && "matU_.cols() != matVt_.rows()");
     bool isOutPutLog=false;
-    log(spdlog::level::info, "smwpp: 开始计算 init locals...");
+    if(isOutPutLog) log(spdlog::level::info, "smwpp: 开始计算 init locals...");
     int task_data_type = SMWpp::TypeMapper<Scalar>();
     int task = SMWpp::MPI_TASK_SHIFT + task_data_type;
     //广播任务
@@ -135,6 +135,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     MPI_Bcast(&MUMPS_PAR_, 1, MPI_INT, 0, comm_);//通知其他节点 MUMPS_PAR_
     MPI_Bcast(&MUMPS_SYM_, 1, MPI_INT, 0, comm_);//通知其他节点 MUMPS_SYM_
     mumpsSolverPtr_ = std::make_shared<MUMPSpp::ParallelMumpsSolver<Scalar>>(comm_, MUMPS_SYM_,MUMPS_PAR_);
+    mumpsSolverPtr_->setLogger(this->logger_);
     //eq01 and eq02
     ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix rhsAndU = ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix(rhs_.rows(), rhs_.cols() + matU_.cols());
     rhsAndU << rhs_, matU_;
@@ -184,7 +185,6 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
 template <SupportedScalar Scaler>
 void handle_solver(MPI_Comm comm) {
     SMWpp::ShermanMorrisonWoodburySolver<Scaler> swmppObj(comm);
-    swmppObj.set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
     swmppObj.solveWorkerInit();//配合主机节点, 获取基本的计算信息, 生成求解器
     swmppObj.solveWorker();//配合主机节点, 进行计算
 }

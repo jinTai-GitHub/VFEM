@@ -9,12 +9,29 @@
 #include "../src/PhysicsFDEM.h"
 #include <cstdlib> // 包含exit函数所需的头文件
 
+void genReces(Eigen::MatrixXd& locs){
+    // 生成接收点位置
+    int nPtx = 21, nPty = 21;
+    double dx = 30.0, dy=30.0;
+    locs.resize(3, nPtx*nPty);
+    locs.setZero();
+    for (int i = 0; i < nPtx; ++i) {
+        for (int j = 0; j < nPty; ++j) {
+            locs(0, i*nPty+j) = -300 + i*dx;
+            locs(1, i*nPty+j) = -300 + j*dy;
+            locs(2, i*nPty+j) = -20;
+        }
+    }
+    return;
+}
+
+
 template <GeophysicsInversion::InversionScalar Scalar>
 void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     double rangeXYZ[6]    = {-360, 360, -360, 360, -50, 50};//注意对称一下 funSource用到了
     double rangeObj001[6] = {-30, 30, -30, 30, 50, 100};
-    double rangeObj002[6] = {-30, 30, -30, 30, 50, 100};
+    double rangeObj002[6] = {-50, 50, -50, 50, 50, 100};
     double rangeSource[6] = {-320, 320, -320, 320, -100, 0};
  
     auto funGround = [&rangeXYZ](double x,double y,double z)->double{
@@ -30,11 +47,16 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
         if (z>-25 && z<-15) return -1.0;
         return 1.0;};
  
-    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.01, rangeXYZ, 6, funGround);
-    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 1e-6, rangeSource, 6, funSource);
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, rangeXYZ, 6, funGround);
+    // octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 1e-6, rangeSource, 6, funSource);
     // octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj001, 6, funObj001);
     int innerDepth = 9;
     octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.1, rangeObj002, 6, funObj002, innerDepth);
+
+    Eigen::MatrixXd locs;
+    genReces(locs);
+    int recePtsDepth = 10;
+    octree.subdividePoints(locs.data(), locs.cols(), recePtsDepth); //剖分接收点
 
     int64_t maxDepth=20; int64_t minDepth=4;
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
@@ -162,7 +184,7 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     }
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
-    octree.setBackgroundEC(1e-6);
+    octree.setBackgroundEC_Green(1e-6);
     octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 300);//x_min, x_max, y_min, y_max, z_min, z_max
     delete[] multiTarget_Dir;
     delete[] multiSource_IsMagDipole;
@@ -228,7 +250,7 @@ int main(int argc, char *argv[]){
     physicsPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
     physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     //init_Grid
-    char* outGrid = "./outs/testOctree.vtk";
+    char* outGrid = "./outs/AEM/testOctree.vtk";
     if (runINV){
         if (rank==0) physicsPtr->log(spdlog::level::info, "set_INV_Grid...");
         set_INV_Grid(physicsPtr);
@@ -236,6 +258,16 @@ int main(int argc, char *argv[]){
         if (rank==0) physicsPtr->log(spdlog::level::info, "set_FWD_Grid...");
         set_FWD_Grid(physicsPtr);
     }
+
+    double mayMods[6] = {-300, 300, -300, 300, 0, 150};
+    auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
+        if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
+        return false;
+    };
+    if (rank==0) physicsPtr->octreeVFEM.logger->info("updateMaterialsMatrix, 设置背景模型参数");//测点信息同步到全部节点
+    physicsPtr->octreeVFEM.updateMaterialsFromCells(isCellModel);//设置模型参数矢量
+    if (rank==0) physicsPtr->octreeVFEM.logger->info("updateMaterialsFromCells: update model size: {}", physicsPtr->octreeVFEM.modelSize);
+
 
     if (rank == 0) { // output octree
         physicsPtr->octreeVFEM.toVTKFile(outGrid);
@@ -254,7 +286,7 @@ int main(int argc, char *argv[]){
         physicsPtr->octreeVFEM.logger->info("runPredictionParallel");
         bool IsSymmetric =true; //是否对称
         physicsPtr->octreeVFEM.runPredictionParallel(IsSymmetric, true);
-        physicsPtr->octreeVFEM.saveObsData("./outs/obj002_multi_obsData.csv");
+        physicsPtr->octreeVFEM.saveObsData("./outs/AEM/obj002_multi_obsData.csv");
     }else if (rank == 0 && runINV) {
         physicsPtr->octreeVFEM.logger->info("========================================");
         physicsPtr->octreeVFEM.logger->info("==========!!!  Inversion  !!!===========");
@@ -280,13 +312,13 @@ int main(int argc, char *argv[]){
 
         //读取数据
         GNinvter.log(spdlog::level::info, "readObsData and sourceInfo...");
-        physicsPtr->octreeVFEM.readObsData("./outs/obj002_multi_obsData.csv");
-        char* invVtkFile = "./outs/morden_inv.vtk";
+        physicsPtr->octreeVFEM.readObsData("./outs/AEM/obj002_multi_obsData.csv");
+        char* invVtkFile = "./outs/AEM/morden_inv.vtk";
         my_logger->info("set output .vtk file name: {}", invVtkFile);
         strcpy(physicsPtr->octreeVFEM.invVtkFile, invVtkFile);
         //设置积分区间
         physicsPtr->octreeVFEM.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 0, xyFootPrint);//设置积分区间
-        physicsPtr->octreeVFEM.setBackgroundEC(background_airSigma);
+        physicsPtr->octreeVFEM.setBackgroundEC_Green(background_airSigma);
         //测点信息同步到全部节点
         physicsPtr->octreeVFEM.gatherSimulationInfo();
 

@@ -45,9 +45,9 @@ if __name__ == "__main__":
     # Read the data
     parser = ArgumentParser(description="Plot the observation data")
     parser.add_argument('--plot', action='store_true', help='plot the data')
-    parser.add_argument('--filename', type=str, default=r"E:\code_jintai\VFEM\tests\outs\reConstructedData\reconData_011.csv", help='the filename of the data')
+    parser.add_argument('--filename', type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\obj002_multi_obsData.csv", help='the filename of the data')
     parser.add_argument('--plotContrast', action='store_true', help='plot the compared data')
-    parser.add_argument('--filenameContrast', type=str, default=r"E:\code_jintai\VFEM\tests\outs\obj002_multi_obsData.csv", help='the filename of the data')
+    parser.add_argument('--filenameContrast', type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\obj002_multi_obsData.csv", help='the filename of the data')
     args = parser.parse_args()
     #解析参数
     filename = args.filename
