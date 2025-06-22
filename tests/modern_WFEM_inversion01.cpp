@@ -97,11 +97,10 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     int nFreqs = 3, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs <<  0.1,  10, 100;
+    freqs <<  0.1, 10, 100;
     // for (int i = 0; i < nFreqs; ++i) {
     //     freqs(i) = 1<<i;
     // }
-    // python E:\code_jintai\VFEM\src\evalWFEM_primaryField.py -locFile E:\code_jintai\VFEM\tests\outs\WFEM\inversion\primaryFields.csv -freq 1 2 4 8 16 32 64 128 256 512 1024 2048 4096 8192 -depth 0  -res 1e6 100 -src -0.5 0.5 5000 5000 0.1 0.1 100
     Eigen::MatrixXd locs;
     genReces(locs);
     nPts = locs.cols();
@@ -173,7 +172,7 @@ int main(int argc, char *argv[]){
     physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     //init_Grid
 
-    double mayMods[6] = {-1024, 1024, -1024, 1024, 200, 1024-1};
+    double mayMods[6] = {-300, 300, -300, 300, 200, 800-1};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;
@@ -291,8 +290,8 @@ int main(int argc, char *argv[]){
         XInit = 0.02*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
         physicsPtr->octreeVFEM.getModel(XReal);
         // XRef.noalias() = XReal;
-        XInit.coeffRef(500) -= 1e-5*XInit.coeff(500);
-        // XInit = 0.7*XReal+0.3*XRef;
+        // XInit.coeffRef(500) -= 1e-5*XInit.coeff(500);
+        XInit.noalias() = 0.7*XReal+0.3*XRef;
 
         modelComp.resize(physicsPtr->octreeVFEM.modelSize, 3);
         //设置参考模型@ 第一次反演不能用

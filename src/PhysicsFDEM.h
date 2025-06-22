@@ -114,7 +114,7 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
     octreeVFEM.getJacobiWFEM(matJacobiComplex);
     Eigen::VectorXcd vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
 
-    // matJacobiComplex.noalias() = matJacobiComplex*vec_EC_partial_lnEC.asDiagonal();/*计算雅可比矩阵对数电导率的偏导数，记得到时候改回来*/
+    matJacobiComplex.noalias() = matJacobiComplex*vec_EC_partial_lnEC.asDiagonal();/*计算雅可比矩阵对数电导率的偏导数，记得到时候改回来*/
 
     ///Jacobi Matrix
     jacobianOut.resize(yObsSize*2, modelSize);

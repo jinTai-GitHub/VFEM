@@ -317,7 +317,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         result_.currentObjective = 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm() + reguStrategy_->computeObjective(config_, result_.currentModel);
         result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*result_.currentResidual;
 
-        log(spdlog::level::info, "数据拟合项函数值：{:.15e},目对500号单元的梯度: {:.6e}, 单元X={:.6e}", 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm(), result_.currentGradient(500), result_.currentModel(500));
+        // log(spdlog::level::info, "数据拟合项函数值：{:.15e},目对500号单元的梯度: {:.6e}, 单元X={:.6e}", 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm(), result_.currentGradient(500), result_.currentModel(500));
         result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
         result_.currentRMS = (config_->observationWeights*result_.currentResidual).norm() / config_->observations.size();
 
@@ -385,7 +385,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
 
         //计算更新步长
         log(spdlog::level::info, "计算更新步长 by GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch...");
-        step = 0.2*result_.currentModel.norm()/result_.currentDx.norm();
+        step = 0.1*result_.currentModel.norm()/result_.currentDx.norm();
         log(spdlog::level::info, "计算更新步长 by reset step to 0.2*x.norm()/Dx.norm() = {:.6e}...", step);
         result_.linearSearchSuccess = GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch(*this, linearSearchParam, result_.currentModel, result_.currentDx, config_->linearSearchStepMax, step, config_->linearSearchStepExpand, result_.currentObjective, result_.currentGradient, result_.gradient_step, result_.nextModel, this->get_logger());
         log(spdlog::level::info, "计算更新步长 by GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch finished...");
