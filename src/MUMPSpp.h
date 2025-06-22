@@ -432,6 +432,9 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
     this->icntl[28]=0;//0:auto; 1:sequential computation; 2:parallel computation
     this->icntl[29]=0;//0:auto; 1:PT-SCOTCH; 2:ParMetis
     this->icntl[16]=0;//设置线程数量，设置为0是自动设置
+
+    // this->icntl[14]=50;/*增大内存分配,默认是35*/
+
     if (my_rank_==0) {this->log(spdlog::level::info, "MUMPS: Analyzing...");};
     mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::ANALYSIS);
     MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);

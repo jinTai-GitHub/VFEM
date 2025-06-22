@@ -95,9 +95,9 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 template <GeophysicsInversion::InversionScalar Scalar>
 void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    int nFreqs = 3, nPts;    
+    int nFreqs = 3, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs << 0.1, 10.0, 64;
+    freqs <<  0.1,  10, 100;
     // for (int i = 0; i < nFreqs; ++i) {
     //     freqs(i) = 1<<i;
     // }
@@ -173,7 +173,7 @@ int main(int argc, char *argv[]){
     physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     //init_Grid
 
-    double mayMods[6] = {-800, 800, -800, 800, 300, 1024};
+    double mayMods[6] = {-1024, 1024, -1024, 1024, 200, 1024-1};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;
@@ -290,8 +290,8 @@ int main(int argc, char *argv[]){
         XRef  = 0.01*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置参考模型,
         XInit = 0.02*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
         physicsPtr->octreeVFEM.getModel(XReal);
-        XRef.noalias() = XReal;
-        // XInit.coeffRef(1000) -= 1e-5*XInit.coeff(1000);
+        // XRef.noalias() = XReal;
+        XInit.coeffRef(500) -= 1e-5*XInit.coeff(500);
         // XInit = 0.7*XReal+0.3*XRef;
 
         modelComp.resize(physicsPtr->octreeVFEM.modelSize, 3);
@@ -305,9 +305,15 @@ int main(int argc, char *argv[]){
         my_logger->info("设置反演参数...");
         logXinit = physicsPtr->octreeVFEM.EC2lnEC(XInit).real(); //这是反演中使用的模型
         logXref = physicsPtr->octreeVFEM.EC2lnEC(XRef).real(); //这是反演中使用的模型
+        Eigen::MatrixXd EcSers(physicsPtr->octreeVFEM.modelSize, 3);
+        EcSers.col(0) = XInit.real();
+        EcSers.col(1) = logXinit.real();
+        EcSers.col(2) = physicsPtr->octreeVFEM.EC_partial_lnEC(logXinit.cast<COMPLEX128_t>()).real();
+        std::ofstream file1("./outs/WFEM/inversion/jacobiTest/EcSers.txt", std::ios::out);
+        file1 << EcSers << std::endl;
+        file1.close();
 
-        my_logger->info("logXinit.size(): {}, logXinit[1000]: {:.10e}, xInit[1000]: {:.10e}", logXinit.size(), logXinit(1000), XInit(1000).real());
-        // logXinit.coeffRef(1000) += 1e-5*logXinit.coeff(1000); 
+        my_logger->info("logXinit.size(): {}, logXinit[500]: {:.10e}, xInit[500]: {:.10e}", logXinit.size(), logXinit(500), XInit(500).real());
         //设置lambda
         physicsPtr->octreeVFEM.setlambda(1.0, 1.0, 1.0, 1.0);
         
@@ -323,6 +329,14 @@ int main(int argc, char *argv[]){
         configPtr->initialModel = logXinit;
          /*wait modified 还没有加噪声，就设置的0.01的方差*/
         configPtr->observationWeights = (100.0/configPtr->observations.array().abs()).matrix().asDiagonal();
+
+        // std::filesystem::path outFile("./outs/WFEM/inversion");
+        // if (!std::filesystem::exists(outFile)) std::filesystem::create_directories(outFile);
+        // std::filesystem::path pathFile = outFile / "outWy.txt";
+        // std::ofstream file_wy(pathFile.string(), std::ios::out);
+        // file_wy << configPtr->observationWeights;
+        // file_wy.close();
+
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);

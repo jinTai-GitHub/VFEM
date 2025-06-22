@@ -281,11 +281,11 @@ public:
         int iter = 0;
         for (;;)
         {
-            _logger->info("LinSearch: Bracketing 扩张搜索:iter:{:4d}, step:{:.4f}, loAndhi: ({:.4f},{:.4f})", iter, step, step_lo, step_hi);
+            _logger->info("LinSearch: Bracketing 扩张搜索: iter:{:4d}, step:{:.4f}, loAndhi: ({:.4f},{:.4f})", iter, step, step_lo, step_hi);
             // Evaluate the current step size
             x.noalias() = xp + step * drt;
             fx = f(x);
-            _logger->info("LinSearch: Bracketing 扩张搜索:iter:{:4d}, fx:{:.6e}, step:{:.4f}, loAndhi: ({:.4f},{:.4f})", iter, fx, step, step_lo, step_hi);
+            _logger->info("LinSearch: Bracketing 扩张搜索: iter:{:4d}, fx:{:.6e}, step:{:.4f}, loAndhi: ({:.4f},{:.4f})", iter, fx, step, step_lo, step_hi);
             // Test the sufficient decrease condition
             if (fx - fx_init > step * test_decr || (Scalar(0) < step_lo && fx >= fx_lo))
             {//不满足条件 Armijo condition或者 || 不是第一次迭代并且这次目标函数比上次变大了

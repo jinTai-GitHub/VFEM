@@ -1104,10 +1104,6 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
     }//triplet_matK这里也会装填，但是只在  isEvalTwoComponents 时才会最终装填到matSystem_K中，否则是不会启用的。
     //如果只更新一部分(isEvalTwoComponents==false)的话 ，那么这里虽然也会装填，但是triplet_matK中的数据不会更新，如果更新就出问题了
 
-    if(rank==0){
-        this->logger->trace("assembleSystemMatrx_twoPart,02 sysRhsSize: {}, zipSize: {}, unZipSize: {}, totalLeafCellPtr size: {}",
-                            sysRhsSize, this->zipSize, this->unZipSize, this->totalLeafCellPtr.size());
-    }
     if(isEvalTwoComponents){//处理全部单元，就在基础上增加非模型单元
         for(auto cellPtr: this->nonModCellsPtr){
             this->pushBackTriplet(cellPtr, triplet_matK, triplet_matM_notModel, triplet_matM_notModel_RHS, isEvalTwoComponents);
@@ -2324,7 +2320,7 @@ void OctreeVFEMmpi::genJacobi_WFEM(const MPI_Comm &comm, const std::string &save
                 MPI_Bcast(matVt_cols.data(), rhs_rows*solvec_col, complex_type, mpiBcastRoot, comm);
                 MPI_Bcast(&frequency, 1, MPI_DOUBLE, mpiBcastRoot, comm);
                 MPI_Bcast(EpEs_sum.data(), EpEs_sum.size(), complex_type, mpiBcastRoot, comm);
-                evalDistributedJacobian(jacobi_rowHost,matVt_cols, comm, frequency, EpEs_sum);
+                evalDistributedJacobian(jacobi_rowHost, matVt_cols, comm, frequency, EpEs_sum);
 
                 this->jacobiWFEM.block(start_col, 0, solvec_col, this->modelSize) = jacobi_rowHost;
             }//end for Loop eval adjoint
@@ -2387,12 +2383,14 @@ void OctreeVFEMmpi::genDistributedMats_CMCt(const MPI_Comm &comm)
     Eigen::SparseMatrix<double> mat_CMCt, matC, matM_sp;//单元质量矩阵,大小应该是12*12的稠密矩阵,但是存储为稀疏矩阵
     std::vector<Eigen::Triplet<double>> triplets_matC;
     int cellMatSize, zipedEdgeIndex; //压缩后的棱边序号
+    double mu0 = 4.0 * M_PI * 1e-7; //真空磁导率
+
     for (auto cellPtr : std::span(this->modCellsPtr).subspan(myCell_start, myBlockSize)) {
         cellEdgePtr.clear();
         triplets_matC.clear();
         cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);//获取单元的变换矩阵
         cellMatSize = cellMatFT.cols();
-        double cellm0mur = 1.0;//单元磁导率, 暂时设置为1
+        double cellm0mur = 1.0*mu0;//单元磁导率, 暂时设置为1
         /*遍历本单元全部楞边，生成triplet_matC*/
         for (int idCol=0; idCol<cellMatSize; idCol++){
             assert(cellEdgePtr[idCol]->indexVersion==this->edgeIndexVersion);

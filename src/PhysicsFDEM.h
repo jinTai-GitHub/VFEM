@@ -114,8 +114,6 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
     octreeVFEM.getJacobiWFEM(matJacobiComplex);
     Eigen::VectorXcd vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
 
-
-
     // matJacobiComplex.noalias() = matJacobiComplex*vec_EC_partial_lnEC.asDiagonal();/*计算雅可比矩阵对数电导率的偏导数，记得到时候改回来*/
 
     ///Jacobi Matrix
@@ -124,13 +122,6 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
     jacobianOut.block(0, 0, yObsSize, modelSize) = matJacobiComplex.real();
     jacobianOut.block(yObsSize, 0, yObsSize, modelSize) = matJacobiComplex.imag();
 
-    std::filesystem::path outFile("./outs/WFEM");
-    if (!std::filesystem::exists(outFile)) std::filesystem::create_directories(outFile);
-    std::filesystem::path pathFile = outFile / "outJacobi.txt";
-    std::ofstream file2(pathFile.string(), std::ios::out);
-    file2 << jacobianOut;
-    file2.close();
-    
     return;
 }
 
@@ -143,7 +134,7 @@ inline void RegularizationFDEM<Scalar>::initialize(std::shared_ptr<GeophysicsInv
     /*计算正则化参数 与config中每个模型约束矩阵F范数 的比值*/
     for (auto &modelConstraint : config->modelConstraints){  
         config->lambdas[idx++] = (Fnorm_jacobi/modelConstraint.norm());
-        log(spdlog::level::info, "lambda_{} = {:.6e}, Fnorm_jacobi = {:.6e}, F_Wm={:.6e}", idx, config->lambdas[idx-1], Fnorm_jacobi, modelConstraint.norm()); 
+        log(spdlog::level::info, "初始化正则因子: lambda_{} = {:.6e}, Fnorm_jacobi = {:.6e}, F_Wm={:.6e}", idx, config->lambdas[idx-1], Fnorm_jacobi, modelConstraint.norm()); 
     }
     return;
 }

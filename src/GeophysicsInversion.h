@@ -265,7 +265,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
     MPI_Comm_rank(comm, &rank_);
     MPI_Comm_size(comm, &size_);
     GSpp::lsParam<double> linearSearchParam = GSpp::lsParam();// 默认 LINESEARCH_BACKTRACKING_STRONG_WOLFE
-    linearSearchParam.max_linesearch =5;
+    linearSearchParam.max_linesearch =10;
     linearSearchParam.ftol = 1e-6;
     linearSearchParam.wolfe = 0.9;
     double step=1.0; //一般来说。初始步长为1总是好的。
@@ -317,19 +317,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         result_.currentObjective = 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm() + reguStrategy_->computeObjective(config_, result_.currentModel);
         result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*result_.currentResidual;
 
-// 对logX 测试
-// 数据拟合项函数值：6.416695487163897e+10,目对1000号单元的梯度: 4.967962e+11, 单元X=-3.943114e+00
-// 数据拟合项函数值：6.415242369560726e+10,目对1000号单元的梯度: 2.629949e+11, 单元X=-3.982545e+00
-// 数据拟合项函数值：6.416694014541554e+10,目对1000号单元的梯度: 4.965542e+11, 单元X=-3.943153e+00
-// 计算出来的差分：3.775955e+08，3.685216e+08，3.685126e+08
-// 说明差分之间算出来的差距非常小，但是梯度算出来却非常大，可能梯度算错了
-
-// 对X测试
-// 数据拟合项函数值：6.416695487173376e+10,目对1000号单元的梯度: 2.665411e+13, 单元X=-3.943114e+00, xInit[1000]: 2.0000000000e-02
-// 数据拟合项函数值：6.416695887908796e+10,目对1000号单元的梯度: 2.665736e+13, 单元X=-3.943103e+00, xInit[1000]: 2.0000200000e-02
-// 数据拟合项函数值：6.416695086421186e+10,目对1000号单元的梯度: 2.665084e+13, 单元X=-3.943124e+00, xInit[1000]: 1.9999800000e-02
-// 计算出来的差分：2.003677e+10, 2.003761e+10, 2.003719e+10
-        log(spdlog::level::info, "数据拟合项函数值：{:.15e},目对1000号单元的梯度: {:.6e}, 单元X={:.6e}", 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm(), result_.currentGradient(1000), result_.currentModel(1000));
+        log(spdlog::level::info, "数据拟合项函数值：{:.15e},目对500号单元的梯度: {:.6e}, 单元X={:.6e}", 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm(), result_.currentGradient(500), result_.currentModel(500));
         result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
         result_.currentRMS = (config_->observationWeights*result_.currentResidual).norm() / config_->observations.size();
 
@@ -351,7 +339,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         //收敛测试
         if (std::abs(result_.currentRMS ) < 1.0+config_->RMS_threshold ) {
             log(spdlog::level::info, "Convergence reached at iteration {}, RMS={:.6e}, RMS_threshold={:.3e}", iter, result_.currentRMS, 1.0+config_->RMS_threshold);
-            // break; /*收敛测试通过，跳出循环*/
+            break; /*收敛测试通过，跳出循环*/
         }else{
             log(spdlog::level::info, "Convergence not reached at iteration {}, RMS={:.6e}, RMS_threshold={:.3e}", iter, result_.currentRMS, 1.0+config_->RMS_threshold );
         }//end if 收敛测试
@@ -362,7 +350,13 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         for (int i = 0; i < config_->modelConstraints.size(); ++i){
             simpleA += config_->lambdas[i]*config_->modelConstraints[i].adjoint()*config_->modelConstraints[i];
         }
-        simpleA += 1e-3*simpleA.template triangularView<Eigen::Upper>().template triangularView<Eigen::Lower>();
+        /*计算矩阵条件数,计算量太大eigen算不动*/
+        // Eigen::JacobiSVD<Eigen::Matrix<Scalar, Eigen::Dynamic,Eigen::Dynamic>> svd(simpleA.toDense());
+        // log(spdlog::level::info, "矩阵A_simple修正前条件数: {:.3e}", svd.singularValues()(0) / svd.singularValues()(svd.singularValues().size()-1));
+        // simpleA += 1e-3*simpleA.template triangularView<Eigen::Upper>().template triangularView<Eigen::Lower>();/*改善矩阵条件数*/
+        // Eigen::JacobiSVD<Eigen::Matrix<Scalar, Eigen::Dynamic,Eigen::Dynamic>> svd2(simpleA.toDense());
+        // log(spdlog::level::info, "矩阵A_simple修正后条件数: {:.3e}", svd2.singularValues()(0) / svd.singularValues()(svd.singularValues().size()-1));
+
         simpleA_upper = simpleA.template triangularView<Eigen::Upper>();
         result_.currentNegaGradient = -result_.currentGradient;
         auto smwSolverPtr = std::make_shared<SMWpp::ShermanMorrisonWoodburySolver<Scalar>>(comm);
@@ -373,8 +367,12 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         smwSolverPtr->setRhs(result_.currentNegaGradient); // 设置方程组的右侧向量
         smwSolverPtr->solveHost(); // 求解方程组
         smwSolverPtr->getSolution(result_.currentDx); // 获取解
-        log(spdlog::level::info, "计算更新方向 init smwSolver Host finished...");
-        
+        log(spdlog::level::info, "计算更新方向 smwSolver 结束,计算残差...");
+        /*更新方向误差*/
+        Eigen::VectorXd resAx= simpleA*result_.currentDx + result_.jacobian.adjoint()*config_->observationWeights.adjoint()* (config_->observationWeights*result_.jacobian*result_.currentDx);
+        log(spdlog::level::info, "计算更新方向 残差 residual : Adx.norm = {:.6e}, b.norm = {:.6e}, Dx.norm = {:.6e}, Ax-b.norm = {:.6e}", 
+            resAx.norm(), result_.currentNegaGradient.norm(), result_.currentDx.norm(), (resAx - result_.currentNegaGradient).norm());
+
         //下降方向检查， chechk if the update direction is a descent direction
         log(spdlog::level::info, "下降方向检查， chechk if the update direction is a descent direction");
         if (!Utils::isDescentDirection(result_.currentGradient, result_.currentDx)) {
@@ -387,8 +385,8 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
 
         //计算更新步长
         log(spdlog::level::info, "计算更新步长 by GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch...");
-        log(spdlog::level::info, "计算更新步长 by reset step to 1.0 ...");
-        step = 1.0;
+        step = 0.2*result_.currentModel.norm()/result_.currentDx.norm();
+        log(spdlog::level::info, "计算更新步长 by reset step to 0.2*x.norm()/Dx.norm() = {:.6e}...", step);
         result_.linearSearchSuccess = GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch(*this, linearSearchParam, result_.currentModel, result_.currentDx, config_->linearSearchStepMax, step, config_->linearSearchStepExpand, result_.currentObjective, result_.currentGradient, result_.gradient_step, result_.nextModel, this->get_logger());
         log(spdlog::level::info, "计算更新步长 by GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch finished...");
         //反演计算后回调 postIterationCallback
