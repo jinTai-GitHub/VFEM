@@ -429,7 +429,6 @@ inline void GaussNewtonInverter<Scalar>::clearCallbacks(){
     return;
 }
 
-
 template <InversionScalar Scalar>
 inline Scalar GaussNewtonInverter<Scalar>::operator()(const EigenDenseVector<Scalar>& evalModel){
     log(spdlog::level::info, "计算目标函数对模型的预测值...");

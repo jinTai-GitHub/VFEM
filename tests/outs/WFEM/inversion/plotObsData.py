@@ -78,7 +78,7 @@ if __name__ == '__main__':
     usedKey = 'imag' #['real','imag','abs','angle']
     if usedConstructfile is not None:
         analysisData(obsDataFile, usedConstructfile)
-        plotFile, outFigPrefix = config[1]
+        plotFile, outFigPrefix = config[0]
         oriFile, oriFigPrefix = config[0]
     else:
         plotFile, outFigPrefix = config[0]
