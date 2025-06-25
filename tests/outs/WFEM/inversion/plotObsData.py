@@ -75,7 +75,7 @@ if __name__ == '__main__':
         print(f"constructfiles:{usedConstructfile}")
     config = [(obsDataFile, os.path.join(outPutDir,'obsDataFig')),
               (usedConstructfile, os.path.join(outPutDir, 'reConstructDataFig'))]
-    usedKey = 'real' #['real','imag','abs','angle']
+    usedKey = 'imag' #['real','imag','abs','angle']
     if usedConstructfile is not None:
         analysisData(obsDataFile, usedConstructfile)
         plotFile, outFigPrefix = config[1]

@@ -687,7 +687,7 @@ void OcTreeCell::getTransFromMat_new(Eigen::SparseMatrix<double> &modifiedMat, s
             modifiedMat.coeffRef(i, i) += 0.5;
             // this->outerEdgePtr[i]->index = neighborCell[transFlag120[i][0]]->outerEdgePtr[transFlag120[i][4]]->index;
         }else if(isBiggerCell[transFlag120[i][5]] && (selfChildID==transFlag120[i][6] || selfChildID==transFlag120[i][7]))
-        {//第2个面
+        {//第2个面/*是面中心的悬挂边*/
             // assert(neighborCell[transFlag120[i][5]]!=nullptr);
             totalEdgesPtr.push_back(neighborCell[transFlag120[i][5]]->outerEdgePtr[transFlag120[i][9]]);
             modifiedMat.coeffRef(i, transFlag120[i][8]) += 0.5;

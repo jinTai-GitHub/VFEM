@@ -30,7 +30,7 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     int64_t maxDepth=20; int64_t minDepth=4;
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     double terrin[6] = {-8000, 8000, -8000, 8000, 0, 8000};
-    double anomaly[6] = {-512, 512, -512, 512, 512, 1024-1};
+    double anomaly[6] = {-256, 256, -256, 256, 512-128, 512+128-1};
     auto funTerrin = [&terrin](double x,double y,double z) -> double {
         if (z>terrin[4] && z<terrin[5]) return -1.0;
         return 1.0;
@@ -63,7 +63,7 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     int64_t maxDepth=20; int64_t minDepth=4;
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     double terrin[6] = {-8000, 8000, -8000, 8000, 0, 8000};
-    double anomaly[6] = {-768, 768, -768, 768, 0, 1024-1};
+    double anomaly[6] = {-384, 384, -384, 384, 512, 512+256+1};
     auto funTerrin = [&terrin](double x,double y,double z) -> double {
         if (z>terrin[4] && z<terrin[5]) return -1.0;
         return 1.0;
@@ -84,7 +84,7 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
     auto layerModEC = [&terrin, &anomaly](double x,double y,double z) -> double {
-        if (x>-512 && x<512 && y>-512 && y<512 && z>512 && z<768-1) return 0.1;
+        if (x>anomaly[0] && x<anomaly[1] && y>anomaly[2] && y<anomaly[3] && z>anomaly[4] && z<anomaly[5]) return 0.1;
         if (z>terrin[4] && z<terrin[5]) return 0.01;
         return 1e-6;
     };
@@ -97,7 +97,7 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     int nFreqs = 3, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs <<  0.1, 10, 100;
+    freqs <<  0.25, 0.75, 1.25;
     // for (int i = 0; i < nFreqs; ++i) {
     //     freqs(i) = 1<<i;
     // }
@@ -113,8 +113,6 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.setBackgroundEC_Green(1e-6);
     octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max
 }
-
-
 
 int main(int argc, char *argv[]){
     // 初始化 MPI
@@ -172,7 +170,7 @@ int main(int argc, char *argv[]){
     physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     //init_Grid
 
-    double mayMods[6] = {-300, 300, -300, 300, 200, 800-1};
+    double mayMods[6] = {-768, 768, -768, 768, 512-256, 512+512-1};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;
@@ -289,9 +287,10 @@ int main(int argc, char *argv[]){
         XRef  = 0.01*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置参考模型,
         XInit = 0.02*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
         physicsPtr->octreeVFEM.getModel(XReal);
-        // XRef.noalias() = XReal;
-        // XInit.coeffRef(500) -= 1e-5*XInit.coeff(500);
-        XInit.noalias() = 0.7*XReal+0.3*XRef;
+        
+        // XInit.coeffRef(0) += 1e-5*XInit.coeff(0);
+        // XInit.noalias() = 0.2*XReal+0.8*XRef;
+        // XRef.noalias() = 0.8*XReal+0.1*XRef;
 
         modelComp.resize(physicsPtr->octreeVFEM.modelSize, 3);
         //设置参考模型@ 第一次反演不能用
@@ -312,7 +311,7 @@ int main(int argc, char *argv[]){
         file1 << EcSers << std::endl;
         file1.close();
 
-        my_logger->info("logXinit.size(): {}, logXinit[500]: {:.10e}, xInit[500]: {:.10e}", logXinit.size(), logXinit(500), XInit(500).real());
+        my_logger->info("logXinit.size(): {}, logXinit[0]: {:.10e}, xInit[0]: {:.10e}", logXinit.size(), logXinit(0), XInit(0).real());
         //设置lambda
         physicsPtr->octreeVFEM.setlambda(1.0, 1.0, 1.0, 1.0);
         
