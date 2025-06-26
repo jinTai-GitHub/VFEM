@@ -1,4 +1,7 @@
 example/
+build/
+CMakeFiles/
+CMakeCache.txt
 *.npz
 *.bat
 *.sh
