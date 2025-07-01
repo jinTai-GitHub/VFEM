@@ -93,7 +93,6 @@ class OctreeVFEMmpi: public Octree{
     void checkConstrain(); //检查边界和悬挂棱边
     void checkHangEdges(int *edgeTypeArr, uint64_t arrLen); //检查悬挂棱边
 
-    std::vector<Eigen::SparseMatrix<COMPLEX128_t>> vector_spmat_L;/*用这个容器来存储每次求解的矩阵L,用于伴随正演*/
     void runPredictionParallel(bool IsSymmetric=true, bool isEvalAdjoint=false);
     void simulation_AEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = ""); //正演
     void genJacobi_AEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = ""); //伴随正演，生成雅可比矩阵

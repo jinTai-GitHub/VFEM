@@ -128,7 +128,9 @@
         "dmumps_c.h": "c",
         "cmumps_c.h": "c",
         "filesystem": "c",
-        "codecvt": "cpp"
+        "codecvt": "cpp",
+        "fileapi.h": "c",
+        "minwinbase.h": "c"
     },
     "cmake.configureOnOpen": true,
     "cmake.ignoreCMakeListsMissing": true,
