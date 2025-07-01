@@ -53,7 +53,7 @@ void swap_bytes(T& value) noexcept {
 template<typename T>
 void convert_if_needed(T* data, size_t count, bool source_is_different) {
     if (!source_is_different) return;
-    for (size_t i = 0; i < count; ++i) {
+    for (size_t i = 0; i < count; ++i) {/*将数组中每个数组做大小端转换*/
         swap_bytes(data[i]);
     }
 }
@@ -64,8 +64,8 @@ struct MatrixHeader {
     uint8_t version = 2;                        // 格式版本
     uint8_t data_type;                          // 0=bool, 1=int, 2=float, 3=double, 4=complex<float>, 5=complex<double>
     uint8_t endian_flag;                        // 0=小端, 1=大端
-    uint64_t rows;                              // 矩阵行数
-    uint64_t cols;                              // 矩阵列数
+    uint64_t rows;                              // 矩阵行数,大于1字节，如果endian不一致需要转换
+    uint64_t cols;                              // 矩阵列数,大于1字节，如果endian不一致需要转换
     char reserved[102] = {};                    // 预留空间  
 };
 #pragma pack(pop)
@@ -80,7 +80,7 @@ bool writeMatrix(const std::string& filename, const Scalar* data, size_t rows, s
 
     MatrixHeader header;
     header.data_type = data_type_mapper<Scalar>::value;
-    header.endian_flag = bit_is_little() ? 0 : 1;
+    header.endian_flag = bit_is_little() ? 0 : 1;/*字节序是否是小端还是大端*/
     header.rows = rows;
     header.cols = cols;
 
@@ -116,6 +116,11 @@ bool writeMatrix(const std::string& filename, const Scalar* data, size_t rows, s
                 0, 0,            // 文件大小 (0 表示使用文件实际大小)
                 NULL             // 映射对象名称
             );
+            if (hMapping == NULL) {
+                std::cerr << "CreateFileMapping failed: " << GetLastError() << std::endl;
+                CloseHandle(hFile);
+                return false;
+            }
             // 映射文件视图 (MapViewOfFile)
             void* pData = MapViewOfFile(
                 hMapping,            // 映射对象句柄
@@ -123,6 +128,14 @@ bool writeMatrix(const std::string& filename, const Scalar* data, size_t rows, s
                 0, 0,                // 文件偏移 (高32位和低32位)
                 file_size            // 映射大小
             );
+
+            if (pData == NULL) {
+                std::cerr << "MapViewOfFile failed: " << GetLastError() << std::endl;
+                CloseHandle(hMapping);
+                CloseHandle(hFile);
+                return false;
+            }
+
             std::memcpy(pData, &header, sizeof(header));
             std::memcpy(static_cast<char*>(pData)+ sizeof(header), data, data_size);
             UnmapViewOfFile(pData);
@@ -144,7 +157,10 @@ bool writeMatrix(const std::string& filename, const Scalar* data, size_t rows, s
                 size_t remaining = total_elements - offset;
                 size_t to_write = remaining < elements_per_block ? remaining : elements_per_block;
                 file.write(src + offset * sizeof(Scalar), to_write * sizeof(Scalar));
-                if (!file) return false;
+                if (!file) {/*检查文件是否打开失败*/
+                    std::cerr << "Write failed: !file e.q. TRUE"<< std::endl;
+                    return false;
+                }
             }
             file.close();
         }
@@ -169,47 +185,66 @@ bool readMatrix(const std::string& filename, Eigen::MatrixX<Scalar>& data, bool 
             FILE_ATTRIBUTE_NORMAL,     // 文件属性
             NULL                       // 模板文件句柄
         );
-
-        if (hFile == INVALID_HANDLE_VALUE) {
-            std::cerr << "CreateFileA: open file failed: " << GetLastError() << std::endl;
-        }
-        std::cout<<"CreateFileA: open file success"<<std::endl;
+        if (hFile == INVALID_HANDLE_VALUE) std::cerr << "CreateFileA: open file failed: " << GetLastError() << std::endl;
         /*创建文件映射*/
         HANDLE hMapping = CreateFileMappingA(
             hFile,           // 文件句柄
             NULL,            // 安全属性
-            PAGE_READWRITE,  // 内存保护
+            PAGE_READONLY,  // 内存保护, 只读,需要和hFile权限一致
             0, 0,            // 文件大小 (0 表示使用文件实际大小)
             NULL             // 映射对象名称
         );
-        std::cout<<"hMapping success"<<std::endl;
+        if (hMapping == NULL) {
+            std::cerr << "CreateFileMappingA: mapping file failed: " << GetLastError() << std::endl;
+            CloseHandle(hFile);
+            return false;
+        }
         /*映射文件视图 (MapViewOfFile)*/
         const size_t file_size = GetFileSize(hFile, NULL);
         void* pData = MapViewOfFile(
             hMapping,            // 映射对象句柄
-            FILE_MAP_READ | FILE_MAP_WRITE, // 访问权限
+            FILE_MAP_READ,      // 访问权限
             0, 0,                // 文件偏移 (高32位和低32位)
             file_size            // 映射大小
         );
-        std::cout<<"MapViewOfFile success"<<std::endl;
+
+        if (pData == NULL) {
+            std::cerr << "MapViewOfFile failed: " << GetLastError() << std::endl;
+            CloseHandle(hMapping);
+            CloseHandle(hFile);
+            return false;
+        }
+
         MatrixHeader header;
-        std::cout<<"memcpy header..."<<std::endl;
-        MatrixHeader* headerPtr = static_cast<MatrixHeader*>(pData);
+        MatrixHeader* headerPtr = reinterpret_cast<MatrixHeader*>(pData);
         std::memcpy(&header, pData, sizeof(header));
         /*可以检查一下*/
-        std::cout<<"check file ..."<<std::endl;
         if(strcmp(header.magic, "MATRIX") != 0) {
             std::cerr << "Invalid matrix file format" << std::endl;
+            UnmapViewOfFile(pData);
+            CloseHandle(hMapping);
+            CloseHandle(hFile);
             return false;}
-        std::cout<<"check file datatype..."<<std::endl;
         if (header.data_type != data_type_mapper<Scalar>::value) {
             std::cerr << "Invalid data type!!" << std::endl;
+            UnmapViewOfFile(pData);
+            CloseHandle(hMapping);
+            CloseHandle(hFile);
             return false;}
-        std::cout<<"check file success"<<std::endl;
+        /*是否需要转换字节序*/
+        const bool need_swap = (header.endian_flag != (bit_is_little() ? 0 : 1));
+        if (need_swap) {
+            swap_bytes(header.rows);
+            swap_bytes(header.cols);
+        }
+
         data.resize(header.rows, header.cols);
         size_t total_elements = header.rows * header.cols;
         size_t data_size = total_elements * sizeof(Scalar);
-        std::memcpy(data.data(), static_cast<Scalar*>(pData)+ sizeof(header), data_size);
+        std::memcpy(data.data(), static_cast<char*>(pData)+ sizeof(header), data_size);
+
+        if (need_swap) convert_if_needed(data.data(), total_elements, true);
+
         UnmapViewOfFile(pData);
         CloseHandle(hMapping);
         CloseHandle(hFile);
@@ -221,12 +256,20 @@ bool readMatrix(const std::string& filename, Eigen::MatrixX<Scalar>& data, bool 
         }
         MatrixHeader header;
         file.read(reinterpret_cast<char*>(&header), sizeof(header));
-        if(strcmp(header.magic, "MATRIX\n") != 0) {
-            std::cerr << "Invalid matrix file format" << std::endl;
+        if(strcmp(header.magic, "MATRIX"/*这里要去掉\n做对比*/) != 0) {
+            std::cerr << "Invalid matrix file format, not e.q. to MATRIX" << std::endl;
+            file.close();
             return false;}
         if (header.data_type != data_type_mapper<Scalar>::value) {
             std::cerr << "Invalid data type!!" << std::endl;
+            file.close();
             return false;}
+        /*是否需要转换字节序*/
+        const bool need_swap = (header.endian_flag != (bit_is_little() ? 0 : 1));
+        if (need_swap) {/*只需要转换大于1字节的数据*/
+            swap_bytes(header.rows);
+            swap_bytes(header.cols);
+        }
         data.resize(header.rows, header.cols);
         // 分块读取 (每块1GB)
         const size_t block_size = 1ULL << 30; // 1GB
@@ -239,6 +282,7 @@ bool readMatrix(const std::string& filename, Eigen::MatrixX<Scalar>& data, bool 
             file.read(reinterpret_cast<char*>(data.data()) + offset * sizeof(Scalar), to_read * sizeof(Scalar));
             if (!file) return false;
         }
+        if (need_swap) convert_if_needed(data.data(), total_elements, true);
         file.close();
     }
     return true;
