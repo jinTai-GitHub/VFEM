@@ -7,7 +7,6 @@
 #include <concepts>
 #include <type_traits>
 #include <vector>
-#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <bit> /*std::endian*/
@@ -16,8 +15,6 @@
 #include <Eigen/Dense>
 #include <Eigen/Core>
 #include <string.h>//strcmp
-
-namespace fs = std::filesystem;
 
 /*设置支持的数据类型*/
 template <typename Scaler>
