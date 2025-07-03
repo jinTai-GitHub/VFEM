@@ -2684,7 +2684,7 @@ void OctreeVFEMmpi::genDistributedMats_CMCt(const MPI_Comm &comm)
     remainSize = this->modelSize%size; //剩余的单元数量
     myBlockSize = blockSize_base; //每个节点分配的单元数量
     if (rank < remainSize) myBlockSize += 1; //前remainSize个节点多分配一个单元,把剩余的单元分配给前面的节点
-    myCell_start = rank * blockSize_base + std::min(rank, remainSize); //每个节点的起始单元编号
+    myCell_start = rank * blockSize_base + (std::min)(rank, remainSize); //每个节点的起始单元编号
 
     //将本节点初始的单元编号和本节点单元数量聚合到根节点
     //聚合recvcounts_displs

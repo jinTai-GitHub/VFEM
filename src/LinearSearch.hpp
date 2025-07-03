@@ -5,6 +5,7 @@
 #include "spdlog/sinks/stdout_color_sinks.h"//color need 应该是指多进程多线程之类的
 #include <Eigen/Core>
 #include <stdexcept>
+#include <algorithm> /*std::min/max*/
 namespace GSpp{
 
 enum LINE_SEARCH_TERMINATION_CONDITION{
@@ -184,12 +185,12 @@ private:
         // This includes (a) NaN values; (b) too close to the end points; (c) outside the interval
         // In such cases, a bisection search is used
         const bool candid_nan = !(std::isfinite(step_candid));
-        const Scalar end_dist = std::min(abs(step_candid - step_lo), abs(step_candid - step_hi));
+        const Scalar end_dist = (std::min)(abs(step_candid - step_lo), abs(step_candid - step_hi));
         const bool near_end = end_dist < Scalar(0.01) * abs(sdiff);
-        const bool bisect = candid_nan ||
-            (step_candid <= std::min(step_lo, step_hi)) ||
-            (step_candid >= std::max(step_lo, step_hi)) ||
-            near_end;
+        const bool bisect = ( candid_nan ||
+            (step_candid <= (std::min)(step_lo, step_hi) ) ||
+            (step_candid >= (std::max)(step_lo, step_hi) ) ||
+            near_end);/*用括号括起来*/
         const Scalar step = bisect ? smid : step_candid;
         return step;
     }

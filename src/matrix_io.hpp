@@ -10,6 +10,7 @@
 #include <fstream>
 #include <memory>
 #include <bit> /*std::endian*/
+#define NOMINMAX  // 禁用 Windows min/max 宏,不然 std::min/max 会被编译器展开
 #include <windows.h>
 #include <fileapi.h>//CreateFileA
 #include <Eigen/Dense>
