@@ -2,6 +2,7 @@ example/
 build/
 CMakeFiles/
 CMakeCache.txt
+*.bin
 *.npz
 *.bat
 *.sh
