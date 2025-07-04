@@ -121,8 +121,7 @@ int main(int argc, char *argv[]){
     MPI_Init(&argc, &argv);
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
-    // 设置 MPI 错误处理程序为抛出异常
-    MPI_Comm_set_errhandler(MPI_COMM_WORLD, MPI::ERRORS_THROW_EXCEPTIONS);
+    
 
     //初始化log
     // 创建一个控制台输出目标 #include "spdlog/sinks/stdout_color_sinks.h"
@@ -137,6 +136,14 @@ int main(int argc, char *argv[]){
     spdlog::flush_every(std::chrono::seconds(1)); // 定期刷新日志缓冲区
     my_logger->flush_on(spdlog::level::trace); 
     spdlog::register_logger(my_logger); // 注册日志记录器
+
+    // 设置 MPI 错误处理程序为抛出异常(C绑定，任何mpi实现都支持，CXX实现已经被弃用)
+    int mpi_err = MPI_Comm_set_errhandler(MPI_COMM_WORLD, MPI_ERRORS_RETURN);
+    if (mpi_err != MPI_SUCCESS) {
+        my_logger->error("Failed to set MPI error handler: {}!=MPI_SUCCESS:{}", mpi_err, MPI_SUCCESS);
+        // 考虑更优雅的错误处理，如抛出异常或退出
+        MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
+    }
 
     if (rank==0){
         my_logger->info("================================================================");

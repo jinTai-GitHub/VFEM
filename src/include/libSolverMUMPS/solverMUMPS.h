@@ -1,7 +1,7 @@
 #ifndef solverMUMPS_H
 #define solverMUMPS_H
 #include <stdio.h>
-#include "D:/intel/oneAPI/mpi/latest/include/mpi.h"
+#include <mpi.h> /*需要找到mpi.h的路径： path_to_intel/oneAPI/mpi/latest/include/mpi.h*/
 #include <zmumps_c.h>//mumps求解器
 #include "Eigen/Dense"//Eigen库,使用需要 -IE:\Documents\Auther_JintaiPhD\code\VFEM\src\include\eigen3
 #include "unsupported/Eigen/MatrixFunctions"
