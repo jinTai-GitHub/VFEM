@@ -1067,6 +1067,10 @@ void Octree::collectCells(std::vector<OcTreeCell *> &cellsVec, double xIntRange_
 void Octree::toVTKFile(const char *filename)
 {
     // 把网格的信息输出到.vtk文件里
+    // std::string filenameStr(filename);
+    std::filesystem::path filePath(filename);
+    if(!std::filesystem::exists(filePath.parent_path())) std::filesystem::create_directories(filePath.parent_path());
+
     FILE *file = fopen(filename, "w");//打开文件
     //检查是否成功打开
     if (file == NULL) {

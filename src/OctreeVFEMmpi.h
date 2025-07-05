@@ -7,7 +7,7 @@
 #include "include/eigen3/unsupported/Eigen/MatrixFunctions"
 #include "MUMPSpp.h"
 #include "matrix_io.hpp"
-
+#include <filesystem>
 class OctreeVFEMmpi: public Octree{
     public:
     Eigen::Vector3d sourceDipoleLoc, sourceDipoleDir, receiverLoc, receiverDir;
@@ -98,7 +98,9 @@ class OctreeVFEMmpi: public Octree{
     void runPredictionParallel(bool IsSymmetric=true, bool isEvalAdjoint=false);
     void simulation_AEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = ""); //正演
     void genJacobi_AEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = ""); //伴随正演，生成雅可比矩阵
-    void getYpred_AEM(Eigen::VectorXcd &yPreds);
+    inline void getYpred_AEM(Eigen::VectorXcd &yPreds);
+    inline void getJacobiE_AEM(Eigen::MatrixXcd &matJacobi_E);
+    inline void getJacobiL_AEM(Eigen::MatrixXcd &matJacobi_L);
 
     void saveObsData(const std::string& filename);
     void readObsData(const std::string& filename);

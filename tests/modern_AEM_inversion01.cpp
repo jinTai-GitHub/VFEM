@@ -99,11 +99,14 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
         if (z>-25 && z<-15) return -1.0;
         return 1.0;};
     
-    octree.subdivideWithMetralFunc((uint64_t)7,(uint64_t)7, 0.01, rangeXYZ, 6, funGround);
-    octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 1e-6, rangeSource, 6, funSource);
-    // octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.1, rangeObj001, 6, funObj001); 
-    int innerDepth = 8;
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, rangeXYZ, 6, funGround);
+    int innerDepth = 7;
     octree.subdivideWithMetralFunc((uint64_t)8,(uint64_t)8, 0.1, rangeObj002, 6, funObj002, innerDepth);
+
+    Eigen::MatrixXd locs;
+    genReces(locs);
+    int recePtsDepth = 7;
+    octree.subdividePoints(locs.data(), locs.cols(), recePtsDepth); //剖分接收点
 
     int64_t maxDepth=20; int64_t minDepth=4;
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
@@ -252,11 +255,20 @@ int main(int argc, char *argv[]){
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
     int64_t minDepth=4;
+
     auto physicsPtr = std::make_shared<PhysicsFDEM<double>>(center, 1e-6, halfSize, maxDepth, minDepth);
     physicsPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
     physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+    physicsPtr->setWorkType(0);//设置工作模式，0：AEM，1：WFEM
+
     //init_Grid
-    char* outGrid = "./outs/AEM/testOctree.vtk";
+    std::string save_mmap_dir = "./tempData";
+    std::string save_mmap_prefix = "mmap_files";
+    std::string outGridFile = "./outs/AEM/testOctree.vtk";
+    std::string saveObsDataPath = "./outs/AEM/obj002_multi_obsData.csv";
+    std::string invVtkFile = "./outs/AEM/morden_inv.vtk";
+    std::string reConsDataFile ="./outs/AEM/reConstructedData/reconData.csv";
+
     if (runINV){
         if (rank==0) physicsPtr->log(spdlog::level::info, "set_INV_Grid...");
         set_INV_Grid(physicsPtr);
@@ -265,7 +277,7 @@ int main(int argc, char *argv[]){
         set_FWD_Grid(physicsPtr);
     }
 
-    double mayMods[6] = {-300, 300, -300, 300, 0, 150};
+    double mayMods[6] = {-300, 300, -300, 300, 30, 150};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;
@@ -274,15 +286,10 @@ int main(int argc, char *argv[]){
     physicsPtr->octreeVFEM.updateMaterialsFromCells(isCellModel);//设置模型参数矢量
     if (rank==0) physicsPtr->octreeVFEM.logger->info("updateMaterialsFromCells: update model size: {}", physicsPtr->octreeVFEM.modelSize);
 
-
     if (rank == 0) { // output octree
-        physicsPtr->octreeVFEM.toVTKFile(outGrid);
-        physicsPtr->log(spdlog::level::info, "outGrid is:{}", outGrid);
+        physicsPtr->octreeVFEM.toVTKFile(outGridFile.c_str());
+        physicsPtr->log(spdlog::level::info, "outGrid to:{}", outGridFile);
     }
-
-
-    std::string save_mmap_dir = "./tempData";
-    std::string save_mmap_prefix = "mmap_files";
 
     if (rank == 0 && !runINV) {//生成数据
         physicsPtr->octreeVFEM.logger->info("========================================");
@@ -297,7 +304,7 @@ int main(int argc, char *argv[]){
         bool IsSymmetric =true; //是否对称
         physicsPtr->octreeVFEM.simulation_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix); //正演
         // physicsPtr->octreeVFEM.runPredictionParallel(IsSymmetric, true);
-        physicsPtr->octreeVFEM.saveObsData("./outs/AEM/obj002_multi_obsData.csv");
+        physicsPtr->octreeVFEM.saveObsData(saveObsDataPath);
     }else if (rank == 0 && runINV) {
         physicsPtr->octreeVFEM.logger->info("========================================");
         physicsPtr->octreeVFEM.logger->info("==========!!!  Inversion  !!!===========");
@@ -320,13 +327,12 @@ int main(int argc, char *argv[]){
         //生成反演策略
         GeophysicsInversion::GaussNewtonInverter<double> GNinvter(physicsPtr, smoothRegPtr);
         GNinvter.set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
-
         //读取数据
         GNinvter.log(spdlog::level::info, "readObsData and sourceInfo...");
-        physicsPtr->octreeVFEM.readObsData("./outs/AEM/obj002_multi_obsData.csv");
-        char* invVtkFile = "./outs/AEM/morden_inv.vtk";
+        physicsPtr->octreeVFEM.readObsData(saveObsDataPath);
+
         my_logger->info("set output .vtk file name: {}", invVtkFile);
-        strcpy(physicsPtr->octreeVFEM.invVtkFile, invVtkFile);
+        strcpy(physicsPtr->octreeVFEM.invVtkFile, invVtkFile.c_str());
         //设置积分区间
         physicsPtr->octreeVFEM.setIntegralRangeForMultiPoint(-xyFootPrint, xyFootPrint, -xyFootPrint, xyFootPrint, 0, xyFootPrint);//设置积分区间
         physicsPtr->octreeVFEM.setBackgroundEC_Green(background_airSigma);
@@ -343,7 +349,7 @@ int main(int argc, char *argv[]){
         //设置参考模型@ 第一次反演不能用
         physicsPtr->octreeVFEM.setRefModel(XRef);// 应该已经用不到了
         physicsPtr->octreeVFEM.setInvInitModel(XInit);// 应该已经用不到了
-        physicsPtr->octreeVFEM.setObsDataFilename("./outs/reConstructedData/reconData.csv");
+        physicsPtr->octreeVFEM.setObsDataFilename(reConsDataFile);
         logXinit = physicsPtr->octreeVFEM.EC2lnEC(XInit).real(); //这是反演中使用的模型
         logXref = physicsPtr->octreeVFEM.EC2lnEC(XRef).real(); //这是反演中使用的模型
         //设置lambda
@@ -365,22 +371,16 @@ int main(int argc, char *argv[]){
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
         configPtr->lambdas = Eigen::Vector4d(1.0, 1.0, 1.0, 1.0);
-        physicsPtr->octreeVFEM.genConstraintWm();
-        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm);
-        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_x);
-        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_y);
-        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_z);
+        physicsPtr->octreeVFEM.genConstraintWm(configPtr->modelConstraints);//生成约束矩阵
+        // physicsPtr->octreeVFEM.genConstraintWm();//弃用
+        // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm);
+        // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_x);
+        // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_y);
+        // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_z);
+        
         GNinvter.setConfigure(configPtr);
         GNinvter.iterationLoop();//反演
 
-        GNinvter.log(spdlog::level::info, "outputmodel in {}...", "./outs/obj001_multi_InvRes.csv");
-        physicsPtr->octreeVFEM.getModel(XOut);
-        std::ofstream file2("./outs/obj001_multi_InvRes.csv");
-        modelComp.col(0) = XReal;
-        modelComp.col(1) = XOut;
-        modelComp.col(2) = XOut-XReal;
-        file2 << modelComp << std::endl;
-        file2.close();
     }else{
         while (1){// 其他进程接收任务
             int task;

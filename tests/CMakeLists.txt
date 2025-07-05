@@ -40,8 +40,8 @@ set(CMAKE_Fortran_FLAGS "/Zi")
 
 # 定义要编译的源文件列表（添加您的实际源文件）
 set(SOURCE_FILES
-    # "./modern_WFEM_inversion01.cpp"     # 替换为您的实际源文件名
-    "./modern_AEM_inversion01.cpp"     # 替换为您的实际源文件名
+    # "./modern_WFEM_inversion01.cpp"     # 替换为实际源文件名
+    "./modern_AEM_inversion01.cpp"     # 替换为实际源文件名
     #  "./testMPI.cpp" 
     # 添加更多源文件...
 )

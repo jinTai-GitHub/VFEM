@@ -18,8 +18,10 @@ public:
     void operator()(const EigenDenseVector& xIn, EigenDenseVector& yPredOut) override; 
     /*根据上次的模型，计算雅可比矩阵*/
     void computeJacobian(EigenDenseMatrix& jacobianOut) override;
+    void setWorkType(int workType) {this->workType = workType;}
 private:
     EigenDenseVector xInModel;
+    int workType=-1;
 };
 
 template <GeophysicsInversion::InversionScalar Scalar>
@@ -85,14 +87,19 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
 
     std::string save_mmap_dir = "./tempData";
     std::string save_mmap_prefix = "mmap_files";
-#define RUN_AEM_FORWARD true
-#if RUN_AEM_FORWARD
-    octreeVFEM.simulation_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix);
-    octreeVFEM.getYpred_AEM(yPredsComplex);
-#else
-    octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix);
-    octreeVFEM.getYpredWFEM(yPredsComplex);
-#endif
+    switch (workType){
+        case 0:
+            octreeVFEM.simulation_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix);
+            octreeVFEM.getYpred_AEM(yPredsComplex);
+            break;
+        case 1:
+            octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix);
+            octreeVFEM.getYpredWFEM(yPredsComplex);
+            break;
+        default:
+            log(spdlog::level::err, "workType is not defined!");
+            break;
+    }
     yObsSize = yPredsComplex.size();
     yPredOut.resize(yObsSize*2);
     yPredOut.segment(       0, yObsSize) = yPredsComplex.real();//场值
@@ -104,22 +111,48 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
 
 template <GeophysicsInversion::InversionScalar Scalar>
 inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDenseMatrix &jacobianOut){
-    octreeVFEM.genJacobi_WFEM(MPI_COMM_WORLD, "E:\\code_jintai\\VFEM\\tests\\mumps_ooc_tmpdir", "csave_restore");
-    Eigen::VectorXcd yPredsComplex;
-    octreeVFEM.getYpredWFEM(yPredsComplex);
-    int yObsSize = yPredsComplex.size(), modelSize = octreeVFEM.modelSize;
-    Eigen::MatrixXcd matJacobiComplex(yObsSize, modelSize);
-    octreeVFEM.getJacobiWFEM(matJacobiComplex);
-    Eigen::VectorXcd vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
-
-    matJacobiComplex.noalias() = matJacobiComplex*vec_EC_partial_lnEC.asDiagonal();/*计算雅可比矩阵对数电导率的偏导数，记得到时候改回来*/
-
+    Eigen::VectorXcd yPredsComplex, vec_EC_partial_lnEC;
+    std::string save_mmap_dir = "./tempData";
+    std::string save_mmap_prefix = "mmap_files";\
+    int yObsSize,modelSize;
+    Eigen::MatrixXcd matJacobiComplex;/*计算场值*/
+    Eigen::MatrixXcd matJacobi_FEM, matJacobi_IE;
+    switch (workType){
+        case 0:/*AEM*/
+            octreeVFEM.genJacobi_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix);
+            octreeVFEM.getYpred_AEM(yPredsComplex);
+            yObsSize = yPredsComplex.size();
+            modelSize = octreeVFEM.modelSize;
+            octreeVFEM.getJacobiE_AEM(matJacobi_FEM);
+            octreeVFEM.getJacobiL_AEM(matJacobi_IE);
+            matJacobiComplex = matJacobi_FEM + matJacobi_IE;
+            log(spdlog::level::info, "check jacobi_FEM.norm:{}...", matJacobi_FEM.norm());
+            log(spdlog::level::info, "check jacobi_IE.norm:{}...", matJacobi_IE.norm());
+            log(spdlog::level::info, "check jacobi.norm:{}...", matJacobiComplex.norm());
+            vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
+            /*计算雅可比矩阵对数电导率的偏导数*/
+            matJacobiComplex.noalias() = matJacobiComplex*vec_EC_partial_lnEC.asDiagonal();
+            break;
+        case 1:/*WFEM*/
+            octreeVFEM.genJacobi_WFEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix);
+            octreeVFEM.getYpredWFEM(yPredsComplex);
+            yObsSize = yPredsComplex.size();
+            modelSize = octreeVFEM.modelSize;
+            matJacobiComplex.resize(yObsSize, modelSize);
+            octreeVFEM.getJacobiWFEM(matJacobiComplex);
+            vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
+            /*计算雅可比矩阵对数电导率的偏导数*/
+            matJacobiComplex.noalias() = matJacobiComplex*vec_EC_partial_lnEC.asDiagonal();
+            break;
+        default:
+            log(spdlog::level::err, "workType is not defined!");
+            break;
+    }
     ///Jacobi Matrix
     jacobianOut.resize(yObsSize*2, modelSize);
     jacobianOut.setZero();
     jacobianOut.block(0, 0, yObsSize, modelSize) = matJacobiComplex.real();
     jacobianOut.block(yObsSize, 0, yObsSize, modelSize) = matJacobiComplex.imag();
-
     return;
 }
 
