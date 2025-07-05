@@ -16,6 +16,7 @@
 #include <Eigen/Dense>
 #include <Eigen/Core>
 #include <string.h>//strcmp
+#include <filesystem> /*文件库*/
 
 /*设置支持的数据类型*/
 template <typename Scaler>
@@ -81,6 +82,10 @@ bool writeMatrix(const std::string& filename, const Scalar* data, size_t rows, s
     header.endian_flag = bit_is_little() ? 0 : 1;/*字节序是否是小端还是大端*/
     header.rows = rows;
     header.cols = cols;
+    /*检查文件路径文件夹是否存在*/
+    std::filesystem::path file_path(filename);
+    std::filesystem::path save_dir_path = file_path.parent_path();
+    if (!std::filesystem::exists(save_dir_path)) std::filesystem::create_directories(save_dir_path);
 
     try {
         if (use_mmap) {

@@ -77,9 +77,9 @@ void OctreeVFEMmpi::updateIndex()
     int rank;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     if(rank==0){
-        this->logger->info("grid totalCell Num: {}", this->totalLeafCellPtr.size());
-        this->logger->info("finished set edge Index, total Edge num: {}", this->totalIndexEdgeNum);
-        this->logger->info("finished set vertex Index, total vertex num: {}", this->totalVertexNum);
+        this->logger->info("octree.updateIndex: grid totalCell Num: {}", this->totalLeafCellPtr.size());
+        this->logger->info("octree.updateIndex: finished set edge Index, total Edge num: {}", this->totalIndexEdgeNum);
+        this->logger->info("octree.updateIndex: finished set vertex Index, total vertex num: {}", this->totalVertexNum);
     }
 }
 
@@ -351,7 +351,8 @@ bool OctreeVFEMmpi::isModCell(OcTreeCell *cellptr, double &maxDistance2)
 
 void OctreeVFEMmpi::evalSystemPrimaryField_MagSource(AEMSourceInfo &sourceInfo, bool evalMagneticField)
 {
-    assert(this->totalIndexEdgeNum>0);
+    assert(this->totalIndexEdgeNum>0 && "totalIndexEdgeNum must be larger than 0");
+    assert(this->edgeIndexZip.size()==this->totalIndexEdgeNum && "edgeIndexZip.size() must be equal to totalIndexEdgeNum");
     sourceInfo.ElecFieldPrimary.resize(this->totalIndexEdgeNum);
     sourceInfo.ElecFieldSecondary.resize(this->totalIndexEdgeNum);
     Eigen::Vector3d relaRece_XYZ;
@@ -390,14 +391,19 @@ void OctreeVFEMmpi::saveObsData(const std::string & filename)
 {
     //观测数据保存到csv文件里
     //把全部的叶子节点信息输出到csv文件里
+    
+    std::filesystem::path filePath(filename);
+    if (!filePath.parent_path().empty()) {/*不存在则创建文件夹*/
+        std::filesystem::create_directories(filePath.parent_path());
+    }
     std::ofstream file(filename, std::ios::out);
     if (!file) {
         std::cerr << "can not open File: " << filename << std::endl;
         return;
     }
     file << "#total spatial point number,total frequency number,rows number,columns number"<<std::endl;
-    file <<this->multiSourceNum<<","<<this->multiFreqNum<<","<<this->multiSourceNum*this->multiFreqNum<<",33"<< std::endl;
-    file << "idFreq,idPt,sFreq,sMomn,sIsMagDipole,sLocX,sLocY,sLocZ,sDirX,sDirY,sDirZ,rLocX,rLocY,rLocZ,rDirX,rDirY,rDirZ,obsHs(A/m)real,obsHs(A/m)imag,Hsx(A/m)real,Hsx(A/m)imag,Hsy(A/m)real,Hsy(A/m)imag,Hsz(A/m)real,Hsz(A/m)imag,Hp(A/m)real,Hp(A/m)imag,Hsx(PPM)real,Hsx(PPM)imag,Hsy(PPM)real,Hsy(PPM)imag,Hsz(PPM)real,Hsz(PPM)imag"<<std::endl;
+    file <<this->multiSourceNum<<","<<this->multiFreqNum<<","<<this->multiSourceNum*this->multiFreqNum<<",19"<< std::endl;
+    file << "idFreq,idPt,sFreq,sMomn,sIsMagDipole,sLocX,sLocY,sLocZ,sDirX,sDirY,sDirZ,rLocX,rLocY,rLocZ,rDirX,rDirY,rDirZ,obsHs(A/m)real,obsHs(A/m)imag"<<std::endl;
     uint64_t idData;
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
         for (uint64_t idPt = 0; idPt < this->multiSourceNum; idPt++){
@@ -420,26 +426,7 @@ void OctreeVFEMmpi::saveObsData(const std::string & filename)
                 <<this->multiTarget_Dir.coeff(1,idPt)<<","
                 <<this->multiTarget_Dir.coeff(2,idPt)<<","
                 <<this->yPred.coeff(idData).real()<<","
-                <<this->yPred.coeff(idData).imag()<<","
-                <<this->simulationHs.coeff(0,idData).real()<<","
-                <<this->simulationHs.coeff(0,idData).imag()<<","
-                <<this->simulationHs.coeff(1,idData).real()<<","
-                <<this->simulationHs.coeff(1,idData).imag()<<","
-                <<this->simulationHs.coeff(2,idData).real()<<","
-                <<this->simulationHs.coeff(2,idData).imag()<<","
-#if ALWAYSE_USE_HPZ_TO_NOMALIZE
-                <<this->simulationHp.coeff(2,idData).real()<<","//这里用Hpz,
-                <<this->simulationHp.coeff(2,idData).imag()<<","
-#else
-                <<this->multiSource_Dir.col(idPt).dot(this->simulationHp.col(idData)).real()<<"," //用和源同方向的场做Hp
-                <<this->multiSource_Dir.col(idPt).dot(this->simulationHp.col(idData)).real()<<","
-#endif
-                <<this->simulationPPM.coeff(0,idData).real()<<","
-                <<this->simulationPPM.coeff(0,idData).imag()<<","
-                <<this->simulationPPM.coeff(1,idData).real()<<","
-                <<this->simulationPPM.coeff(1,idData).imag()<<","
-                <<this->simulationPPM.coeff(2,idData).real()<<","
-                <<this->simulationPPM.coeff(2,idData).imag()
+                <<this->yPred.coeff(idData).imag()
                 <<std::endl);
         }//endFreq
     }//endPt
@@ -1025,7 +1012,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
     MPI_Comm_size(comm, &size);
     MPI_Comm_rank(comm, &rank);
     if (rank==0) evalTimeInfoChrono("simulation_AEM");
-    bool isOutPutLog = false,isEvalTwoPart = true;
+    bool isOutPutLog = true, IsSymmetric=true, isEvalTwoPart = true;
     /*MPI通信数据类型*/
     MPI_Datatype complex_type;
     MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
@@ -1040,16 +1027,12 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
         this->yPred.resize(this->multiSourceNum*this->multiFreqNum, 1);
         /*这里是转置后的，便于组装，组装完成后转置回来, matJacobi_E 不一定需要算，matJacobi_L 不在这里算之后算或者存都麻烦*/
         this->matJacobi_L.resize(this->modelSize, this->multiSourceNum*this->multiFreqNum);
+        if(isOutPutLog) this->logger->info("yPred size:({},{}), matJacobi_L size: ({},{})", this->yPred.rows(), this->yPred.cols(), this->matJacobi_L.rows(), this->matJacobi_L.cols());
     }
-    /*主节点的工作拼接系统矩阵*/
-    if (rank==mpiRoot){
-        this->checkConstrain();/*检查设置边界*/
-        /*组装系统矩阵，全部正演节点位于同一网格*/
-        bool IsSymmetric=true, isEvalTwoPart=true;
-        if(isOutPutLog) this->logger->trace("assembleSystemMatrx_twoPart start...");
-        this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
-        if(isOutPutLog) this->logger->trace("assembleSystemMatrx_twoPart finished...");
-    }
+    /*主节点的拼接系统矩阵K,M*/
+    this->checkConstrain();/*检查设置边界*/
+    if(isOutPutLog && rank==mpiRoot) this->logger->trace("assembleSystemMatrx_twoPart...");
+    this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
 
     Eigen::SparseMatrix<COMPLEX128_t> matSysWFEM_Upper;
     std::filesystem::path save_root_dir(save_dir);
@@ -1059,7 +1042,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
     Eigen::Map<Eigen::MatrixXcd> vecModSigma(this->materials[this->MODEL], this->modelSize, 1);
     Eigen::MatrixXcd vecDeltaSigma = vecModSigma - Eigen::MatrixXcd::Constant(this->modelSize, 1, this->backgroundEC_Green);
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
-        if (rank==0 && isOutPutLog) this->logger->info("init mumpsPPSolver...");
+        if (rank==mpiRoot && isOutPutLog) this->logger->info("init mumpsPPSolver...");
         MUMPSpp::ParallelMumpsSolver<COMPLEX128_t> mumpsPPSolver(comm); //MPi并行求解器,同时初始化
         mumpsPPSolver.set_logger(this->logger);
         /*根据当前的频率id,计算出路径, 用来存储mumps矩阵去伴随正演*/
@@ -1080,9 +1063,9 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
 
             if (isOutPutLog) this->logger->trace("analyzeAndFactorize...");
             mumpsPPSolver.analyzeAndFactorize(); //mpi并行求解器，分析并计算LU分解
+            if (isOutPutLog) this->logger->trace("analyzeAndFactorize finished...");
 
             /* 就在这里保存吧，如果求解后保存，也存不下所有的解，因此测点太多需要多次求解 */
-            if (isOutPutLog) this->logger->trace("saveState to {}", save_freq_dir.string());
             mumpsPPSolver.saveState(save_freq_dir.string(), save_prefix);
             /*计算前把需要保存的信息初始化*/
             writeMatLSingleFreq.resize(this->zipSize, this->multiSourceNum);
@@ -1090,14 +1073,17 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
             writeMatEpSingleFreq.resize(this->zipSize, this->multiSourceNum);
         }else{
             mumpsPPSolver.analyzeAndFactorize(); //mpi并行求解器，分析并计算LU分解
+            mumpsPPSolver.saveState(save_freq_dir.string(), save_prefix);
         }/*end if mpiroot*/
 
         /*各个节点组装右端项目，计算出 求解次数 */
         for( int loop = 0; loop < LOOP; loop++){/*计算所有的源位置*/
+            
             int idPt = loop*size + rank;/*计算本节点应该执行的任务*/
             /*计算本次循环的右端项目列数*/
             int rhs_cols = (loop==LOOP-1) ? this->multiSourceNum%size : size;
-            if ( idPt < (this->multiSourceNum-1) ) {
+            if (rank==mpiRoot && isOutPutLog) this->logger->trace("simulation_AEM: freq:{}/{}, group:{}/{}, cols:{}...", idFreq+1, this->multiFreqNum, loop+1, LOOP, rhs_cols);
+            if ( idPt < this->multiSourceNum ) {
                 // if (idPt >= this->multiSourceNum) idPt = 0; 
                 // 本节点已经计算完，重复计算一个测点0占位吧
                 AEMSourceInfo singleSourceInfo((bool) this->multiSource_IsMagDipole.coeff(idPt),
@@ -1115,8 +1101,8 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     Eigen::MatrixXi recvcounts_displs_base(size, 2);
                     recvcounts_displs_base.setZero();
                     recvcounts_displs_base.block(0, 0, rhs_cols, 1) = Eigen::MatrixXi::Constant(rhs_cols, 1, 1);
-                    for (int i = 1; i < rhs_cols; i++) 
-                        recvcounts_displs_base(i, 1) = recvcounts_displs(i, 0)+ recvcounts_displs(i-1, 1);
+                    for (int i = 1; i < size; i++) 
+                        recvcounts_displs_base(i, 1) = recvcounts_displs_base(i, 0)+ recvcounts_displs_base(i-1, 1);
                     int groupDataShift = loop*size*this->zipSize;
 
                     /*聚合rhs，用来设置到求解器并求解*/
@@ -1127,7 +1113,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols) = writeMatEpSingleFreq.block(0, loop*size, this->zipSize, rhs_cols);
                     mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>( writeMatEsSingleFreq.data() + groupDataShift, this->zipSize, rhs_cols));
                     mumpsPPSolver.solve(); //求解器求解
-
+                    
 
                     /*聚合matL,以供后续计算雅可比 Jacobi_E*/
                     MPI_Gatherv(matL_SingleCol.data(), matL_SingleCol.size(), complex_type,
@@ -1185,19 +1171,27 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     MPI_Gatherv(&yObs, 1, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);
                 }
             }else{
-                MPI_Gatherv(nullptr, 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合rhs*/  
+                // this->logger->warn("rank {} has no data to process.", rank);
+                Eigen::VectorXcd null_rhs_L_EpEs(this->zipSize), yPred_null(this->modelSize);
+                MPI_Gatherv(null_rhs_L_EpEs.data(), 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合rhs*/  
                 mumpsPPSolver.solve();/*求解*/ 
-                MPI_Gatherv(nullptr, 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合matL*/
-                MPI_Scatterv(nullptr, nullptr, nullptr, complex_type, nullptr, 0, complex_type, mpiRoot, comm);/*分发Es*/
-                MPI_Gatherv(nullptr, 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合积分方程雅可比矩阵*/
-                MPI_Gatherv(nullptr, 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合观测数据 观测数据应该是？Hs吧, 聚合*/
+                MPI_Gatherv(null_rhs_L_EpEs.data(), 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合matL*/
+                MPI_Scatterv(nullptr, nullptr, nullptr, complex_type, null_rhs_L_EpEs.data(), 0, complex_type, mpiRoot, comm);/*分发Es*/
+                MPI_Gatherv(null_rhs_L_EpEs.data(), 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合积分方程雅可比矩阵*/
+                MPI_Gatherv(yPred_null.data(), 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合观测数据 观测数据应该是？Hs吧, 聚合*/
             }/*处理rhs*/
         }//end for loop
         /*计算完成了这个频率，将三个矩阵写入磁盘*/
+        if (isOutPutLog && rank == mpiRoot) this->logger->trace("start to write Ep,Es,matL...");
+        
         if (rank == mpiRoot) {
             std::filesystem::path saveMatLFile = save_freq_dir / (save_prefix+"_matL.mtx");
             std::filesystem::path saveMatEsFile = save_freq_dir / (save_prefix+ "_matEs.mtx");
             std::filesystem::path saveMatEpFile = save_freq_dir / (save_prefix+ "_matEp.mtx");
+            if (isOutPutLog) this->logger->trace("save   Ep to {}.", saveMatEpFile.string());
+            if (isOutPutLog) this->logger->trace("save   Es to {}.", saveMatEsFile.string());
+            if (isOutPutLog) this->logger->trace("save matL to {}.", saveMatLFile.string());
+
             if(!writeMatrix(saveMatLFile.string(), writeMatLSingleFreq.data(), writeMatLSingleFreq.rows(), writeMatLSingleFreq.cols())) this->logger->error("write matL failed!");
 
             if(!writeMatrix(saveMatEsFile.string(), writeMatEsSingleFreq.data(), writeMatEsSingleFreq.rows(), writeMatEsSingleFreq.cols())) this->logger->error("write matEs failed!");
@@ -1348,6 +1342,10 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
     }/*end for freqs*/
 }
 
+void OctreeVFEMmpi::getYpred_AEM(Eigen::VectorXcd &yPreds){
+    yPreds = this->yPred;
+}
+
 void OctreeVFEMmpi::pushBackTriplet(OcTreeCell *cellPtr, std::vector<Eigen::Triplet<COMPLEX128_t>> &triplet_matK, std::vector<Eigen::Triplet<COMPLEX128_t>> &triplet_matM,std::vector<Eigen::Triplet<COMPLEX128_t>> &triplet_matM_RHS, bool isEvalTwoComponents){
     //start 将单元信息pushback到矩阵中, isEvalTwoComponents是否计算两个矩阵, 如果只是更新模型矩阵（只输入模型单元cellPtr）的话，就不需要计算两个矩阵
     Eigen::MatrixXd matM;//单元质量矩阵(不包含频率项 coeff_mEC )
@@ -1476,13 +1474,14 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart_Amat(MUMPSEigenSolver &solver, d
 
 void OctreeVFEMmpi::assembleSystemMatrx_twoPart_Brhs(AEMSourceInfo &sourceInfo)
 {
-    assert(this->totalLeafCellPtr.size()>0);
+    assert(this->totalLeafCellPtr.size()>0 && "OctreeVFEMmpi::assembleSystemMatrx_twoPart_Brhs: totalLeafCellPtr.size() == 0");
     sourceInfo.rhs.resize(this->zipSize);
     COMPLEX128_t coeff_rhsFreq = -1.0i*2.0*M_PI*sourceInfo.frequency;//非单元信息（源信息）
     Eigen::Map<Eigen::MatrixXcd> matRHS(sourceInfo.rhs.data(), this->zipSize, 1);
     Eigen::Map<Eigen::MatrixXcd> Ep_total(sourceInfo.ElecFieldPrimary.data(), this->unZipSize, 1);
     matRHS.setZero();
     matRHS = coeff_rhsFreq*(this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose()*Ep_total;
+    return;
 }
 
 void OctreeVFEMmpi::computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAdjoint)

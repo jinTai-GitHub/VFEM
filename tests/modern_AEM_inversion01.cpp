@@ -201,8 +201,6 @@ int main(int argc, char *argv[]){
     MPI_Init(&argc, &argv);
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
-    // 设置 MPI 错误处理程序为抛出异常
-    MPI_Comm_set_errhandler(MPI_COMM_WORLD, MPI::ERRORS_THROW_EXCEPTIONS);
 
     //初始化log
     // 创建一个控制台输出目标 #include "spdlog/sinks/stdout_color_sinks.h"
@@ -217,6 +215,14 @@ int main(int argc, char *argv[]){
     spdlog::flush_every(std::chrono::seconds(1)); // 定期刷新日志缓冲区
     my_logger->flush_on(spdlog::level::trace); 
     spdlog::register_logger(my_logger); // 注册日志记录器
+
+    // 设置 MPI 错误处理程序为抛出异常(C绑定，任何mpi实现都支持，CXX实现已经被弃用)
+    int mpi_err = MPI_Comm_set_errhandler(MPI_COMM_WORLD, MPI_ERRORS_RETURN);
+    if (mpi_err != MPI_SUCCESS) {
+        my_logger->error("Failed to set MPI error handler: {}!=MPI_SUCCESS:{}", mpi_err, MPI_SUCCESS);
+        // 考虑更优雅的错误处理，如抛出异常或退出
+        MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
+    }
 
     if (rank==0){
         my_logger->info("================================================================");
@@ -274,6 +280,10 @@ int main(int argc, char *argv[]){
         physicsPtr->log(spdlog::level::info, "outGrid is:{}", outGrid);
     }
 
+
+    std::string save_mmap_dir = "./tempData";
+    std::string save_mmap_prefix = "mmap_files";
+
     if (rank == 0 && !runINV) {//生成数据
         physicsPtr->octreeVFEM.logger->info("========================================");
         physicsPtr->octreeVFEM.logger->info("==========!!!   Forward   !!!===========");
@@ -285,7 +295,8 @@ int main(int argc, char *argv[]){
         physicsPtr->octreeVFEM.gatherModelInfo();
         physicsPtr->octreeVFEM.logger->info("runPredictionParallel");
         bool IsSymmetric =true; //是否对称
-        physicsPtr->octreeVFEM.runPredictionParallel(IsSymmetric, true);
+        physicsPtr->octreeVFEM.simulation_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix); //正演
+        // physicsPtr->octreeVFEM.runPredictionParallel(IsSymmetric, true);
         physicsPtr->octreeVFEM.saveObsData("./outs/AEM/obj002_multi_obsData.csv");
     }else if (rank == 0 && runINV) {
         physicsPtr->octreeVFEM.logger->info("========================================");
@@ -378,6 +389,8 @@ int main(int argc, char *argv[]){
             int tagIcan = 0;
             //等待任务
             MPI_Bcast(&task, 1, MPI_INT, root, MPI_COMM_WORLD);
+            if (rank == 1) my_logger->info("rank {} receive task: {}",rank, task);//输出接受到哪个任务
+            
             if (task == 1 || task==2) {//run 并行任务
                 physicsPtr->octreeVFEM.runPredictionParallel(true, task==2);
             }else if (task == -1) {//终止
@@ -388,10 +401,13 @@ int main(int argc, char *argv[]){
                 physicsPtr->octreeVFEM.gatherModelInfo();
             }else if (task>= SMWpp::MPI_TASK_SHIFT && task < SMWpp::MPI_TASK_SHIFT + SMWpp::MPI_TASK_TYPE_NUM) { //反演协同// 对称矩阵，非对称矩阵
                 SMWpp::dispatch_by_concept(task-static_cast<int>(SMWpp::MPI_TASK_SHIFT), MPI_COMM_WORLD);
+            }else if(task==2025062901){//正演
+                physicsPtr->octreeVFEM.simulation_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix); //正演
+            }else if(task==2025062902){
+                physicsPtr->octreeVFEM.genJacobi_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix); //正演
             }else{
                 continue;
             }//end if
-
         }//end while (1)
     }//endif
 

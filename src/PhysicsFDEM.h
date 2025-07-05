@@ -82,20 +82,18 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
     octreeVFEM.gatherModelInfo();//更新模型参数到全部节点
     log(spdlog::level::info, "simulation for yPred...");
 
-#define RUN_AEM_FORWARD false
+
+    std::string save_mmap_dir = "./tempData";
+    std::string save_mmap_prefix = "mmap_files";
+#define RUN_AEM_FORWARD true
 #if RUN_AEM_FORWARD
-    Eigen::VectorXcd vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xIn_Complex);
-    octreeVFEM.runPredictionParallel(true, true);//并行正演
-    log(spdlog::level::info, "runPredictionParallel finished...");
-    yPredsComplex = octreeVFEM.yPred;
-    yObsSize = yPredsComplex.size();
-    Eigen::MatrixXcd matJacobiComplex(yObsSize, modelSize);
-    matJacobiComplex = (octreeVFEM.matJacobi_E + octreeVFEM.matJacobi_L)*vec_EC_partial_lnEC.asDiagonal();
+    octreeVFEM.simulation_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix);
+    octreeVFEM.getYpred_AEM(yPredsComplex);
 #else
-    octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, "E:\\code_jintai\\VFEM\\tests\\mumps_ooc_tmpdir", "csave_restore");
+    octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix);
     octreeVFEM.getYpredWFEM(yPredsComplex);
-    yObsSize = yPredsComplex.size();
 #endif
+    yObsSize = yPredsComplex.size();
     yPredOut.resize(yObsSize*2);
     yPredOut.segment(       0, yObsSize) = yPredsComplex.real();//场值
     yPredOut.segment(yObsSize, yObsSize) = yPredsComplex.imag();//场值

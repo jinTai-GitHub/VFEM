@@ -322,7 +322,6 @@ inline void ParallelMumpsSolver<Scalar>::saveState(const std::string &save_dir, 
     }
     MPI_Bcast(mumps_struct_.save_dir, 1024, MPI_CHAR, 0, MPI_COMM_WORLD);//广播路径
     MPI_Bcast(mumps_struct_.save_prefix, 256, MPI_CHAR, 0, MPI_COMM_WORLD);//广播路径
-
     /*检查文件夹是否存在并创建*/
     std::filesystem::path save_dir_path(mumps_struct_.save_dir);
     if (!std::filesystem::exists(save_dir_path)) std::filesystem::create_directories(save_dir_path);
@@ -424,7 +423,7 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
     this->icntl[1]=-1; //<=0 : no printing 6:
     this->icntl[2]=-1; //<=0 : no printing
     this->icntl[3]=-1; //<=0 : no printing
-    this->icntl[4]= 1;//infomation output intel 1~4, 1:only Error, 4:all, default is 2
+    this->icntl[4]= 4;//infomation output intel 1~4, 1:only Error, 4:all, default is 2
 
     this->icntl[5]=0; //(default)assembled format. input Matrix is assembled
     this->icntl[18]=0; //the input matrix is centralized on the host
