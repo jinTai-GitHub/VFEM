@@ -1113,7 +1113,6 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>( writeMatEsSingleFreq.data() + groupDataShift, this->zipSize, rhs_cols));
                     mumpsPPSolver.solve(); //求解器求解
                     
-
                     /*聚合matL,以供后续计算雅可比 Jacobi_E*/
                     MPI_Gatherv(matL_SingleCol.data(), matL_SingleCol.size(), complex_type,
                     writeMatLSingleFreq.data() + groupDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);/*聚合matL*/
@@ -1132,7 +1131,6 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     int obsDataShift = idFreq*this->multiSourceNum + loop*size;
                     MPI_Gatherv(singleSourceInfo.jacobi_L_vecT.data(), this->modelSize, complex_type, 
                         this->matJacobi_L.data() + obsDataShift*this->modelSize, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);/*聚合积分方程雅可比矩阵*/
-
                     /*聚合观测数据 观测数据应该是？Hs吧, 计算*/
                     Eigen::Vector3cd Hs = matIE_jacobi.transpose()*vecDeltaSigma;
                     COMPLEX128_t yObs = singleSourceInfo.receiverDir.dot(Hs);

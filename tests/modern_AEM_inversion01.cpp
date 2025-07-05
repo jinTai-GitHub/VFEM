@@ -271,7 +271,7 @@ int main(int argc, char *argv[]){
 
     if (runINV){
         if (rank==0) physicsPtr->log(spdlog::level::info, "set_INV_Grid...");
-        set_INV_Grid(physicsPtr);
+        set_FWD_Grid(physicsPtr);
     }else{      
         if (rank==0) physicsPtr->log(spdlog::level::info, "set_FWD_Grid...");
         set_FWD_Grid(physicsPtr);
