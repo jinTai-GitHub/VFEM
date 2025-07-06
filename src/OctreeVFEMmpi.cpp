@@ -144,8 +144,8 @@ void OctreeVFEMmpi::gatherSimulationInfo()
     MPI_Bcast(this->multi_momentForEachSource.data(), this->multiFreqNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
     MPI_Bcast(this->multi_freqsForEachSource.data(), this->multiFreqNum, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
     MPI_Bcast(this->integralRangeForMultiPoint.data(), 6, MPI_DOUBLE_PRECISION, root, MPI_COMM_WORLD);
-    this->updateMaterialsMatrix();//更新材料矩阵、模型编号
-    if (this->logger!= nullptr && rank==0) this->logger->info("search and updateMaterialsMatrix done! modelsize:{}",this->modelSize);
+    // this->updateMaterialsMatrix();//更新材料矩阵、模型编号
+    // if (this->logger!= nullptr && rank==0) this->logger->info("search and updateMaterialsMatrix done! modelsize:{}",this->modelSize);
 }
 
 void OctreeVFEMmpi::gatherModelInfo()
