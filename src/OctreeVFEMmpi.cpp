@@ -1094,6 +1094,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 /*计算rhs, matL_SingleCol, pLpx*/
                 this->computeSingleSource(singleSourceInfo, isEvalAdjoint);
                 Eigen::MatrixXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
+                
                 /*gather rhs and set to solver*/
                 if (rank==mpiRoot) {
                     //计算每个节点上rhs数量和偏移量,基础矩阵，未放大
@@ -1138,7 +1139,24 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     recvcounts_displs = recvcounts_displs_base;/*放大成1数量*/
                     MPI_Gatherv(&yObs, 1, complex_type, 
                         this->yPred.data() + obsDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);/*聚合观测数据*/
+                    
+                    if(std::isnan(singleSourceInfo.ElecFieldPrimary.norm()))
+                        this->logger->error("rank {} has nan in ElecFieldPrimary.", rank);
+                    
+                    if(std::isnan(singleSourceInfo.ElecFieldSecondary.norm()))
+                        this->logger->error("rank {} has nan in ElecFieldSecondary.", rank);
 
+                    if(std::isnan(singleSourceInfo.rhs.norm()))
+                        this->logger->error("rank {} has nan in rhs.", rank);
+
+                    if(std::isnan(EpAndEs_UnZip.norm()))
+                        this->logger->error("rank {} has nan in EpAndEs_UnZip.", rank);
+                    
+                    if(std::isnan(matIE_jacobi.norm()))
+                        this->logger->error("rank {} has nan in matIE_jacobi.", rank);
+
+                    if(std::isnan(singleSourceInfo.jacobi_L_vecT.norm()))
+                        this->logger->error("rank {} has nan in jacobi_L_vecT.", rank);
                 }else{
                     MPI_Gatherv(singleSourceInfo.rhs.data(), singleSourceInfo.rhs.size(), complex_type, 
                     nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);
