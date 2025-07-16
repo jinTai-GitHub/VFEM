@@ -30,7 +30,7 @@ template <GeophysicsInversion::InversionScalar Scalar>
 void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     double rangeXYZ[6]    = {-360, 360, -360, 360, -50, 50};//注意对称一下 funSource用到了
-    double rangeObj001[6] = {-30, 30, -30, 30, 50, 100};
+    double rangeObj001[6] = {-50, 0, -50, 50, 50, 100};
     double rangeObj002[6] = {-50, 50, -50, 50, 50, 100};
     double rangeSource[6] = {-320, 320, -320, 320, -100, 0};
  
@@ -62,10 +62,9 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
     auto funObj002_cellsEC = [&rangeObj001, &rangeObj002](double x,double y,double z)->double{
-        if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj002[4]  && z<rangeObj002[5]){
-            return 0.1;
-        }else if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5])
-        {   
+        if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){   
+            return 0.005;
+        }else if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj002[4]  && z<rangeObj002[5]){
             return 0.1;
         }else if(z>0){
             return 0.01;
@@ -277,7 +276,7 @@ int main(int argc, char *argv[]){
         set_FWD_Grid(physicsPtr);
     }
 
-    double mayMods[6] = {-300, 300, -300, 300, 30, 150};
+    double mayMods[6] = {-150, 150, -150, 150, 30, 150};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;
@@ -313,7 +312,7 @@ int main(int argc, char *argv[]){
         //parameters
         double xyFootPrint=300.0;
         double background_airSigma = 1e-6;//设置背景电导率 空气
-        double ECmax = 0.5, ECmin = 1e-3;
+        double ECmax = 1.0, ECmin = 1e-3;
 
         Eigen::MatrixXcd XRef, XInit, modelComp; //设置真实模型
         Eigen::VectorXcd XReal, XOut;
@@ -343,7 +342,7 @@ int main(int argc, char *argv[]){
         physicsPtr->octreeVFEM.setECrange(ECmax, ECmin);
         //根据参数调整（模型大小现在才有）
         XRef  = 1e-2*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置参考模型,
-        XInit = 0.01*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
+        XInit = 0.05*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
 
         modelComp.resize(physicsPtr->octreeVFEM.modelSize, 3);
         //设置参考模型@ 第一次反演不能用
@@ -360,9 +359,12 @@ int main(int argc, char *argv[]){
         double configDataSize = physicsPtr->octreeVFEM.yObs.size();// 辅助变量
         GeophysicsInversion::InversionConfig<double> config;
         auto configPtr = std::make_shared<GeophysicsInversion::InversionConfig<double>>();
+
+        /*观测数据*/
         configPtr->observations.resize(configDataSize*2);
         configPtr->observations.segment(0, configDataSize) = physicsPtr->octreeVFEM.yObs.real();
         configPtr->observations.segment(configDataSize, configDataSize) = physicsPtr->octreeVFEM.yObs.imag();
+
         configPtr->initialModel.resize(configModSize);
         configPtr->initialModel = logXinit;
         configPtr->observationWeights = (100.0/configPtr->observations.array().abs()).matrix().asDiagonal();

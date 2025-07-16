@@ -164,8 +164,9 @@ inline void RegularizationFDEM<Scalar>::initialize(std::shared_ptr<GeophysicsInv
     int idx = 0;
     /*计算正则化参数 与config中每个模型约束矩阵F范数 的比值*/
     for (auto &modelConstraint : config->modelConstraints){  
-        config->lambdas[idx++] = 0.01*(Fnorm_jacobi/modelConstraint.norm());
-        log(spdlog::level::info, "初始化正则因子: lambda_{} = {:.6e}, Fnorm_jacobi = {:.6e}, F_Wm={:.6e}", idx, config->lambdas[idx-1], Fnorm_jacobi, modelConstraint.norm()); 
+        /*好像WFEM的初始设置为0.01 倍效果还行， AEM不知道*/
+        config->lambdas[idx++] = 10.0*(Fnorm_jacobi/modelConstraint.norm());
+        log(spdlog::level::info, "初始化正则因子: lambda_{} = {:.6e}, Fnorm_jacobi = {:.6e}, F_Wm={:.6e}", idx, config->lambdas[idx-1], Fnorm_jacobi, modelConstraint.norm());
     }
     return;
 }

@@ -1317,10 +1317,14 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
             /*求解*/
             if(!mumpsPPSolver.solve()) {
                 if (rank==mpiRoot) this->logger->error("solve failed!");}
-
+            
             /*计算雅可比矩阵，分块求解。block*/
             if (rank==mpiRoot){
                 /*发送本block的数据*/
+                if(std::isnan(block_Vts.norm()))
+                    this->logger->error("rank:{}, block_Vts is nan!",rank);
+                if(std::isnan(block_EsEp.norm()))
+                    this->logger->error("rank:{}, block_EsEp is nan!",rank);
                 MPI_Bcast(block_EsEp.data(), ROWS*blockSize, complex_type, mpiRoot, comm);
                 MPI_Bcast(block_Vts.data(), ROWS*blockSize, complex_type, mpiRoot, comm);
             }else{
@@ -1328,21 +1332,43 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
                 block_Vts.resize(ROWS, blockSize);
                 MPI_Bcast(block_EsEp.data(), ROWS*blockSize, complex_type, mpiRoot, comm);
                 MPI_Bcast(block_Vts.data(), ROWS*blockSize, complex_type, mpiRoot, comm);
+                if(std::isnan(block_Vts.norm()))
+                    this->logger->error("rank:{}, block_Vts is nan!",rank);
+                if(std::isnan(block_EsEp.norm()))
+                    this->logger->error("rank:{}, block_EsEp is nan!",rank);
             }
 
             /*遍历本进程持有的模型单元，计算雅可比矩阵的block*/
             Eigen::MatrixXcd jacobian_myBlocks(blockSize, this->mats_CMCt.size()); //本节点上所有单元的雅可比矩阵
             COMPLEX128_t jw = -1.0* 1.0i* 2.0* frequency *3.14159265358979323846;
             Eigen::SparseVector<COMPLEX128_t> jw_mat_CMCt_EpEs;
-            Eigen::VectorXcd EsEp_col(ROWS), Vts_col(ROWS);
+            Eigen::VectorXcd EsEp_col(ROWS), Vts_col(ROWS);\
+            int nanCount=0;
+
             for (int idrow=0; idrow<blockSize; idrow++) {/*blocl_data_id, row*/
-                int idcell=0;
-                for (auto &mat_CMCt : this->mats_CMCt) {/*模型单元。col*/
-                    jw_mat_CMCt_EpEs = (mat_CMCt*block_EsEp.col(idrow)).sparseView();
-                    jacobian_myBlocks.coeffRef(idrow, idcell) = jw*(jw_mat_CMCt_EpEs.dot(block_Vts.col(idrow)));
-                }
-                idcell++;
+                for (int idcell=0; idcell<this->mats_CMCt.size(); idcell++) {/*模型单元。col*/
+                    jw_mat_CMCt_EpEs = (this->mats_CMCt[idcell]*block_EsEp.col(idrow)).sparseView();
+                    jacobian_myBlocks.coeffRef(idrow, idcell) = jw*(block_Vts.col(idrow).transpose()*jw_mat_CMCt_EpEs).value();
+                    if(std::isnan(std::abs(jacobian_myBlocks.coeffRef(idrow, idcell))))
+                        nanCount++;
+                }   
             }/*end for block Es_Ep_Vt*/
+
+            if(nanCount>0) this->logger->error("jacobian_myBlocks: nanCount:{}",nanCount);
+            if(std::isnan(jacobian_myBlocks.norm())){
+                
+                int Count=0;
+                for (int idrow=0; idrow<blockSize; idrow++) {/*blocl_data_id, row*/
+                    for (int idcell=0; idcell<this->mats_CMCt.size(); idcell++) {/*模型单元。col*/
+                        if(std::isnan(std::abs(jacobian_myBlocks.coeffRef(idrow, idcell)))){
+                            double newNorm =std::abs( (jw*block_Vts.col(idrow).transpose()*this->mats_CMCt[idcell]*block_EsEp.col(idrow)).value());
+                            this->logger->error("rank:{}, jacobian_myBlocks({},{}) is nan!, EsEp_col.norm:{}, Vts_col.norm:{}, CMCt.norm:{}, reEval:{}", rank, idrow, idcell, block_EsEp.col(idrow).norm(), block_Vts.col(idrow).norm(), this->mats_CMCt[idcell].norm(), newNorm);
+                            }
+                    }   
+                }/*end for block Es_Ep_Vt*/
+                this->logger->error("jacobian_myBlocks is nan! at rank:{}, count_nan:{}", rank, Count);
+            }
+                
             block_EsEp.resize(0, 0);
             block_Vts.resize(0, 0);
             /*将本节点上的雅可比矩阵block发送到对应的节点上*/
@@ -1353,6 +1379,8 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
                 MPI_Gatherv(jacobian_myBlocks.data(), this->mats_CMCt.size() * blockSize, complex_type, jacobian_Host.data(), recvcounts.data(), displs.data(), complex_type, mpiRoot, comm);
                 /*把同步的数据复制给this->matJacobi_E*/
                 this->matJacobi_E.block(idFreq*this->multiSourceNum + colStart, 0, blockSize, this->modelSize) = jacobian_Host;
+                if(std::isnan(jacobian_Host.norm()))
+                    this->logger->error("jacobian_Host is nan!");
             }else{
                 MPI_Gatherv(jacobian_myBlocks.data(), this->mats_CMCt.size() * blockSize, complex_type, NULL, NULL, NULL, complex_type, mpiRoot, comm);
             }

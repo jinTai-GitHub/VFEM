@@ -259,13 +259,22 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
     result_.currentModel = config_->initialModel; //装填初始模型
     int modelSize = result_.currentModel.size();
     int dataSize = config_->observations.size();
+    int semiDataSize = dataSize / 2;
+
+    EigenDenseVector<Scalar> real_imag_transform(dataSize);/*把这个乘在残差和雅可比矩阵上*/
+    real_imag_transform.head(semiDataSize).setOnes();
+    real_imag_transform.tail(semiDataSize).setConstant(-1.0);
+    EigenSparseMatrix<Scalar> RItransMat(dataSize, dataSize);
+    RItransMat.setZero();
+    RItransMat.diagonal() = real_imag_transform;
+
     EigenSparseMatrix<Scalar> simpleA(modelSize, modelSize),simpleA_upper(modelSize, dataSize);
     int matA_SYM = 2, MUMPS_PAR = 1, rank_, size_; // 对称矩阵, host 参与计算
     MPI_Comm comm = MPI_COMM_WORLD;
     MPI_Comm_rank(comm, &rank_);
     MPI_Comm_size(comm, &size_);
     GSpp::lsParam<double> linearSearchParam = GSpp::lsParam();// 默认 LINESEARCH_BACKTRACKING_STRONG_WOLFE
-    linearSearchParam.max_linesearch =5;
+    linearSearchParam.max_linesearch = 10;
     linearSearchParam.ftol = 1e-6;
     linearSearchParam.wolfe = 0.90;
     double step=1.0; //一般来说。初始步长为1总是好的。
@@ -316,13 +325,13 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         //计算反演参数
         log(spdlog::level::info, "计算新的反演参数");/*lambda更新了，所以要更新目标函数和梯度*/
         result_.currentObjective = 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm() + reguStrategy_->computeObjective(config_, result_.currentModel);
-        result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*result_.currentResidual;
-        log(spdlog::level::info, "数据拟合项函数值：{:.12e}, 对00号单元的梯度: {:.12e}, 单元X={:.6e}", 
-            0.5*(config_->observationWeights*result_.currentResidual).squaredNorm(), result_.currentGradient(0), result_.currentModel(0));
+        result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*RItransMat*result_.currentResidual;
+
+        log(spdlog::level::info, "数据拟合项函数值：{:.12e}, 对00号单元的梯度: {:.12e}, 单元X={:.6e}", 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm(), result_.currentGradient(0), result_.currentModel(0));
         result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
+
         log(spdlog::level::info, "目标函数值：{:.12e}, 对00号单元的梯度: {:.12e}, 单元X={:.6e}", 
             result_.currentObjective, result_.currentGradient(0), result_.currentModel(0));
-
         result_.currentRMS = (config_->observationWeights*result_.currentResidual).norm() / config_->observations.size();
 
         log(spdlog::level::info, "记录反演参数,保存模型...");
@@ -354,13 +363,15 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         for (int i = 0; i < config_->modelConstraints.size(); ++i){
             simpleA += config_->lambdas[i]*config_->modelConstraints[i].adjoint()*config_->modelConstraints[i];
         }
+        
         simpleA_upper = simpleA.template triangularView<Eigen::Upper>();
+        simpleA_upper += 0.001*simpleA.template triangularView<Eigen::Upper>().template triangularView<Eigen::Lower>();
         result_.currentNegaGradient = -result_.currentGradient;
         auto smwSolverPtr = std::make_shared<SMWpp::ShermanMorrisonWoodburySolver<Scalar>>(comm);
         smwSolverPtr->set_logger(this->get_logger());
         smwSolverPtr->setMatA(simpleA_upper, matA_SYM);
         smwSolverPtr->setMatU(result_.jacobian.adjoint()*config_->observationWeights.adjoint());
-        smwSolverPtr->setMatVt(config_->observationWeights*result_.jacobian);/*U*Vt是海瑟矩阵*/
+        smwSolverPtr->setMatVt(RItransMat*config_->observationWeights*result_.jacobian);/*U*RI*Vt是海瑟矩阵*/
         smwSolverPtr->setRhs(result_.currentNegaGradient); // 设置方程组的右侧向量
         smwSolverPtr->solveHost(); // 求解方程组
         smwSolverPtr->getSolution(result_.currentDx); // 获取解
