@@ -381,6 +381,7 @@ int main(int argc, char *argv[]){
         // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_z);
         
         GNinvter.setConfigure(configPtr);
+        my_logger->info("iterationLoop...");
         GNinvter.iterationLoop();//反演
 
     }else{

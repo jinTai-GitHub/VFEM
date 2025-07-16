@@ -264,9 +264,6 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
     EigenDenseVector<Scalar> real_imag_transform(dataSize);/*把这个乘在残差和雅可比矩阵上*/
     real_imag_transform.head(semiDataSize).setOnes();
     real_imag_transform.tail(semiDataSize).setConstant(-1.0);
-    EigenSparseMatrix<Scalar> RItransMat(dataSize, dataSize);
-    RItransMat.setZero();
-    RItransMat.diagonal() = real_imag_transform;
 
     EigenSparseMatrix<Scalar> simpleA(modelSize, modelSize),simpleA_upper(modelSize, dataSize);
     int matA_SYM = 2, MUMPS_PAR = 1, rank_, size_; // 对称矩阵, host 参与计算
@@ -325,7 +322,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         //计算反演参数
         log(spdlog::level::info, "计算新的反演参数");/*lambda更新了，所以要更新目标函数和梯度*/
         result_.currentObjective = 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm() + reguStrategy_->computeObjective(config_, result_.currentModel);
-        result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*RItransMat*result_.currentResidual;
+        result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*result_.currentResidual;
 
         log(spdlog::level::info, "数据拟合项函数值：{:.12e}, 对00号单元的梯度: {:.12e}, 单元X={:.6e}", 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm(), result_.currentGradient(0), result_.currentModel(0));
         result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
@@ -371,7 +368,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         smwSolverPtr->set_logger(this->get_logger());
         smwSolverPtr->setMatA(simpleA_upper, matA_SYM);
         smwSolverPtr->setMatU(result_.jacobian.adjoint()*config_->observationWeights.adjoint());
-        smwSolverPtr->setMatVt(RItransMat*config_->observationWeights*result_.jacobian);/*U*RI*Vt是海瑟矩阵*/
+        smwSolverPtr->setMatVt(real_imag_transform.asDiagonal()*config_->observationWeights*result_.jacobian);/*U*RI*Vt是海瑟矩阵*/
         smwSolverPtr->setRhs(result_.currentNegaGradient); // 设置方程组的右侧向量
         smwSolverPtr->solveHost(); // 求解方程组
         smwSolverPtr->getSolution(result_.currentDx); // 获取解

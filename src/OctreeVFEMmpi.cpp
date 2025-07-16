@@ -1321,10 +1321,10 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
             /*计算雅可比矩阵，分块求解。block*/
             if (rank==mpiRoot){
                 /*发送本block的数据*/
-                if(std::isnan(block_Vts.norm()))
-                    this->logger->error("rank:{}, block_Vts is nan!",rank);
-                if(std::isnan(block_EsEp.norm()))
-                    this->logger->error("rank:{}, block_EsEp is nan!",rank);
+                // if(std::isnan(block_Vts.norm()))
+                //     this->logger->error("rank:{}, block_Vts is nan!",rank);
+                // if(std::isnan(block_EsEp.norm()))
+                //     this->logger->error("rank:{}, block_EsEp is nan!",rank);
                 MPI_Bcast(block_EsEp.data(), ROWS*blockSize, complex_type, mpiRoot, comm);
                 MPI_Bcast(block_Vts.data(), ROWS*blockSize, complex_type, mpiRoot, comm);
             }else{
@@ -1332,10 +1332,10 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
                 block_Vts.resize(ROWS, blockSize);
                 MPI_Bcast(block_EsEp.data(), ROWS*blockSize, complex_type, mpiRoot, comm);
                 MPI_Bcast(block_Vts.data(), ROWS*blockSize, complex_type, mpiRoot, comm);
-                if(std::isnan(block_Vts.norm()))
-                    this->logger->error("rank:{}, block_Vts is nan!",rank);
-                if(std::isnan(block_EsEp.norm()))
-                    this->logger->error("rank:{}, block_EsEp is nan!",rank);
+                // if(std::isnan(block_Vts.norm()))
+                //     this->logger->error("rank:{}, block_Vts is nan!",rank);
+                // if(std::isnan(block_EsEp.norm()))
+                //     this->logger->error("rank:{}, block_EsEp is nan!",rank);
             }
 
             /*遍历本进程持有的模型单元，计算雅可比矩阵的block*/
@@ -1354,20 +1354,19 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
                 }   
             }/*end for block Es_Ep_Vt*/
 
-            if(nanCount>0) this->logger->error("jacobian_myBlocks: nanCount:{}",nanCount);
-            if(std::isnan(jacobian_myBlocks.norm())){
-                
-                int Count=0;
-                for (int idrow=0; idrow<blockSize; idrow++) {/*blocl_data_id, row*/
-                    for (int idcell=0; idcell<this->mats_CMCt.size(); idcell++) {/*模型单元。col*/
-                        if(std::isnan(std::abs(jacobian_myBlocks.coeffRef(idrow, idcell)))){
-                            double newNorm =std::abs( (jw*block_Vts.col(idrow).transpose()*this->mats_CMCt[idcell]*block_EsEp.col(idrow)).value());
-                            this->logger->error("rank:{}, jacobian_myBlocks({},{}) is nan!, EsEp_col.norm:{}, Vts_col.norm:{}, CMCt.norm:{}, reEval:{}", rank, idrow, idcell, block_EsEp.col(idrow).norm(), block_Vts.col(idrow).norm(), this->mats_CMCt[idcell].norm(), newNorm);
-                            }
-                    }   
-                }/*end for block Es_Ep_Vt*/
-                this->logger->error("jacobian_myBlocks is nan! at rank:{}, count_nan:{}", rank, Count);
-            }
+            // if(nanCount>0) this->logger->error("jacobian_myBlocks: nanCount:{}",nanCount);
+            // if(std::isnan(jacobian_myBlocks.norm())){
+            //     int Count=0;
+            //     for (int idrow=0; idrow<blockSize; idrow++) {/*blocl_data_id, row*/
+            //         for (int idcell=0; idcell<this->mats_CMCt.size(); idcell++) {/*模型单元。col*/
+            //             if(std::isnan(std::abs(jacobian_myBlocks.coeffRef(idrow, idcell)))){
+            //                 double newNorm =std::abs( (jw*block_Vts.col(idrow).transpose()*this->mats_CMCt[idcell]*block_EsEp.col(idrow)).value());
+            //                 this->logger->error("rank:{}, jacobian_myBlocks({},{}) is nan!, EsEp_col.norm:{}, Vts_col.norm:{}, CMCt.norm:{}, reEval:{}", rank, idrow, idcell, block_EsEp.col(idrow).norm(), block_Vts.col(idrow).norm(), this->mats_CMCt[idcell].norm(), newNorm);
+            //                 }
+            //         }   
+            //     }/*end for block Es_Ep_Vt*/
+            //     this->logger->error("jacobian_myBlocks is nan! at rank:{}, count_nan:{}", rank, Count);
+            // }
                 
             block_EsEp.resize(0, 0);
             block_Vts.resize(0, 0);
