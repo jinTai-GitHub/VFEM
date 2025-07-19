@@ -129,7 +129,7 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     uint64_t nPt = 1;
     uint64_t nFreqs = 1;
     bool runLoop = true;
-    bool Freq_More = true;
+    bool Freq_More = false;
     if (runLoop) nPt=21*21;
     if (Freq_More) nFreqs=2;
        
@@ -301,7 +301,25 @@ int main(int argc, char *argv[]){
         physicsPtr->octreeVFEM.gatherModelInfo();
         physicsPtr->octreeVFEM.logger->info("runPredictionParallel");
         bool IsSymmetric =true; //是否对称
+        
+        std::string saveJacobi_E = "./outs/AEM/jacobi_E_planA.bin";
+        std::string saveJacobi_L = "./outs/AEM/jacobi_L_planA.bin";
+        std::string saveJacobi_E1 = "./outs/AEM/jacobi_E_planB.bin";
+        std::string saveJacobi_L1 = "./outs/AEM/jacobi_L_planB.bin";
+        size_t rows, cols;
         physicsPtr->octreeVFEM.simulation_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix); //正演
+        physicsPtr->octreeVFEM.genJacobi_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix); //正演
+        rows = physicsPtr->octreeVFEM.matJacobi_E.rows();
+        cols = physicsPtr->octreeVFEM.matJacobi_E.cols();
+        writeMatrix(saveJacobi_E, physicsPtr->octreeVFEM.matJacobi_E.data(), rows, cols, true);
+        writeMatrix(saveJacobi_L, physicsPtr->octreeVFEM.matJacobi_L.data(), rows, cols, true);
+
+        physicsPtr->octreeVFEM.runPredictionParallel(IsSymmetric, true);
+        rows = physicsPtr->octreeVFEM.matJacobi_E.rows();
+        cols = physicsPtr->octreeVFEM.matJacobi_E.cols();
+        writeMatrix(saveJacobi_E1, physicsPtr->octreeVFEM.matJacobi_E.data(), rows, cols, true);
+        writeMatrix(saveJacobi_L1, physicsPtr->octreeVFEM.matJacobi_L.data(), rows, cols, true);
+
         // physicsPtr->octreeVFEM.runPredictionParallel(IsSymmetric, true);
         physicsPtr->octreeVFEM.saveObsData(saveObsDataPath);
     }else if (rank == 0 && runINV) {
@@ -373,12 +391,12 @@ int main(int argc, char *argv[]){
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
         configPtr->lambdas = Eigen::Vector4d(1.0, 1.0, 1.0, 1.0);
-        physicsPtr->octreeVFEM.genConstraintWm(configPtr->modelConstraints);//生成约束矩阵
-        // physicsPtr->octreeVFEM.genConstraintWm();//弃用
-        // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm);
-        // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_x);
-        // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_y);
-        // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_z);
+        // physicsPtr->octreeVFEM.genConstraintWm(configPtr->modelConstraints);//生成约束矩阵
+        physicsPtr->octreeVFEM.genConstraintWm();//弃用
+        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm);
+        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_x);
+        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_y);
+        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_z);
         
         GNinvter.setConfigure(configPtr);
         my_logger->info("iterationLoop...");
