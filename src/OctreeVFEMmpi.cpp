@@ -1120,10 +1120,10 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     /*聚合Ep, 用在伴随正演*/
                     this->logger->trace("gather ElecFieldPrimary...");
                     MPI_Gatherv(singleSourceInfo.ElecFieldPrimary.data(), singleSourceInfo.ElecFieldPrimary.size(), complex_type, writeMatEpSingleFreq.data()+groupDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);
-                    this->logger->trace("solving...");
                     /*设置rhs 右端项并求解获得Es, 把RHS设置到Es，求解之后直接放在Es上*/
                     writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols) = gatherRHS_Freq.block(0, loop*size, this->zipSize, rhs_cols);
                     mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>( writeMatEsSingleFreq.data() + groupDataShift, this->zipSize, rhs_cols));
+                    this->logger->trace("solving...at rank {}", rank);
                     mumpsPPSolver.solve(); //求解器求解
                     
                     /*聚合matL,以供后续计算雅可比 Jacobi_E*/
@@ -1174,6 +1174,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);
                     MPI_Gatherv(singleSourceInfo.ElecFieldPrimary.data(), singleSourceInfo.ElecFieldPrimary.size(), complex_type,
                     nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);
+                    this->logger->trace("solving...at rank {}", rank);
                     mumpsPPSolver.solve(); //求解器求解
 
                     /*聚合matL*/
@@ -1204,6 +1205,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 Eigen::VectorXcd null_rhs_L_EpEs(this->zipSize), yPred_null(this->modelSize);
                 MPI_Gatherv(null_rhs_L_EpEs.data(), 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合rhs*/
                 MPI_Gatherv(null_rhs_L_EpEs.data(), 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合Ep*/
+                this->logger->trace("solving...at rank {}", rank);
                 mumpsPPSolver.solve();/*求解*/ 
                 MPI_Gatherv(null_rhs_L_EpEs.data(), 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合matL*/
                 MPI_Scatterv(nullptr, nullptr, nullptr, complex_type, null_rhs_L_EpEs.data(), 0, complex_type, mpiRoot, comm);/*分发Es*/
