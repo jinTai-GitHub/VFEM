@@ -80,6 +80,15 @@ class OcTreeCell{
     static const int xi[12];
     static const int eta[12];
     static const int zeta[12];
+
+    static Eigen::Matrix4d matMbase_4x4() {
+        return (Eigen::Matrix4d() << 
+            4, 2, 2, 1,
+            2, 4, 1, 2,
+            2, 1, 4, 2,
+            1, 2, 2, 4
+        ).finished();};
+
     OcTreeCell(vec3 center, COMPLEX128_t metrial, vec3 halfSize, size_t depth, uint64_t mortonCode,  OcTreeCell* parent);
     OcTreeCell(const std::array<vec3 *, 8> vertexPtr, const std::array<BinEdge*, 12> outerEdgePtr, COMPLEX128_t metrial, vec3 halfSize, size_t depth, uint64_t mortonCode, OcTreeCell *parent);
     OcTreeCell(const std::array<BinEdge*, 12> outerEdgePtr, COMPLEX128_t metrial, vec3 halfSize, size_t depth, uint64_t mortonCode, OcTreeCell *parent);
@@ -133,6 +142,7 @@ class Octree{
     //K和M只和深度和最大有关，因此可以全部单元共用，节省内存
     std::vector<Eigen::Matrix<double,12,12>> matK_depth;
     std::vector<Eigen::Matrix<double,12,12>> matM_depth;
+    std::vector<Eigen::Matrix4d> matMBlock_4x4_depth; //每个单元深度的的质量矩阵的对角块
     std::list<Point> addedPointVec;//EC3d的list表示
     Octree(vec3 center,COMPLEX128_t EC, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth);
     ~Octree();

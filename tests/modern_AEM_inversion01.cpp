@@ -313,13 +313,11 @@ int main(int argc, char *argv[]){
         cols = physicsPtr->octreeVFEM.matJacobi_E.cols();
         writeMatrix(saveJacobi_E, physicsPtr->octreeVFEM.matJacobi_E.data(), rows, cols, true);
         writeMatrix(saveJacobi_L, physicsPtr->octreeVFEM.matJacobi_L.data(), rows, cols, true);
-
-        physicsPtr->octreeVFEM.runPredictionParallel(IsSymmetric, true);
-        rows = physicsPtr->octreeVFEM.matJacobi_E.rows();
-        cols = physicsPtr->octreeVFEM.matJacobi_E.cols();
-        writeMatrix(saveJacobi_E1, physicsPtr->octreeVFEM.matJacobi_E.data(), rows, cols, true);
-        writeMatrix(saveJacobi_L1, physicsPtr->octreeVFEM.matJacobi_L.data(), rows, cols, true);
-
+        // physicsPtr->octreeVFEM.runPredictionParallel(IsSymmetric, true);
+        // rows = physicsPtr->octreeVFEM.matJacobi_E.rows();
+        // cols = physicsPtr->octreeVFEM.matJacobi_E.cols();
+        // writeMatrix(saveJacobi_E1, physicsPtr->octreeVFEM.matJacobi_E.data(), rows, cols, true);
+        // writeMatrix(saveJacobi_L1, physicsPtr->octreeVFEM.matJacobi_L.data(), rows, cols, true);
         // physicsPtr->octreeVFEM.runPredictionParallel(IsSymmetric, true);
         physicsPtr->octreeVFEM.saveObsData(saveObsDataPath);
     }else if (rank == 0 && runINV) {

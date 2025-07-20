@@ -836,7 +836,8 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
         if(isEvalAdjoint){
             this->matJacobi_E.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
             this->matJacobi_L.resize(this->multiSourceNum*this->multiFreqNum, this->modelSize);
-            saveEpbin.resize(this->unZipSize, this->multiSourceNum);
+            saveEpbin.resize(this->totalIndexEdgeNum, this->multiSourceNum);
+            this->logger->trace("set saveEpbin;({},{})...", saveEpbin.rows(), saveEpbin.cols());
         }
     }
     if (rank==0) evalTimeInfoChrono("runTotalSimulation");
@@ -907,9 +908,6 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
             MPI_Barrier(MPI_COMM_WORLD);
             // if(rank==0) this->logger->trace("    computeSingleSource...");
             this->computeSingleSource(sourceInfo, isEvalAdjoint);
-            if(idPt==0) {
-                    this->logger->trace("AEMSourceInfo created for idPt: {}, freq: {}, Ep[0]=({},{}), Ep.norm={}", idPt, this->multi_freqsForEachSource.coeff(idFreq), sourceInfo.ElecFieldPrimary[0].real(), sourceInfo.ElecFieldPrimary[0].imag(), sourceInfo.ElecFieldPrimary.norm());
-            }
 
             MPI_Barrier(MPI_COMM_WORLD);
             // if(rank==0) this->logger->trace("    solveWithMUMPS...");
@@ -979,13 +977,13 @@ void OctreeVFEMmpi::runPredictionParallel(bool IsSymmetric, bool isEvalAdjoint)
 
                 /*把Ep保存一下*/
                 if (rank == 0) {//主线程汇总数据
-                    MPI_Gather(sourceInfo.ElecFieldPrimary.data(), sourceInfo.ElecFieldPrimary.size(), complex_type, saveEpbin.data(), sourceInfo.ElecFieldPrimary.size(), complex_type, 0, MPI_COMM_WORLD);
+                    MPI_Gather(sourceInfo.ElecFieldPrimary.data(), sourceInfo.ElecFieldPrimary.size(), complex_type, saveEpbin.data()+saveEpbin.rows()*idFreq*LOOP*size+saveEpbin.rows()*loop*size, sourceInfo.ElecFieldPrimary.size(), complex_type, 0, MPI_COMM_WORLD);
                 }else{
                     MPI_Gather(sourceInfo.ElecFieldPrimary.data(), sourceInfo.ElecFieldPrimary.size(), complex_type, NULL, NULL, complex_type, 0, MPI_COMM_WORLD);
                 }
             }//end if(isEvalAdjoint)
         }//end for (int loop = 0; loop < LOOP; loop++)
-        writeMatrix(saveEpbinPath, saveEpbin.data(), saveEpbin.rows(), saveEpbin.cols(), true);
+        if (rank==0) writeMatrix(saveEpbinPath, saveEpbin.data(), saveEpbin.rows(), saveEpbin.cols(), true);
     }//end for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++)
     if (rank==0) this->logger->info("runTotalSimulation time cost: {:6.3f} s", evalTimeInfoChrono("runTotalSimulation")/1e6);
 }
@@ -1080,9 +1078,6 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                                     this->integralRangeForMultiPoint);
                 /*计算rhs, matL_SingleCol, pLpx*/
                 this->computeSingleSource(singleSourceInfo, isEvalAdjoint);
-                if(idPt==0) {
-                    if (isOutPutLog) this->logger->trace("AEMSourceInfo created for idPt: {}, freq: {}, Ep[0]=({},{}), Ep.norm={}", idPt, this->multi_freqsForEachSource.coeff(idFreq), singleSourceInfo.ElecFieldPrimary[0].real(), singleSourceInfo.ElecFieldPrimary[0].imag(), singleSourceInfo.ElecFieldPrimary.norm());
-                }
                 Eigen::MatrixXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
                 
                 /*gather rhs and set to solver*/
@@ -1093,16 +1088,16 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     recvcounts_displs_base.block(0, 0, rhs_cols, 1) = Eigen::MatrixXi::Constant(rhs_cols, 1, 1);
                     for (int i = 1; i < size; i++) 
                         recvcounts_displs_base(i, 1) = recvcounts_displs_base(i, 0)+ recvcounts_displs_base(i-1, 1);
-                    int groupDataShift = loop*size*this->zipSize;
 
                     /*聚合Ep, 用在伴随正演*/
-                    Eigen::MatrixXi recvcounts_displs = singleSourceInfo.ElecFieldPrimary.size()*recvcounts_displs_base;/*放大成棱边数量*/
+                    Eigen::MatrixXi recvcounts_displs = singleSourceInfo.ElecFieldPrimary.size()*recvcounts_displs_base;
+                    int groupDataShift = loop*size*this->unZipSize;/*放大成棱边数量*/
                     MPI_Gatherv(singleSourceInfo.ElecFieldPrimary.data(), singleSourceInfo.ElecFieldPrimary.size(), complex_type, writeMatEpSingleFreq.data()+groupDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);
 
                     /*聚合rhs，用来设置到求解器并求解*/
                     recvcounts_displs = this->zipSize*recvcounts_displs_base;/*放大成棱边数量*/
+                    groupDataShift = loop*size*this->zipSize;
                     MPI_Gatherv(singleSourceInfo.rhs.data(), singleSourceInfo.rhs.size(), complex_type, gatherRHS_Freq.data()+groupDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);
-
 
                     /*设置rhs 右端项并求解获得Es, 把RHS设置到Es，求解之后直接放在Es上*/
                     writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols) = gatherRHS_Freq.block(0, loop*size, this->zipSize, rhs_cols);
@@ -1211,15 +1206,6 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
             if(!writeMatrix(saveMatEsFile.string(), writeMatEsSingleFreq.data(), writeMatEsSingleFreq.rows(), writeMatEsSingleFreq.cols())) this->logger->error("write matEs failed!");
 
             if(!writeMatrix(saveMatEpFile.string(), writeMatEpSingleFreq.data(), writeMatEpSingleFreq.rows(), writeMatEpSingleFreq.cols())) this->logger->error("write matEp failed!");
-
-            Eigen::MatrixXcd readEpMat;
-            if(!readMatrix(saveMatEpFile.string(), readEpMat)) this->logger->error("read matEp failed!");
-            if (isOutPutLog) this->logger->trace("read Ep   from {}.", saveMatEpFile.string());
-            this->logger->info("read Ep size: ({},{}), Ep[0]:({},{}), readEp[0]:({},{})",
-                readEpMat.rows(), readEpMat.cols(), 
-                writeMatEpSingleFreq.coeff(0, 0).real(), writeMatEpSingleFreq.coeff(0, 0).imag(),
-                readEpMat.coeff(0, 0).real(), readEpMat.coeff(0, 0).imag()
-            );
         }
     }/*end for freqs*/
     /*求解完成全部的频率，将积分方程雅可比矩阵转置*/
@@ -1290,10 +1276,9 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
             assert(readMatLSingleFreq.cols() == readMatEsSingleFreq.cols() && readMatLSingleFreq.cols() == readMatEpSingleFreq.cols() && "matL matEs matEp cols not equal!");
             assert(readMatLSingleFreq.rows() == readMatEsSingleFreq.rows() && readMatLSingleFreq.rows() == readMatEpSingleFreq.rows() && "matL matEs matEp rows not equal!");
 
-            matEsAndEpSingleFreq = this->constrainMatrix.transpose()*readMatEpSingleFreq;//readMatEsSingleFreq + ;
-            // readMatEsSingleFreq.resize(0,0);
-            // readMatEpSingleFreq.resize(0,0);
-            // matEsAndEpSingleFreq.setOnes();
+            matEsAndEpSingleFreq = this->constrainMatrix.transpose()*readMatEpSingleFreq+readMatEsSingleFreq;
+            readMatEsSingleFreq.resize(0,0);//释放内存
+            readMatEpSingleFreq.resize(0,0);//释放内存
             ROWS = readMatLSingleFreq.rows();
             COLS = readMatLSingleFreq.cols();
             frequency = this->multi_freqsForEachSource.coeff(idFreq);
@@ -1345,14 +1330,23 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
             COMPLEX128_t jw = -1.0* 1.0i* 2.0* frequency *3.14159265358979323846;
             Eigen::SparseVector<COMPLEX128_t> jw_mat_CMCt_EpEs;
             Eigen::VectorXcd EsEp_col(ROWS), Vts_col(ROWS);
+            Eigen::VectorXcd Vt_12(12), EsEp_12(12);
 
             for (int idrow=0; idrow<blockSize; idrow++) {/*blocl_data_id, row*/
                 for (int idcell=0; idcell<this->mats_CMCt.size(); idcell++) {/*模型单元。col*/
-                    jw_mat_CMCt_EpEs = (this->mats_CMCt[idcell]*block_EsEp.col(idrow)).sparseView();
-                    jacobian_myBlocks.coeffRef(idrow, idcell) = jw*(block_Vts.col(idrow).transpose()*jw_mat_CMCt_EpEs).value();
-                    if (rank==0 && idcell==0 && idrow==0){
-                        this->logger->trace("jacobian_myBlocks({},{})= ({}, {}), CMC.norm={}, Vts.norm={}, Ep.norm={}, Ep[0]=({},{})", idrow, idcell, jacobian_myBlocks.coeffRef(idrow, idcell).real(), jacobian_myBlocks.coeffRef(idrow, idcell).imag(), this->mats_CMCt[idcell].norm(), block_Vts.col(idrow).norm(), block_EsEp.col(idrow).norm(), block_EsEp.coeff(0, idrow).real(), block_EsEp.coeff(0, idrow).imag());
+                    for (int i=0; i<12; i++) {
+                        Vt_12(i)   = block_Vts.coeff(this->indices_C_in_Edges_12.coeff(i, idcell),  idrow);
+                        EsEp_12(i) = block_EsEp.coeff(this->indices_C_in_Edges_12.coeff(i, idcell), idrow);
                     }
+                    jacobian_myBlocks.coeffRef(idrow, idcell) = jw*(Vt_12.transpose()*this->mats_CMCt[idcell]*EsEp_12).value();
+
+                    // jacobian_myBlocks.coeffRef(idrow, idcell) = jw*this->mag_C_in_myCells.coeff(idcell)*(
+                    //       Vt_12.segment(0,4).transpose()*this->matMBlock_4x4_depth[depth_in_myCells[idcell]]*EsEp_12.segment(0,4)
+                    //     + Vt_12.segment(4,4).transpose()*this->matMBlock_4x4_depth[depth_in_myCells[idcell]]*EsEp_12.segment(4,4)
+                    //     + Vt_12.segment(8,4).transpose()*this->matMBlock_4x4_depth[depth_in_myCells[idcell]]*EsEp_12.segment(8,4)
+                    // ).value();
+                    // jw_mat_CMCt_EpEs = (this->mats_CMCt[idcell]*block_EsEp.col(idrow)).sparseView();
+                    // jacobian_myBlocks.coeffRef(idrow, idcell) = jw*(block_Vts.col(idrow).transpose()*jw_mat_CMCt_EpEs).value();
                 }   
             }/*end for block Es_Ep_Vt*/
       
@@ -1788,14 +1782,7 @@ void OctreeVFEMmpi::evalAdjoint_Row(AEMSourceInfo &sourceInfo, Eigen::Map<Eigen:
             }//endFor inner
         }//endFor outer
         //移动到右边后多了个负号，没加在这里，负号加在 coeff_rhs 里了
-        sourceInfo.jacobi_E_vecT.coeffRef(0, indexMod) =(solvedvT.transpose()*(rhsBd_partical_x_col/*+matA_partical_xi_dotEs*/)).coeff(0, 0);
-
-        if (rank==0 && indexMod==0){
-            this->logger->trace("jacobian_oriTotal({},{})= ({}, {}), CMC.norm={}, Vts.norm={}, Ep.norm={}", 0, indexMod, sourceInfo.jacobi_E_vecT.coeffRef(0, indexMod).real(), 
-            sourceInfo.jacobi_E_vecT.coeffRef(0, indexMod).imag(), 
-            (mu*matM).norm(), solvedvT.norm(), sourceInfo.ElecFieldPrimary.norm());
-        }
-
+        sourceInfo.jacobi_E_vecT.coeffRef(0, indexMod) =(solvedvT.transpose()*(rhsBd_partical_x_col+matA_partical_xi_dotEs)).coeff(0, 0);
         indexMod++;//模型单元序号
     }//endfor cell
 }
@@ -2753,10 +2740,11 @@ void OctreeVFEMmpi::genDistributedMats_CMCt(const MPI_Comm &comm)
     myBlockSize = blockSize_base; //每个节点分配的单元数量
     if (rank < remainSize) myBlockSize += 1; //前remainSize个节点多分配一个单元,把剩余的单元分配给前面的节点
     myCell_start = rank * blockSize_base + (std::min)(rank, remainSize); //每个节点的起始单元编号
-
+    indices_C_in_Edges_12.resize(12,myBlockSize); //每个单元的12个棱边的索引
+    mag_C_in_myCells.resize(myBlockSize); //每个单元的磁导率
+    depth_in_myCells.resize(myBlockSize); //每个单元的深度
     //将本节点初始的单元编号和本节点单元数量聚合到根节点
     //聚合recvcounts_displs
-
     // this->logger->info("rank {} start to generate recvcounts_displs", rank);
     if (rank==0) {
         this->recvcounts_displs.resize(size, 2);
@@ -2774,31 +2762,42 @@ void OctreeVFEMmpi::genDistributedMats_CMCt(const MPI_Comm &comm)
     std::vector<Eigen::Triplet<double>> triplets_matC;
     int cellMatSize, zipedEdgeIndex; //压缩后的棱边序号
     double mu0 = 4.0 * M_PI * 1e-7; //真空磁导率
-
+    int myCellID = 0; //单元编号
     for (auto cellPtr : std::span(this->modCellsPtr).subspan(myCell_start, myBlockSize)) {
         cellEdgePtr.clear();
         triplets_matC.clear();
         cellPtr->getTransFromMat_new(cellMatFT, cellEdgePtr);//获取单元的变换矩阵
         cellMatSize = cellMatFT.cols();
         double cellm0mur = 1.0*mu0;//单元磁导率, 暂时设置为1
+        mag_C_in_myCells.coeffRef(myCellID) = cellm0mur; //记录单元的磁导率
+        depth_in_myCells.coeffRef(myCellID) = cellPtr->depth; //记录单元的深度
         /*遍历本单元全部楞边，生成triplet_matC*/
+        assert(cellMatFT.cols() == 12 && "cellEdgePtr.size() != 12, 这个单元不是12棱边的单元/叶子单元?");
         for (int idCol=0; idCol<cellMatSize; idCol++){
             assert(cellEdgePtr[idCol]->indexVersion==this->edgeIndexVersion);
             if(this->edgeIndexZip[cellEdgePtr[idCol]->index]<0) continue; //如果棱边被压缩删除掉了，则跳过
             zipedEdgeIndex = this->edgeIndexZip[cellEdgePtr[idCol]->index];//压缩后的棱边序号
             triplets_matC.push_back(Eigen::Triplet<double>(zipedEdgeIndex, idCol, 1.0));//压缩后的棱边序号
+            //记录压缩后的棱边索引
+            indices_C_in_Edges_12(idCol,  myCellID) = zipedEdgeIndex;
         }//endfor
+        
         matM_sp.resize(cellMatSize, cellMatSize);
         matC.resize(this->zipSize, cellMatFT.cols());
         matC.setZero();
         mat_CMCt.resize(this->zipSize, this->zipSize); //单元质量矩阵几何部分
+        assert(cellMatFT.rows() == 12 "cellMatFT.rows() != 12");
+        assert(cellMatFT.cols() == 12 "cellMatFT.cols() != 12");
 
         matC.setFromTriplets(triplets_matC.begin(), triplets_matC.end());
+        
         matM_sp = (cellm0mur*cellMatFT.transpose()*this->matM_depth[cellPtr->depth]*cellMatFT).sparseView();
-        mat_CMCt = matC*matM_sp*matC.transpose(); //计算单元的质量矩阵几何部分
+        mat_CMCt = matM_sp; //计算单元的质量矩阵几何部分
+        // mat_CMCt = matC*matM_sp*matC.transpose(); //计算单元的质量矩阵几何部分
 
         mat_CMCt.makeCompressed(); //压缩矩阵
         this->mats_CMCt.push_back(mat_CMCt);
+        myCellID++;
     }
     if(size<5){
         this->logger->info("genCMCt, rank: {}, myCell_start: {}, myBlockSize: {}, myCell_end: {}, total:{}", rank, myCell_start, myBlockSize, myCell_start + myBlockSize - 1, this->modelSize);

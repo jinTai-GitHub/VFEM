@@ -169,6 +169,9 @@ class OctreeVFEMmpi: public Octree{
     //存储每个单元的质量矩阵*mu，理论上来说这里每个矩阵的非零元素应该是12*12,
     //jacobian矩阵的计算，计算时候需要乘以频率相关的参数 j*omega*mats_CMCt*(Ep+Es) 
     std::vector<Eigen::SparseMatrix<double>> mats_CMCt;
+    Eigen::MatrixXi indices_C_in_Edges_12;/*本节点，每个单元质量矩阵12x12 对应的12条压缩棱边 indices*/
+    Eigen::VectorXd mag_C_in_myCells;/*本节点，每个单元质量矩阵对应的磁化率参数*/
+    Eigen::VectorXi depth_in_myCells;/*本节点，每个单元的深度*/
     Eigen::MatrixXi recvcounts_displs/*用于存储每个节点上单元数量和偏移量*/;
 
     void setFreqsWFEM(const Eigen::VectorXd &freqs);

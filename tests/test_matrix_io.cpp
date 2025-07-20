@@ -30,23 +30,18 @@ int main() {
     std::cout << "E_div             :\n"<<E_div.block(0,0,5,5) << std::endl;
     std::cout << "Matrix E :\n"<<jacobi_E.block(0,0,5,5) << std::endl;
     std::cout << "Matrix E1:\n"<<jacobi_E1.block(0,0,5,5) << std::endl;
+    std::cout << "Matrix E .norm :\n"<<jacobi_E.norm() << std::endl;
+    std::cout << "Matrix E1.norm:\n"<<jacobi_E1.norm() << std::endl;
 
     int ROW = jacobi_E.rows(), COL = jacobi_E.cols();
-    int BlockSize = 50;
-    int BlockROW = 63;
-    for (int i = 0; i < 21; i++) {
-        int stCol = i * BlockSize;
-        int remainCols = COL - stCol;
-        if (remainCols > BlockSize) remainCols = BlockSize;
-        std::cout << "Matrix E.block[" << i << "].norm: E:" << jacobi_E.block(0, i*BlockSize, BlockROW, remainCols).norm() <<
-                     ", E1:" << jacobi_E1.block(0, i*BlockSize, BlockROW, remainCols).norm() << std::endl;
-    }
 
     Eigen::MatrixXcd EpAEM, EpAEM1;
     if(!readMatrix(Ep_AEM, EpAEM, true)) std::cerr << "Read failed!" << std::endl;
     if(!readMatrix(Ep_AEM1, EpAEM1, true)) std::cerr << "Read failed!" << std::endl;
 
-    std::cout << "Ep_AEM norm: " << EpAEM.norm() << ", Ep_AEM1 norm: " << EpAEM1.norm() << std::endl;
+    std::cout<< "EP_AEM.shape: " << EpAEM.rows() << "x" << EpAEM.cols() << std::endl;
+    std::cout<< "EP_AEM1.shape: " << EpAEM1.rows() << "x" << EpAEM1.cols() << std::endl;
+
     std::cout << "finished" << std::endl;
     return 0;
 }

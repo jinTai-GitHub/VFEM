@@ -128,6 +128,7 @@ const int OcTreeCell::xi[12] = {0,0,0,0, -1,-1,1,1, -1,1,-1,1};
 const int OcTreeCell::eta[12] ={-1,1,-1,1, 0,0,0,0, -1,-1,1,1};
 const int OcTreeCell::zeta[12] ={-1,-1,1,1, -1,1,-1,1, 0,0,0,0};
 
+
 OcTreeCell::OcTreeCell(vec3 center, COMPLEX128_t metrial, vec3 halfSize, size_t depth, uint64_t mortonCode,  OcTreeCell* parent): center(center), metrial(metrial), halfSize(halfSize), depth(depth), mortonCode(mortonCode), parent(parent), childrenPtr(NULL), innerEdgePtr(NULL), faceCenterPtr(NULL), faceEdgePtr(NULL) {
     //mortonCode 最好是知道本节点是父节点是第几个子节点,所以最好是生成时由父节点赋值给自己
 }
@@ -807,6 +808,7 @@ Octree::Octree(vec3 center,COMPLEX128_t metrial, vec3 halfSize, uint64_t maxDept
     //初始化刚度矩阵序列
     this->matK_depth.resize(this->maxDepth+1);
     this->matM_depth.resize(this->maxDepth+1);
+    this->matMBlock_4x4_depth.resize(this->maxDepth+1);
     double lx,ly,lz;
     for (int idx = 0; idx < this->maxDepth+1; ++idx) {
         lx = 2*this->halfSize.x / std::pow(2, idx);
@@ -823,6 +825,7 @@ Octree::Octree(vec3 center,COMPLEX128_t metrial, vec3 halfSize, uint64_t maxDept
                                 OcTreeCell::matA/(ly*lz)+OcTreeCell::matB/(lx*lx);
         this->matK_depth[idx] *= (lx*ly*lz)/6;
         this->matM_depth[idx] = OcTreeCell::matMbase*(lx*ly*lz)/36;
+        this->matMBlock_4x4_depth[idx] = (lx*ly*lz)/36*OcTreeCell::matMbase_4x4();
     }//endfor
 }
 
