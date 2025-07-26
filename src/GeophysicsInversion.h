@@ -263,7 +263,8 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
 
     EigenDenseVector<Scalar> real_imag_transform(dataSize);/*把这个乘在残差和雅可比矩阵上*/
     real_imag_transform.head(semiDataSize).setOnes();
-    real_imag_transform.tail(semiDataSize).setConstant(-1.0);
+    // real_imag_transform.tail(semiDataSize).setConstant(-1.0);
+    real_imag_transform.tail(semiDataSize).setOnes();
 
     EigenSparseMatrix<Scalar> simpleA(modelSize, modelSize),simpleA_upper(modelSize, dataSize);
     int matA_SYM = 2, MUMPS_PAR = 1, rank_, size_; // 对称矩阵, host 参与计算

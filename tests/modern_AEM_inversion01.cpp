@@ -63,7 +63,7 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.subdivideBalanced();
     auto funObj002_cellsEC = [&rangeObj001, &rangeObj002](double x,double y,double z)->double{
         if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){   
-            return 0.005;
+            return 0.1;
         }else if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj002[4]  && z<rangeObj002[5]){
             return 0.1;
         }else if(z>0){
@@ -129,9 +129,9 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     uint64_t nPt = 1;
     uint64_t nFreqs = 1;
     bool runLoop = true;
-    bool Freq_More = false;
+    bool Freq_More = true;
     if (runLoop) nPt=21*21;
-    if (Freq_More) nFreqs=2;
+    if (Freq_More) nFreqs=3;
        
     double *multiSource_Loc = new double[3*nPt]{0.0};
     double *multiSource_Dir = new double[3*nPt]{0.0};
@@ -177,9 +177,11 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     double *multi_freqsForEachSource = new double[nFreqs]{900.0};
     if (Freq_More){
         multi_freqsForEachSource[0] = 900.0;
-        multi_freqsForEachSource[1] = 100.0;
+        multi_freqsForEachSource[1] = 2000.0;
+        multi_freqsForEachSource[2] = 100.0;
         multi_momentForEachSource[0] = 1.0;
         multi_momentForEachSource[1] = 1.0;
+        multi_momentForEachSource[2] = 1.0;
     }else{
         multi_freqsForEachSource[0] = 900.0;
         multi_momentForEachSource[0] = 1.0;
@@ -308,11 +310,11 @@ int main(int argc, char *argv[]){
         std::string saveJacobi_L1 = "./outs/AEM/jacobi_L_planB.bin";
         size_t rows, cols;
         physicsPtr->octreeVFEM.simulation_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix); //正演
-        physicsPtr->octreeVFEM.genJacobi_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix); //正演
-        rows = physicsPtr->octreeVFEM.matJacobi_E.rows();
-        cols = physicsPtr->octreeVFEM.matJacobi_E.cols();
-        writeMatrix(saveJacobi_E, physicsPtr->octreeVFEM.matJacobi_E.data(), rows, cols, true);
-        writeMatrix(saveJacobi_L, physicsPtr->octreeVFEM.matJacobi_L.data(), rows, cols, true);
+        // physicsPtr->octreeVFEM.genJacobi_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix); //正演
+        // rows = physicsPtr->octreeVFEM.matJacobi_E.rows();
+        // cols = physicsPtr->octreeVFEM.matJacobi_E.cols();
+        // writeMatrix(saveJacobi_E, physicsPtr->octreeVFEM.matJacobi_E.data(), rows, cols, true);
+        // writeMatrix(saveJacobi_L, physicsPtr->octreeVFEM.matJacobi_L.data(), rows, cols, true);
         // physicsPtr->octreeVFEM.runPredictionParallel(IsSymmetric, true);
         // rows = physicsPtr->octreeVFEM.matJacobi_E.rows();
         // cols = physicsPtr->octreeVFEM.matJacobi_E.cols();
@@ -358,7 +360,7 @@ int main(int argc, char *argv[]){
         physicsPtr->octreeVFEM.setECrange(ECmax, ECmin);
         //根据参数调整（模型大小现在才有）
         XRef  = 1e-2*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置参考模型,
-        XInit = 0.05*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
+        XInit = 0.02*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
 
         modelComp.resize(physicsPtr->octreeVFEM.modelSize, 3);
         //设置参考模型@ 第一次反演不能用
@@ -389,12 +391,12 @@ int main(int argc, char *argv[]){
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
         configPtr->lambdas = Eigen::Vector4d(1.0, 1.0, 1.0, 1.0);
-        // physicsPtr->octreeVFEM.genConstraintWm(configPtr->modelConstraints);//生成约束矩阵
-        physicsPtr->octreeVFEM.genConstraintWm();//弃用
-        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm);
-        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_x);
-        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_y);
-        configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_z);
+        physicsPtr->octreeVFEM.genConstraintWm(configPtr->modelConstraints);//生成约束矩阵
+        // physicsPtr->octreeVFEM.genConstraintWm();//弃用
+        // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm);
+        // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_x);
+        // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_y);
+        // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_z);
         
         GNinvter.setConfigure(configPtr);
         my_logger->info("iterationLoop...");
