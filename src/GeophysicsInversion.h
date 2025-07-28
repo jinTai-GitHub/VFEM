@@ -376,8 +376,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         log(spdlog::level::info, "计算更新方向 smwSolver 结束,计算残差...");
         /*更新方向误差*/
         Eigen::VectorXd resAx= simpleA*result_.currentDx + result_.jacobian.adjoint()*config_->observationWeights.adjoint()* (config_->observationWeights*result_.jacobian*result_.currentDx);
-        log(spdlog::level::info,"计算更新方向 残差 residual : Adx.norm = {:.6e}, b.norm = {:.6e}, Dx.norm = {:.6e}, Ax-b.norm = {:.6e}", 
-            resAx.norm(), result_.currentNegaGradient.norm(), result_.currentDx.norm(), (resAx - result_.currentNegaGradient).norm());
+        log(spdlog::level::info,"计算更新方向 残差 residual : Adx.norm = {:.6e}, b.norm = {:.6e}, Dx.norm = {:.6e}, Ax-b.norm = {:.6e}", resAx.norm(), result_.currentNegaGradient.norm(), result_.currentDx.norm(), (resAx - result_.currentNegaGradient).norm());
 
         //下降方向检查， chechk if the update direction is a descent direction
         log(spdlog::level::info, "下降方向检查， chechk if the update direction is a descent direction");

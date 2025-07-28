@@ -39,21 +39,30 @@ def extractObsData(dataFrame, sourceNum, freqsNum, rowsNum, colsNum):
     for idFreq in range(freqsNum):
         freqDataFrame = dataFrame[dataFrame['idFreq'] == idFreq]
         print(f"freqDataFrame shape: {freqDataFrame.shape}")
-        outData[idFreq] = freqDataFrame[HpPPM[0]].values + 1j*freqDataFrame[HpPPM[1]].values
+        # outData[idFreq] = freqDataFrame[HpPPM[0]].values + 1j*freqDataFrame[HpPPM[1]].values
+        outData[idFreq] = freqDataFrame[target[0]].values + 1j*freqDataFrame[target[1]].values
     return outData
 if __name__ == "__main__":
     # Read the data
     parser = ArgumentParser(description="Plot the observation data")
     parser.add_argument('--plot', action='store_true', help='plot the data')
     parser.add_argument('--filename', type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\obj002_multi_obsData.csv", help='the filename of the data')
+    parser.add_argument('--saveFile',type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\obj002_multi_obsData.png", help='save file name')
     parser.add_argument('--plotContrast', action='store_true', help='plot the compared data')
+
     parser.add_argument('--filenameContrast', type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\obj002_multi_obsData.csv", help='the filename of the data')
     args = parser.parse_args()
     #解析参数
     filename = args.filename
+    saveFile = args.saveFile
     fileContrast = args.filenameContrast
     plotContrast = args.plotContrast
-    
+    print(f"filename    : {filename}")
+    print(f"saveFile    : {saveFile}")
+    print(f"fileContrast: {fileContrast}")
+    print(f"plotContrast: {plotContrast}")
+
+
     dataFrame, (sourceNum, freqsNum, rowsNum, colsNum) = readSimulationObsData(filename)
     dataFrameContrast, (sourceNumC, freqsNumC, rowsNumC, colsNumC) = readSimulationObsData(fileContrast)
     obsData = extractObsData(dataFrame, sourceNum, freqsNum, rowsNum, colsNum)
@@ -92,19 +101,19 @@ if __name__ == "__main__":
         im4 = ax4.contourf(xArr, yArr, plotVal4, cmap=cmap, levels=coutourLevel)
         im5 = ax5.contourf(xArr, yArr, plotVal5, cmap=cmap, levels=coutourLevel)
         im6 = ax6.contourf(xArr, yArr, plotVal6, cmap=cmap, levels=coutourLevel)
-        ax1.set_title("gridData real (PPM)")
-        ax2.set_title("gridData imag (PPM)")
-        ax3.set_title("gridDataContrast real (PPM)")
-        ax4.set_title("gridDataContrast imag (PPM)")
-        ax5.set_title("gridData real/gridDataContrast real (%)")
-        ax6.set_title("gridData imag/gridDataContrast imag (%)")
+        ax1.set_title("Hs real")
+        ax2.set_title("Hs imag")
+        ax3.set_title("Hs_compare real")
+        ax4.set_title("Hs_compare imag")
+        ax5.set_title("Hs real/Hs_compare real (%)")
+        ax6.set_title("Hs imag/Hs_compare imag (%)")
         fig.colorbar(im1, ax=ax1, fraction=0.046, pad=0.04)
         fig.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04)
         fig.colorbar(im3, ax=ax3, fraction=0.046, pad=0.04)
         fig.colorbar(im4, ax=ax4, fraction=0.046, pad=0.04)
         fig.colorbar(im5, ax=ax5, fraction=0.046, pad=0.04)
         fig.colorbar(im6, ax=ax6, fraction=0.046, pad=0.04)
-        fig.savefig(r"E:\code_jintai\VFEM\tests\outs\obj002_multi_obsData.png", dpi=300)
+        fig.savefig(saveFile, dpi=300)
     else:
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7, 3), num='obsData', sharex=True, sharey=True,
                                         # constrained_layout=False,
@@ -124,4 +133,4 @@ if __name__ == "__main__":
         im2 = ax2.contourf(xArr, yArr, plotVal2, cmap=cmap, levels=coutourLevel)
         fig.colorbar(im1, ax=ax1, fraction=0.046, pad=0.04)
         fig.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04)
-        fig.savefig(r"E:\code_jintai\VFEM\tests\outs\obj002_multi_obsData.png", dpi=300)
+        fig.savefig(saveFile, dpi=300)

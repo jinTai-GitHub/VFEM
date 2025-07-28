@@ -1917,9 +1917,15 @@ void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, con
     std::string numberStr = (invStps>=100? "":(invStps>=10?"0":"00"))+std::to_string(invStps);
     obsThisStep = obsThisStep + "_"+numberStr+ ".csv";
 
+    /*路径文件夹是否存在，不存在则创建*/
+    std::filesystem::path obsPath(obsThisStep);
+    if (!std::filesystem::exists(obsPath.parent_path())) {
+        std::filesystem::create_directories(obsPath.parent_path());
+        this->logger->info("Created directory: {}", obsPath.parent_path().string());
+    }
     // this->saveObsData(obsThisStep);
     this->write_yPreds_WFEM(obsThisStep);
-
+    this->logger->info("Saved inversion steps to: {}", obsThisStep);
     // 把网格的信息输出到.vtk文件里
     FILE *file = fopen(this->invVtkFile, "w");//打开文件
     //检查是否成功打开
