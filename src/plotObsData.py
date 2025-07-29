@@ -50,7 +50,7 @@ if __name__ == "__main__":
     parser.add_argument('--saveFile',type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\obj002_multi_obsData.png", help='save file name')
     parser.add_argument('--plotContrast', action='store_true', help='plot the compared data')
 
-    parser.add_argument('--filenameContrast', type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\obj002_multi_obsData.csv", help='the filename of the data')
+    parser.add_argument('--filenameContrast', type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM/reConstructedData/reconData_004.csv", help='the filename of the data')
     args = parser.parse_args()
     #解析参数
     filename = args.filename
@@ -75,9 +75,28 @@ if __name__ == "__main__":
     print(f"gridData shape: {gridData.shape}")
     # plot the data
 
+    arrayOriData = np.concatenate([gridData.flatten().real, gridData.flatten().imag])
+    arrayContrastData = np.concatenate([gridDataContrast.flatten().real, gridDataContrast.flatten().imag])
+    weights = 100/ np.abs(arrayOriData)
+    RMS = np.linalg.norm(weights*(arrayOriData - arrayContrastData)) / arrayOriData.size
+
+    remainErr = weights*(arrayOriData - arrayContrastData)
+
+    print(f"RMS: {RMS}")
+    print((weights*arrayOriData)[0:10])
+    print((weights*arrayContrastData)[0:10])
+    print((weights*(arrayOriData-arrayContrastData))[0:10])
+    print(f"maxErr: {np.max(remainErr)}")
+    print(f"minErr: {np.min(remainErr)}")
+    print(f"mean: {np.mean(remainErr)}")
+    print(f"stdErr: {np.std(remainErr)}")
+    print(f"normErr: {np.sqrt(np.sum(remainErr*remainErr))}")
+    print(f"RMS_me: {np.sum(remainErr*remainErr)/remainErr.size}")
+    oneErr = np.ones_like(remainErr)
+    print(np.sum(oneErr*oneErr)/oneErr.size)
+
     if not args.plotContrast:
-        fig, ((ax1, ax2),(ax3, ax4), (ax5, ax6)) = plt.subplots(3, 2, figsize=(7, 10), num='obsData', sharex=True, sharey=True,
-                                        # constrained_layout=False,
+        fig, ((ax1, ax2),(ax3, ax4), (ax5, ax6)) = plt.subplots(3, 2, figsize=(7, 10), num='obsData', sharex=True, sharey=True,                                        # constrained_layout=False,
                                         )
         fig.set_dpi(300)
         fig.subplots_adjust(right=0.9, hspace=0.3, wspace=0.3)
@@ -88,7 +107,7 @@ if __name__ == "__main__":
         cmap = mcolors.ListedColormap(newCmap[5:250])#截取(去掉太红太蓝的)
         xArr = np.linspace(-200,200,xSize)
         yArr = np.linspace(-200,200,ySize)
-        plotFreqID = 1
+        plotFreqID = 0
         plotVal1 = np.real(gridData[plotFreqID, :, :])
         plotVal2 = np.imag(gridData[plotFreqID, :, :])
         plotVal3 = np.real(gridDataContrast[plotFreqID, :, :])

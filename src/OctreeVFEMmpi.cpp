@@ -1038,7 +1038,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
             if (isOutPutLog) this->logger->info("AEM simulation for freq: {}", freq);
 
             /*组装本网格本频率的系统矩阵*/
-            if (isOutPutLog) this->logger->trace("eval_sysMat_WFEM...");
+            if (isOutPutLog) this->logger->trace("eval_sysMat_WFEM, though work is AEM...");
             this->eval_sysMat_WFEM(matSysWFEM_Upper, freq);
 
             if (isOutPutLog) this->logger->trace("setMatrix...");
@@ -1923,8 +1923,8 @@ void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, con
         std::filesystem::create_directories(obsPath.parent_path());
         this->logger->info("Created directory: {}", obsPath.parent_path().string());
     }
-    // this->saveObsData(obsThisStep);
-    this->write_yPreds_WFEM(obsThisStep);
+    this->saveObsData(obsThisStep);
+    // this->write_yPreds_WFEM(obsThisStep);
     this->logger->info("Saved inversion steps to: {}", obsThisStep);
     // 把网格的信息输出到.vtk文件里
     FILE *file = fopen(this->invVtkFile, "w");//打开文件
