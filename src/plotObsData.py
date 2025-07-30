@@ -107,7 +107,7 @@ if __name__ == "__main__":
         cmap = mcolors.ListedColormap(newCmap[5:250])#截取(去掉太红太蓝的)
         xArr = np.linspace(-200,200,xSize)
         yArr = np.linspace(-200,200,ySize)
-        plotFreqID = 0
+        plotFreqID = 2
         plotVal1 = np.real(gridData[plotFreqID, :, :])
         plotVal2 = np.imag(gridData[plotFreqID, :, :])
         plotVal3 = np.real(gridDataContrast[plotFreqID, :, :])

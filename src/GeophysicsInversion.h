@@ -323,11 +323,11 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         //计算反演参数
         log(spdlog::level::info, "计算新的反演参数");/*lambda更新了，所以要更新目标函数和梯度*/
         result_.currentObjective = 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm() + reguStrategy_->computeObjective(config_, result_.currentModel);
-        
+
         result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*result_.currentResidual;
         result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
         
-        result_.currentRMS = (config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size();
+        result_.currentRMS = std::sqrt((config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size());
 
         log(spdlog::level::info, "记录反演参数,保存模型...");
         result_.model_History.push_back(result_.currentModel);

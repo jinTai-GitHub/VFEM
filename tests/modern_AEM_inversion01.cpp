@@ -63,9 +63,9 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.subdivideBalanced();
     auto funObj002_cellsEC = [&rangeObj001, &rangeObj002](double x,double y,double z)->double{
         if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>60  && z<80){   
-            return 0.1;
+            return 0.02;
         }else if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>60  && z<80){
-            return 0.05;
+            return 0.001;
         }else if(z>0){
             return 0.01;
         }else{
@@ -176,9 +176,9 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     double *multi_momentForEachSource = new double[nFreqs]{1.0};
     double *multi_freqsForEachSource = new double[nFreqs]{900.0};
     if (Freq_More){
-        multi_freqsForEachSource[0] = 900.0;
-        multi_freqsForEachSource[1] = 2000.0;
-        multi_freqsForEachSource[2] = 100.0;
+        multi_freqsForEachSource[0] = 1000.0;
+        multi_freqsForEachSource[1] = 5000.0;
+        multi_freqsForEachSource[2] = 10000.0;
         multi_momentForEachSource[0] = 1.0;
         multi_momentForEachSource[1] = 1.0;
         multi_momentForEachSource[2] = 1.0;
@@ -330,7 +330,7 @@ int main(int argc, char *argv[]){
         //parameters
         double xyFootPrint=300.0;
         double background_airSigma = 1e-6;//设置背景电导率 空气
-        double ECmax = 1.0, ECmin = 1e-3;
+        double ECmax = 1.0, ECmin = 1e-4;
 
         Eigen::MatrixXcd XRef, XInit, modelComp; //设置真实模型
         Eigen::VectorXcd XReal, XOut;
