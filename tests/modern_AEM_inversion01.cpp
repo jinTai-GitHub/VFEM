@@ -12,14 +12,14 @@
 void genReces(Eigen::MatrixXd& locs){
     // 生成接收点位置
     int nPtx = 21, nPty = 21;
-    double dx = 30.0, dy=30.0;
+    double dx = 100.0, dy=100.0;
     locs.resize(3, nPtx*nPty);
     locs.setZero();
     for (int i = 0; i < nPtx; ++i) {
         for (int j = 0; j < nPty; ++j) {
-            locs(0, i*nPty+j) = -300 + i*dx;
-            locs(1, i*nPty+j) = -300 + j*dy;
-            locs(2, i*nPty+j) = -20;
+            locs(0, i*nPty+j) = -1000 + i*dx;
+            locs(1, i*nPty+j) = -1000 + j*dy;
+            locs(2, i*nPty+j) = -50;
         }
     }
     return;
@@ -29,9 +29,9 @@ void genReces(Eigen::MatrixXd& locs){
 template <GeophysicsInversion::InversionScalar Scalar>
 void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    double rangeXYZ[6]    = {-360, 360, -360, 360, -50, 50};//注意对称一下 funSource用到了
-    double rangeObj001[6] = {-50, 0, -50, 50, 50, 100};
-    double rangeObj002[6] = {-50, 50, -50, 50, 50, 100};
+    double rangeXYZ[6]    = {-1500, 1500, -1500, 1500, -50, 50};//注意对称一下 funSource用到了
+    double rangeObj001[6] = {-300, 0, -300, 300, 200, 400};
+    double rangeObj002[6] = {-300, 300, -300, 300, 200, 400};
     double rangeSource[6] = {-320, 320, -320, 320, -100, 0};
  
     auto funGround = [&rangeXYZ](double x,double y,double z)->double{
@@ -50,8 +50,8 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, rangeXYZ, 6, funGround);
     // octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 1e-6, rangeSource, 6, funSource);
     // octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj001, 6, funObj001);
-    int innerDepth = 9;
-    octree.subdivideWithMetralFunc((uint64_t)9,(uint64_t)9, 0.1, rangeObj002, 6, funObj002, innerDepth);
+    int innerDepth = 8;
+    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj002, 6, funObj002, innerDepth);
 
     Eigen::MatrixXd locs;
     genReces(locs);
@@ -62,14 +62,14 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
     auto funObj002_cellsEC = [&rangeObj001, &rangeObj002](double x,double y,double z)->double{
-        if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>60  && z<80){   
+        if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){   
             return 0.02;
-        }else if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>60  && z<80){
+        }else if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){
             return 0.001;
         }else if(z>0){
             return 0.01;
         }else{
-            return 0.01;
+            return 1e-6;
         }
     };
     octree.setMetrialWithFunc(funObj002_cellsEC); 
@@ -130,73 +130,55 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     uint64_t nFreqs = 1;
     bool runLoop = true;
     bool Freq_More = true;
-    if (runLoop) nPt=21*21;
-    if (Freq_More) nFreqs=3;
-       
-    double *multiSource_Loc = new double[3*nPt]{0.0};
-    double *multiSource_Dir = new double[3*nPt]{0.0};
-    double *multiTarget_Loc = new double[3*nPt]{0.0};
-    double *multiTarget_Dir = new double[3*nPt]{0.0};
-    int *multiSource_IsMagDipole = new int[nPt]{1};
-
-    double x,y;
-    for(uint64_t i=0; i<nPt; i++){
-        y = ((int)(i/21))*30-300;
-        x = ((int)(i%21))*30-300;
-
-        multiSource_Loc[3*i+0] = 0.0;//x
-        multiSource_Loc[3*i+1] = 0.0;//y
-        multiSource_Loc[3*i+2] = -20.0;//z
-        if (runLoop) multiSource_Loc[3*i+0] = x;//x
-        if (runLoop) multiSource_Loc[3*i+1] = y;//y
-
-
-        multiSource_Dir[3*i+0] = 0.0;//x
-        multiSource_Dir[3*i+1] = 0.0;//y
-        multiSource_Dir[3*i+2] = 1.0;//z
-
-        multiTarget_Loc[3*i+0] = 10.0;//x
-        multiTarget_Loc[3*i+1] = 0.0;//y
-        multiTarget_Loc[3*i+2] = -20.0;//z
-        if (runLoop) multiTarget_Loc[3*i+0] = x+10;//x
-        if (runLoop) multiTarget_Loc[3*i+1] = y;//y
-
-        multiTarget_Dir[3*i+0] = 0.0;//x
-        multiTarget_Dir[3*i+1] = 0.0;//y
-        multiTarget_Dir[3*i+2] = 1.0;//z
-        multiSource_IsMagDipole[i] = (int)true;
-    }
-    //==========================================
-    octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc, 3, nPt),
-                        Eigen::Map<Eigen::MatrixXd> (multiSource_Dir, 3, nPt),
-                        Eigen::Map<Eigen::MatrixXd> (multiTarget_Loc, 3, nPt),
-                        Eigen::Map<Eigen::MatrixXd> (multiTarget_Dir, 3, nPt),
-                        Eigen::Map<Eigen::MatrixXi> (multiSource_IsMagDipole, 1, nPt));
+    int xPt = 21, yPt = 21;
+    nPt=xPt*yPt;
     
-    double *multi_momentForEachSource = new double[nFreqs]{1.0};
-    double *multi_freqsForEachSource = new double[nFreqs]{900.0};
-    if (Freq_More){
-        multi_freqsForEachSource[0] = 1000.0;
-        multi_freqsForEachSource[1] = 5000.0;
-        multi_freqsForEachSource[2] = 10000.0;
-        multi_momentForEachSource[0] = 1.0;
-        multi_momentForEachSource[1] = 1.0;
-        multi_momentForEachSource[2] = 1.0;
-    }else{
-        multi_freqsForEachSource[0] = 900.0;
-        multi_momentForEachSource[0] = 1.0;
+    
+    Eigen::MatrixXd multiSource_Loc(3,nPt), multiSource_Dir(3,nPt), multiTarget_Loc(3,nPt), multiTarget_Dir(3,nPt);
+    Eigen::MatrixXi multiSource_IsMagDipole(1,nPt);
+
+    nFreqs=3;
+    Eigen::VectorXd multi_momentForEachSource(nFreqs), multi_freqsForEachSource(nFreqs);
+    multi_momentForEachSource.setOnes();
+    multi_freqsForEachSource<< 100.0, 1000.0, 10000.0;
+
+
+    for (uint64_t idy=0; idy<yPt; idy++){
+        for (uint64_t idx=0; idx<xPt; idx++){
+            double x = -1000.0 + 100.0*idx;
+            double y = -1000.0 + 100.0*idy;
+
+            multiSource_Loc(0, idy*xPt+idx) = x-5.0;
+            multiSource_Loc(1, idy*xPt+idx) = y;
+            multiSource_Loc(2, idy*xPt+idx) = -50.0;
+
+            multiSource_Dir(0, idy*xPt+idx) = 0.0;
+            multiSource_Dir(1, idy*xPt+idx) = 0.0;
+            multiSource_Dir(2, idy*xPt+idx) = 1.0;
+
+            multiTarget_Loc(0, idy*xPt+idx) = x+5.0;
+            multiTarget_Loc(1, idy*xPt+idx) = y;
+            multiTarget_Loc(2, idy*xPt+idx) = -50.0;
+
+            multiTarget_Dir(0, idy*xPt+idx) = 0.0;
+            multiTarget_Dir(1, idy*xPt+idx) = 0.0;
+            multiTarget_Dir(2, idy*xPt+idx) = 1.0;
+
+            multiSource_IsMagDipole(0, idy*xPt+idx) = 1; //设置为磁偶极子
+        }
     }
-    octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource, 1, nFreqs),
-                            Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource, 1, nFreqs));
-    octree.setBackgroundEC_Green(1e-6);
-    octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 300);//x_min, x_max, y_min, y_max, z_min, z_max
-    delete[] multiTarget_Dir;
-    delete[] multiSource_IsMagDipole;
-    delete[] multiSource_Dir;
-    delete[] multiSource_Loc;
-    delete[] multiTarget_Loc;
-    delete[] multi_momentForEachSource;
-    delete[] multi_freqsForEachSource;
+
+    //==========================================
+    octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc.data(), 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiSource_Dir.data(), 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiTarget_Loc.data(), 3, nPt),
+                        Eigen::Map<Eigen::MatrixXd> (multiTarget_Dir.data(), 3, nPt),
+                        Eigen::Map<Eigen::MatrixXi> (multiSource_IsMagDipole.data(), 1, nPt));
+    
+    octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource.data(), 1, nFreqs),
+                            Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource.data(), 1, nFreqs));
+    octree.setBackgroundEC_Green(1e-6);/*设置计算中空气电导率*/
+    octree.setIntegralRangeForMultiPoint(-400, 400, -400, 400, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max
 }
 
 int main(int argc, char *argv[]){
@@ -251,7 +233,7 @@ int main(int argc, char *argv[]){
     }
 
     //Grid and Physics
-    double halfXYZ = 1.0*std::pow(2,10);
+    double halfXYZ = 4.0*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
@@ -278,7 +260,7 @@ int main(int argc, char *argv[]){
         set_FWD_Grid(physicsPtr);
     }
 
-    double mayMods[6] = {-150, 150, -150, 150, 30, 150};
+    double mayMods[6] = {-750, 750, -750, 750, 100, 500};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;

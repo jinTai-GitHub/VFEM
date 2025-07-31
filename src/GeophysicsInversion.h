@@ -292,7 +292,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
             if(result_.linearSearchSuccess){//default 
                 for (int i=0; i<config_->lambdas.size(); i++){
                     log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*0.2);
-                    config_->lambdas[i] *= 0.1;
+                    config_->lambdas[i] *= 0.2;
                 }// end for lambda
             }else{
                 for(int i=0; i<config_->lambdas.size(); i++){
