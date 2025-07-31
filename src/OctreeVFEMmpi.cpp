@@ -2929,6 +2929,7 @@ void OctreeVFEMmpi::genConstraintWm(std::vector<Eigen::SparseMatrix<double>> &mo
     Wmz_geo.resize(rowIDz, this->modelSize);
     
     Wm_vol =volumnCells.array().sqrt().matrix().asDiagonal(); /*sqrt(v)*/
+    // Wm_vol =volumnCells.array().matrix().asDiagonal();
     Wmx_geo.setFromTriplets(tripletList_x.begin(), tripletList_x.end());
     Wmy_geo.setFromTriplets(tripletList_y.begin(), tripletList_y.end());
     Wmz_geo.setFromTriplets(tripletList_z.begin(), tripletList_z.end());
