@@ -17,7 +17,7 @@ void genReces(Eigen::MatrixXd& locs){
     locs.setZero();
     for (int i = 0; i < nPtx; ++i) {
         for (int j = 0; j < nPty; ++j) {
-            locs(0, i*nPty+j) = -1000 + i*dx;
+            locs(0, i*nPty+j) = -1000 + i*dx -5 ;
             locs(1, i*nPty+j) = -1000 + j*dy;
             locs(2, i*nPty+j) = -50;
         }
@@ -29,9 +29,9 @@ void genReces(Eigen::MatrixXd& locs){
 template <GeophysicsInversion::InversionScalar Scalar>
 void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    double rangeXYZ[6]    = {-1500, 1500, -1500, 1500, -50, 50};//注意对称一下 funSource用到了
-    double rangeObj001[6] = {-300, 0, -300, 300, 200, 400};
-    double rangeObj002[6] = {-300, 300, -300, 300, 200, 400};
+    double rangeXYZ[6]    = {-2000, 2000, -2000, 2000, -50, 50};//注意对称一下 funSource用到了
+    double rangeObj001[6] = {-600, 0, -200, 200, 300, 400};
+    double rangeObj002[6] = {-600, 600, -200, 200, 300, 400};
     double rangeSource[6] = {-320, 320, -320, 320, -100, 0};
  
     auto funGround = [&rangeXYZ](double x,double y,double z)->double{
@@ -51,11 +51,11 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     // octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 1e-6, rangeSource, 6, funSource);
     // octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj001, 6, funObj001);
     int innerDepth = 8;
-    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj002, 6, funObj002, innerDepth);
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.1, rangeObj002, 6, funObj002, innerDepth);
 
     Eigen::MatrixXd locs;
     genReces(locs);
-    int recePtsDepth = 10;
+    int recePtsDepth = 11;
     octree.subdividePoints(locs.data(), locs.cols(), recePtsDepth); //剖分接收点
 
     int64_t maxDepth=20; int64_t minDepth=4;
@@ -63,7 +63,7 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.subdivideBalanced();
     auto funObj002_cellsEC = [&rangeObj001, &rangeObj002](double x,double y,double z)->double{
         if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){   
-            return 0.02;
+            return 0.1;
         }else if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){
             return 0.001;
         }else if(z>0){
@@ -104,7 +104,7 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 
     Eigen::MatrixXd locs;
     genReces(locs);
-    int recePtsDepth = 7;
+    int recePtsDepth = 8;
     octree.subdividePoints(locs.data(), locs.cols(), recePtsDepth); //剖分接收点
 
     int64_t maxDepth=20; int64_t minDepth=4;
@@ -137,10 +137,10 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     Eigen::MatrixXd multiSource_Loc(3,nPt), multiSource_Dir(3,nPt), multiTarget_Loc(3,nPt), multiTarget_Dir(3,nPt);
     Eigen::MatrixXi multiSource_IsMagDipole(1,nPt);
 
-    nFreqs=3;
+    nFreqs=1;
     Eigen::VectorXd multi_momentForEachSource(nFreqs), multi_freqsForEachSource(nFreqs);
     multi_momentForEachSource.setOnes();
-    multi_freqsForEachSource<< 100.0, 1000.0, 10000.0;
+    multi_freqsForEachSource<< 100.0;
 
 
     for (uint64_t idy=0; idy<yPt; idy++){
@@ -178,7 +178,7 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource.data(), 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource.data(), 1, nFreqs));
     octree.setBackgroundEC_Green(1e-6);/*设置计算中空气电导率*/
-    octree.setIntegralRangeForMultiPoint(-400, 400, -400, 400, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max
+    octree.setIntegralRangeForMultiPoint(-800, 800, -800, 800, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max
 }
 
 int main(int argc, char *argv[]){
@@ -260,7 +260,7 @@ int main(int argc, char *argv[]){
         set_FWD_Grid(physicsPtr);
     }
 
-    double mayMods[6] = {-750, 750, -750, 750, 100, 500};
+    double mayMods[6] = {-750, 750, -500, 500, 100, 500};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;

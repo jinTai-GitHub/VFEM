@@ -153,6 +153,7 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
     jacobianOut.setZero();
     jacobianOut.block(0, 0, yObsSize, modelSize) = matJacobiComplex.real();
     jacobianOut.block(yObsSize, 0, yObsSize, modelSize) = matJacobiComplex.imag();
+    log(spdlog::level::info, "check jacobianOut.norm:{}...", jacobianOut.norm());
     return;
 }
 
@@ -160,7 +161,10 @@ template <GeophysicsInversion::InversionScalar Scalar>
 inline void RegularizationFDEM<Scalar>::initialize(std::shared_ptr<GeophysicsInversion::InversionConfig<Scalar>>& config, const RegularizationFDEM<Scalar>::EigenDenseMatrix &jacobian)
 {
     /*计算雅可比矩阵的F范数*/
+    log(spdlog::level::info, "initialize: check jacobian.norm:{}...", jacobian.norm());
+    log(spdlog::level::info, "initialize: check observationWeights.norm:{}...", config->observationWeights.norm());
     Scalar Fnorm_jacobi = (config->observationWeights* jacobian).norm();
+    log(spdlog::level::info, "initialize: Fnorm_jacobi = {:.6e}", Fnorm_jacobi);
     int idx = 0;
     /*计算正则化参数 与config中每个模型约束矩阵F范数 的比值*/
     for (auto &modelConstraint : config->modelConstraints){  

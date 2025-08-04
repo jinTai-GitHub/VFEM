@@ -50,7 +50,7 @@ if __name__ == "__main__":
     parser.add_argument('--saveFile',type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\obj002_multi_obsData.png", help='save file name')
     parser.add_argument('--plotContrast', action='store_true', help='plot the compared data')
 
-    parser.add_argument('--filenameContrast', type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM/reConstructedData/reconData_005.csv", help='the filename of the data')
+    parser.add_argument('--filenameContrast', type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\obj002_multi_obsData.csv", help='the filename of the data')
     args = parser.parse_args()
     #解析参数
     filename = args.filename
@@ -101,25 +101,34 @@ if __name__ == "__main__":
         fig.set_dpi(300)
         fig.subplots_adjust(right=0.9, hspace=0.3, wspace=0.3)
         # 调整子图之间的间距
-        coutourLevel=100
+        coutourLevel=50
         cmap = cm.get_cmap('RdBu_r',coutourLevel)
         newCmap = cmap(np.linspace(0,1,256))#色标分片
         cmap = mcolors.ListedColormap(newCmap[5:250])#截取(去掉太红太蓝的)
         xArr = np.linspace(-200,200,xSize)
         yArr = np.linspace(-200,200,ySize)
-        plotFreqID = 1
+        xGrid,yGrid = np.meshgrid(xArr, yArr)
+        xGridArr = xGrid.flatten()
+        yGridArr = yGrid.flatten()
+        plotFreqID = 0
         plotVal1 = np.real(gridData[plotFreqID, :, :])
         plotVal2 = np.imag(gridData[plotFreqID, :, :])
         plotVal3 = np.real(gridDataContrast[plotFreqID, :, :])
         plotVal4 = np.imag(gridDataContrast[plotFreqID, :, :])
         plotVal5 = np.abs(plotVal1/(plotVal3+1e-10*np.max(plotVal3))-1)*100
         plotVal6 = np.abs(plotVal2/(plotVal4+1e-10*np.max(plotVal4))-1)*100
+        # ax1.tripcolor(x, y, vDict[usedKey], cmap='jet')
+
         im1 = ax1.contourf(xArr, yArr, plotVal1, cmap=cmap, levels=coutourLevel)
         im2 = ax2.contourf(xArr, yArr, plotVal2, cmap=cmap, levels=coutourLevel)
         im3 = ax3.contourf(xArr, yArr, plotVal3, cmap=cmap, levels=coutourLevel)
         im4 = ax4.contourf(xArr, yArr, plotVal4, cmap=cmap, levels=coutourLevel)
         im5 = ax5.contourf(xArr, yArr, plotVal5, cmap=cmap, levels=coutourLevel)
         im6 = ax6.contourf(xArr, yArr, plotVal6, cmap=cmap, levels=coutourLevel)
+
+
+        ax1.plot(xGridArr, yGridArr, 'o', markersize=1, color='grey')
+        ax2.plot(xGridArr, yGridArr, 'o', markersize=1, color='grey')
         ax1.set_title("Hs real")
         ax2.set_title("Hs imag")
         ax3.set_title("Hs_compare real")

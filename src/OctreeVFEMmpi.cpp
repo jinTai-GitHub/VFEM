@@ -1078,7 +1078,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                                     this->integralRangeForMultiPoint);
                 /*计算rhs, matL_SingleCol, pLpx*/
                 this->computeSingleSource(singleSourceInfo, isEvalAdjoint);
-                Eigen::MatrixXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
+                Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
                 
                 /*gather rhs and set to solver*/
                 if (rank==mpiRoot) {
@@ -1123,8 +1123,11 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     MPI_Gatherv(singleSourceInfo.jacobi_L_vecT.data(), this->modelSize, complex_type, 
                         this->matJacobi_L.data() + obsDataShift*this->modelSize, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);/*聚合积分方程雅可比矩阵*/
                     /*聚合观测数据 观测数据应该是？Hs吧, 计算*/
-                    Eigen::Vector3cd Hs = matIE_jacobi.transpose()*vecDeltaSigma;
-                    COMPLEX128_t yObs = singleSourceInfo.receiverDir.dot(Hs);
+                    // Eigen::Vector3cd Hs = matIE_jacobi.transpose()*vecDeltaSigma;
+                    // COMPLEX128_t yObs = singleSourceInfo.receiverDir.dot(Hs);
+                    // Eigen::Vector3cd Hs = singleSourceInfo.matIntgralEquationOfEs*(EpAndEs_UnZip);
+                    // COMPLEX128_t yObs = singleSourceInfo.receiverDir.dot(Hs);
+                    COMPLEX128_t yObs = matL_SingleCol.dot(this->constrainMatrix.transpose()*singleSourceInfo.ElecFieldPrimary + singleSourceInfo.rhs);
                     /*聚合观测数据 观测数据应该是？Hs吧, 聚合*/
                     recvcounts_displs = recvcounts_displs_base;/*放大成1数量*/
                     MPI_Gatherv(&yObs, 1, complex_type, 
@@ -1173,8 +1176,11 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
 
                     /*聚合观测数据 观测数据应该是？Hs吧, 计算*/
                     Eigen::MatrixXcd matIE_jacobi = (singleSourceInfo.matIE_partical_x*EpAndEs_UnZip).reshaped(this->modelSize, 3);
-                    Eigen::Vector3cd Hs = matIE_jacobi.transpose()*vecDeltaSigma;
-                    COMPLEX128_t yObs = singleSourceInfo.receiverDir.dot(Hs);
+                    // Eigen::Vector3cd Hs = matIE_jacobi.transpose()*vecDeltaSigma;
+                    // COMPLEX128_t yObs = singleSourceInfo.receiverDir.dot(Hs);
+                    // Eigen::Vector3cd Hs = singleSourceInfo.matIntgralEquationOfEs*(EpAndEs_UnZip);
+                    // COMPLEX128_t yObs = singleSourceInfo.receiverDir.dot(Hs);
+                    COMPLEX128_t yObs = matL_SingleCol.dot(this->constrainMatrix.transpose()*singleSourceInfo.ElecFieldPrimary + singleSourceInfo.rhs);
                     /*聚合观测数据 观测数据应该是？Hs吧, 聚合*/
                     MPI_Gatherv(&yObs, 1, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);
                 }
@@ -1587,6 +1593,7 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
         cellEC  = this->materials[this->TOTAL][cellPtr->totalIndex];
         cellEC_bg = this->backgroundEC_vec[cellPtr->totalIndex];
         deltaSigma = cellEC-cellEC_bg;
+
         detJ = cellPtr->halfSize.x*cellPtr->halfSize.y*cellPtr->halfSize.z;
         cellPtr->getTransFromMat_new(modifiedMat, cellEdgePtr);
         modifiedMatColsNum = modifiedMat.cols();
@@ -1625,7 +1632,8 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
                     for (int idRow=0; idRow<3; idRow++){
                         for(int idCol=0; idCol<modifiedMatColsNum; idCol++){
                             triplet_IEmat.push_back(Eigen::Triplet<COMPLEX128_t>(idRow, cellEdgePtr[idCol]->index, deltaSigma*IE_EsMatCell.coeff(idRow, idCol)));
-                            triplet_IEmat_partical_x.push_back(Eigen::Triplet<COMPLEX128_t>(idRow*this->modelSize+modIndex, cellEdgePtr[idCol]->index, IE_EsMatCell.coeff(idRow, idCol)));
+                            /*如果modIndex >=0. 是模型单元，则有偏导数*/
+                            if (modIndex>=0) triplet_IEmat_partical_x.push_back(Eigen::Triplet<COMPLEX128_t>(idRow*this->modelSize+modIndex, cellEdgePtr[idCol]->index, IE_EsMatCell.coeff(idRow, idCol)));
                         }//endfor idCol
                     }//endfor idRow
                 } //end idz
@@ -1655,11 +1663,12 @@ void OctreeVFEMmpi::collectCells(std::vector<OcTreeCell *> &cellsVec, std::vecto
     // this->root->getLeafNodes(leafMortonCode, leafVec);
     cellsVec.clear();
     cellModIndex.clear();
-    //在模型单元中找//而不是在全部单元中找
-    cellsVec.reserve(this->modCellsPtr.size());
-    cellModIndex.reserve(this->modCellsPtr.size());
-    for(auto leafCellPtr : this->modCellsPtr){
-        if(leafCellPtr->center.x>=xIntRange_min && leafCellPtr->center.x<=xIntRange_max && leafCellPtr->center.y>=yIntRange_min && leafCellPtr->center.y<=yIntRange_max && leafCellPtr->center.z>=zIntRange_min && leafCellPtr->center.z<=zIntRange_max){
+    //在全部单元中找
+    // this->totalLeafCellPtr
+    cellsVec.reserve(this->totalLeafCellPtr.size());
+    cellModIndex.reserve(this->totalLeafCellPtr.size());
+    for(auto leafCellPtr : this->totalLeafCellPtr){
+        if(leafCellPtr->center.x>=xIntRange_min && leafCellPtr->center.x<=xIntRange_max && leafCellPtr->center.y>=yIntRange_min && leafCellPtr->center.y<=yIntRange_max && leafCellPtr->center.z>=zIntRange_min && leafCellPtr->center.z<=zIntRange_max && leafCellPtr->center.z>=0.0){
             cellsVec.push_back(leafCellPtr);
             cellModIndex.push_back(leafCellPtr->modIndex);
         }//endif
@@ -1841,45 +1850,20 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
     Eigen::Map<Eigen::MatrixXcd> EsTotal(sourceInfo.ElecFieldSecondary.data(), this->unZipSize, 1);
     Eigen::Map<Eigen::MatrixXcd> EpTotal(sourceInfo.ElecFieldPrimary.data(), this->unZipSize, 1);
     //这里其实是算的不准的，因为这里把一次场也用积分插值了，其实一次场是可以直接计算的
-    // Hs = this->matIntgralEquationOfEs*(EsTotal+EpTotal);
+    Hs = sourceInfo.matIntgralEquationOfEs*(EsTotal+EpTotal);
     // planB。
     // Hs = (matIE_partical_x*(ElecFieldSecondary+ElecFieldPrimary)).reshaped(3, modelSize).transpose()*delta_x
-    Eigen::Map<Eigen::MatrixXcd> vecModSigma(this->materials[this->MODEL], this->modelSize, 1);
-    Eigen::MatrixXcd vecDeltaSigma = vecModSigma - Eigen::MatrixXcd::Constant(this->modelSize, 1, this->backgroundEC_Green);
-    Eigen::SparseMatrix<COMPLEX128_t> spViewDeltaSigma = vecDeltaSigma.sparseView();
-    uint64_t cellsNonZero = spViewDeltaSigma.nonZeros();
-    if(isEvalAdjoint){
-        int rank;
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-        Eigen::MatrixXcd matIE_jacobi = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose();
-#if false
-        if (rank == 0){
-            this->logger->trace("matIE_jacobi.shape(): {},{}",matIE_jacobi.rows(), matIE_jacobi.cols());
-            this->logger->trace("sourceInfo.receiverDir.shape(): {},{}", sourceInfo.receiverDir.rows(), sourceInfo.receiverDir.cols());
-            this->logger->trace("sourceInfo.receiverDir: {},{},{}", sourceInfo.receiverDir.coeff(0), sourceInfo.receiverDir.coeff(1), sourceInfo.receiverDir.coeff(2));
-        }
-#endif
-        sourceInfo.jacobi_L_vecT.noalias() = sourceInfo.receiverDir.transpose()*matIE_jacobi;
-        Hs.noalias() = matIE_jacobi*vecDeltaSigma;
-    }else{
-        Hs.noalias() = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
-//记得删掉这部分 start
-#if false
-        Eigen::MatrixXcd Hs_Ep(3,1);
-        Hs_Ep.noalias() = (sourceInfo.matIE_partical_x*EpTotal).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
-        COMPLEX128_t obsHp = sourceInfo.sourceDir.dot(sourceInfo.obsHp3d);
-        Eigen::Vector3cd obsHs3d_ep = 1e6*Hs_Ep/obsHp;
-        Eigen::Vector3cd obsHs3d = 1e6*Hs/obsHp;
-        COMPLEX128_t obsHsEpPPM = sourceInfo.receiverDir[0]*obsHs3d_ep[0] + sourceInfo.receiverDir[1]*obsHs3d_ep[1] + sourceInfo.receiverDir[2]*obsHs3d_ep[2];
-        obsHsEpPPM *=0.66;
-        COMPLEX128_t obsHsPPM = sourceInfo.receiverDir[0]*obsHs3d[0] + sourceInfo.receiverDir[1]*obsHs3d[1] + sourceInfo.receiverDir[2]*obsHs3d[2];
-        double error = 100.0*std::abs(obsHsPPM.imag()-obsHsEpPPM.imag())/(std::abs(obsHsPPM.imag())+20);
-        this->logger->trace("loc:{:.2f},{:.2f},{:.2f}, cells:{}, OP PPM: linear:{:.2f}, nonlinear:{:.2f}, err>5?:{}, error:{:.2f}",
-        sourceInfo.receiverLoc.coeff(0), sourceInfo.receiverLoc.coeff(1),sourceInfo.receiverLoc.coeff(2),
-        cellsNonZero, obsHsEpPPM.imag(), obsHsPPM.imag(), error>5.0, error);
-#endif
-//记得删掉这部分 end
-    }
+    // Eigen::Map<Eigen::MatrixXcd> vecModSigma(this->materials[this->MODEL], this->modelSize, 1);
+    // Eigen::MatrixXcd vecDeltaSigma = vecModSigma - Eigen::MatrixXcd::Constant(this->modelSize, 1, this->backgroundEC_Green);
+    // Eigen::SparseMatrix<COMPLEX128_t> spViewDeltaSigma = vecDeltaSigma.sparseView();
+    // uint64_t cellsNonZero = spViewDeltaSigma.nonZeros();
+    // if(isEvalAdjoint){
+    //     Eigen::MatrixXcd matIE_jacobi = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose();
+    //     sourceInfo.jacobi_L_vecT.noalias() = sourceInfo.receiverDir.transpose()*matIE_jacobi;
+    //     Hs.noalias() = matIE_jacobi*vecDeltaSigma;
+    // }else{
+    //     Hs.noalias() = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
+    // }
 }
 
 void OctreeVFEMmpi::eval_PPM_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdjoint)
