@@ -1024,6 +1024,22 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
     /*积分方程法计算正演响应，需要用到模型电导率的数组*/
     Eigen::Map<Eigen::MatrixXcd> vecModSigma(this->materials[this->MODEL], this->modelSize, 1);
     Eigen::MatrixXcd vecDeltaSigma = vecModSigma - Eigen::MatrixXcd::Constant(this->modelSize, 1, this->backgroundEC_Green);
+    /*积分方程法计算，需要计算积分区域，采用全部测点的foortprint 并集*/
+    Eigen::VectorXi outPut_IECellsTotalIndex;
+    if (rank==mpiRoot) {
+        assert(this->multiSource_Loc.rows()==this->multiTarget_Loc.rows() && "multiSource_Loc and multiTarget_Loc should have same rows");
+        assert(this->multiSource_Loc.cols()==this->multiTarget_Loc.cols() && "multiSource_Loc and multiTarget_Loc should have same cols");
+        assert(this->multiSource_Loc.rows()==3 && "multiSource_Loc and multiTarget_Loc should have 3 rows");
+        assert(this->integralRangeForMultiPoint.rows()==6 && "integralRangeForMultiPoint should have 6 rows");
+        if(isOutPutLog) this->logger->trace("genIECellsInfo...");
+        Eigen::MatrixXd obsPoints_3rows, IE_Range6d;
+        IE_Range6d = this->integralRangeForMultiPoint;
+        obsPoints_3rows = 0.5*(this->multiSource_Loc + this->multiTarget_Loc);
+        this->genIECellsInfo(comm, outPut_IECellsTotalIndex, obsPoints_3rows, IE_Range6d);
+    }else{
+        this->genIECellsInfo(comm, outPut_IECellsTotalIndex);
+    }
+
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
         if (rank==mpiRoot && isOutPutLog) this->logger->info("init mumpsPPSolver...");
         MUMPSpp::ParallelMumpsSolver<COMPLEX128_t> mumpsPPSolver(comm); //MPi并行求解器,同时初始化
@@ -1538,13 +1554,20 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
     std::vector<OcTreeCell*> cells;
     std::vector<int64_t> cellModIndex;
     
-    this->collectCells(cells, cellModIndex, 
-                        sourceInfo.receiverLoc.coeff(0) +sourceInfo.IE_intRange.coeff(0), 
-                        sourceInfo.receiverLoc.coeff(0) +sourceInfo.IE_intRange.coeff(1), 
-                        sourceInfo.receiverLoc.coeff(1) +sourceInfo.IE_intRange.coeff(2), 
-                        sourceInfo.receiverLoc.coeff(1) +sourceInfo.IE_intRange.coeff(3), 
-                        sourceInfo.receiverLoc.coeff(2) +sourceInfo.IE_intRange.coeff(4), 
-                        sourceInfo.receiverLoc.coeff(2) +sourceInfo.IE_intRange.coeff(5));
+    // this->collectCells(cells, cellModIndex, 
+    //                     sourceInfo.receiverLoc.coeff(0) +sourceInfo.IE_intRange.coeff(0), 
+    //                     sourceInfo.receiverLoc.coeff(0) +sourceInfo.IE_intRange.coeff(1), 
+    //                     sourceInfo.receiverLoc.coeff(1) +sourceInfo.IE_intRange.coeff(2), 
+    //                     sourceInfo.receiverLoc.coeff(1) +sourceInfo.IE_intRange.coeff(3), 
+    //                     sourceInfo.receiverLoc.coeff(2) +sourceInfo.IE_intRange.coeff(4), 
+    //                     sourceInfo.receiverLoc.coeff(2) +sourceInfo.IE_intRange.coeff(5));
+
+    for (int i = 0; i < this->recored_ECellsTotalIndex.size(); i++) {
+        int totalIndex = this->recored_ECellsTotalIndex[i];
+        assert(totalIndex >= 0 && totalIndex < this->totalLeafCellPtr.size());
+        cells.push_back(this->totalLeafCellPtr[totalIndex]);
+        cellModIndex.push_back(this->totalLeafCellPtr[totalIndex]->modIndex);
+    }
 
     static double xpts[] = {0.0, -1.0/sqrt(3.0),1.0/sqrt(3.0), -sqrt(3.0/5.0), 0.0, sqrt(3.0/5.0)};
     static double wpts[] = {2.0, 1.0, 1.0, 5.0/9.0, 8.0/9.0, 5.0/9.0};
@@ -2924,10 +2947,18 @@ void OctreeVFEMmpi::genConstraintWm(std::vector<Eigen::SparseMatrix<double>> &mo
     modelConstraints.push_back(Wmz_geo*Wm_vol);
     modelConstraints.push_back(Wm_vol);
 }
-void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::MatrixXd& obsPoints_3rows, Eigen::VectorXd& IE_Range6d, int& IE_neighbors_number){
+void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut_IECellsTotalIndex, Eigen::MatrixXd& obsPoints_3rows, Eigen::VectorXd& IE_Range6d){
     int rank, size, mpiRoot=0;
     MPI_Comm_rank(comm, &rank);
     MPI_Comm_size(comm, &size);
+    if (recoded_IECells_index_version == this->indexVersion){
+        outPut_IECellsTotalIndex = recored_ECellsTotalIndex;
+        if (rank==mpiRoot) this->log("IECells index version not changed, return the recored IECells index");
+        return;
+    }else{
+        if (rank==mpiRoot) this->log("IECells index version changed, recoding IECells index");
+    }
+
     int ptSize, neighborsSize;
     /*将obs数据规模同步*/
     if(rank==mpiRoot){
@@ -2959,6 +2990,7 @@ void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::MatrixXd& obsPoi
     int myBlockSize = rank < blockSize_remain ? blockSize_min + 1 : blockSize_min; //每个节点分配的单元数量
     int myBlockStart = rank* blockSize_min + (std::min)(rank, blockSize_remain); //每个节点的起始单元编号
     
+    std::vector<int> cellsTotalIndex;
     for (auto cellPtr : std::span(this->totalLeafCellPtr).subspan(myBlockStart, myBlockSize)) {
         /*如果电导率小于某个值，应该是空气，不积分*/
         if (this->materials[TOTAL][cellPtr->totalIndex].real() <1e-5) continue;
@@ -2968,17 +3000,29 @@ void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::MatrixXd& obsPoi
         Eigen::Vector3d cellCenter = Eigen::Vector3d(cellPtr->center.x, cellPtr->center.y, cellPtr->center.z);
         for (int idpt = 0; idpt < ptSize; idpt++) {
             if ( cellCenter[0]-obsPoints_3rows(0, idpt) >= IE_Range6d[0] && 
-                 cellCenter[0]-obsPoints_3rows(0, idpt) <= IE_Range6d[1] &&
-                 cellCenter[1]-obsPoints_3rows(1, idpt) >= IE_Range6d[2] && 
-                 cellCenter[1]-obsPoints_3rows(1, idpt) <= IE_Range6d[3] &&
-                 cellCenter[2]-obsPoints_3rows(2, idpt) >= IE_Range6d[4] && 
-                 cellCenter[2]-obsPoints_3rows(2, idpt) <= IE_Range6d[5]) {
-                isInIE_of_pts[idpt] = 1; //在积分区间内
+                cellCenter[0]-obsPoints_3rows(0, idpt) <= IE_Range6d[1] &&
+                cellCenter[1]-obsPoints_3rows(1, idpt) >= IE_Range6d[2] && 
+                cellCenter[1]-obsPoints_3rows(1, idpt) <= IE_Range6d[3] &&
+                cellCenter[2]-obsPoints_3rows(2, idpt) >= IE_Range6d[4] && 
+                cellCenter[2]-obsPoints_3rows(2, idpt) <= IE_Range6d[5]) {
+                cellsTotalIndex.push_back(cellPtr->totalIndex);
             }
         }//endfor idpt
-
-
     }
+    cellsTotalIndex.shrink_to_fit();
 
+    Eigen::VectorXi rece_counts(size), rece_shifts(size);
+    /*统计每个节点收集到的单元数量, 并同步到全部节点*/
+    MPI_Allgather(&cellsTotalIndex.size(), 1, MPI_INT, rece_counts.data(), 1, MPI_INT, comm);
+    rece_shifts.setZero();
+    for (int i=1; i<size; i++) rece_shifts(i) = rece_counts(i-1) + rece_shifts(i-1);
+    
+    /*收集全部的单元编号，并同步到全部节点*/
+    this->recored_ECellsTotalIndex.resize(rece_counts.sum());
+    MPI_Allgatherv(cellsTotalIndex.data(), cellsTotalIndex.size(), MPI_INT, this->recored_ECellsTotalIndex.data(), rece_counts.data(), rece_shifts.data(), MPI_INT, comm);
+
+    recoded_index_version = this->indexVersion;
+    outPut_IECellsTotalIndex = this->recored_ECellsTotalIndex;
+    return;
 }
 // end simulation_WFEM

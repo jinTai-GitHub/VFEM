@@ -197,6 +197,13 @@ class OctreeVFEMmpi: public Octree{
     void evalDistributedJacobian(Eigen::MatrixXcd& jacobian_Hostout, const Eigen::MatrixXcd& matVt_cols, const MPI_Comm& comm, const double& frequency, const Eigen::VectorXcd& Ep_plus_Es);
     
     void genConstraintWm(std::vector<Eigen::SparseMatrix<double>> &modelConstraints);
-    void genIECellsInfo(const MPI_Comm& comm, Eigen::MatrixXd& obsPoints_3rows = Eigen::MatrixXd(), Eigen::VectorXd& IE_Range6d = Eigen::VectorXd(), int& IE_neighbors_number = -1);/*让某一个通信子的成员来计算，每个测点的观测数据需要的积分方程单元*/
+    
+
+    /*让某一个通信子的成员来计算，每个测点的观测数据需要的积分方程单元*/
+    Eigen::VectorXi recored_ECellsTotalIndex;
+    
+    int recoded_IECells_index_version=-20250806;
+    Eigen::VectorXi genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut_IECellsTotalIndex, Eigen::MatrixXd& obsPoints_3rows = Eigen::MatrixXd(), Eigen::VectorXd& IE_Range6d = Eigen::VectorXd());
+
 };
 #endif
