@@ -131,6 +131,8 @@ class OctreeVFEMmpi: public Octree{
     void evalSystemPrimaryField_MagSource(AEMSourceInfo &sourceInfo, bool evalMagneticField); //计算单源场
     void assembleSystemMatrx_twoPart_Brhs(AEMSourceInfo &sourceInfo);
     void assembleSystemMatrx_twoPart_Amat(MUMPSEigenSolver &solver, double Frequency);
+    
+    
     void collectCells(std::vector<OcTreeCell*>& cellsVec, std::vector<int64_t> &cellModIndex, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max);
     void eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo);
     void solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver);
@@ -195,5 +197,6 @@ class OctreeVFEMmpi: public Octree{
     void evalDistributedJacobian(Eigen::MatrixXcd& jacobian_Hostout, const Eigen::MatrixXcd& matVt_cols, const MPI_Comm& comm, const double& frequency, const Eigen::VectorXcd& Ep_plus_Es);
     
     void genConstraintWm(std::vector<Eigen::SparseMatrix<double>> &modelConstraints);
+    void genIECellsInfo(const MPI_Comm& comm, Eigen::MatrixXd& obsPoints_3rows = Eigen::MatrixXd(), Eigen::VectorXd& IE_Range6d = Eigen::VectorXd(), int& IE_neighbors_number = -1);/*让某一个通信子的成员来计算，每个测点的观测数据需要的积分方程单元*/
 };
 #endif

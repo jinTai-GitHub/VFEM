@@ -2924,4 +2924,61 @@ void OctreeVFEMmpi::genConstraintWm(std::vector<Eigen::SparseMatrix<double>> &mo
     modelConstraints.push_back(Wmz_geo*Wm_vol);
     modelConstraints.push_back(Wm_vol);
 }
+void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::MatrixXd& obsPoints_3rows, Eigen::VectorXd& IE_Range6d, int& IE_neighbors_number){
+    int rank, size, mpiRoot=0;
+    MPI_Comm_rank(comm, &rank);
+    MPI_Comm_size(comm, &size);
+    int ptSize, neighborsSize;
+    /*将obs数据规模同步*/
+    if(rank==mpiRoot){
+        assert(obsPoints_3rows.rows()==3 && "obsPoints_3rows should have 3 rows");
+        assert(obsPoints_3rows.cols()>0 && "obsPoints_3rows should have more than 0 columns");
+        assert(IE_Range6d.size()==6 && "IE_Range6d should have 6 elements");
+        assert(IE_neighbors_number>=0 && "IE_neighbors_number should be non-negative");
+        ptSize = obsPoints.cols();
+        //如果邻居数量大于点数量-1，则取点数量,相当于同步全部相邻节点
+        neighborsSize = IE_neighbors_number > (ptSize-1) ? (ptSize-1) : IE_neighbors_number;
+        
+        MPI_Bcast(&ptSize, 1, MPI_INT, mpiRoot, comm);
+        MPI_Bcast(&neighborsSize, 1, MPI_INT, mpiRoot, comm);
+        MPI_Bcast(obsPoints_3rows.data(), 3*ptSize, MPI_DOUBLE, mpiRoot, comm);
+        MPI_Bcast(IE_Range6d.data(), 6, MPI_DOUBLE, mpiRoot, comm);
+    }else{
+        MPI_Bcast(&ptSize, 1, MPI_INT, mpiRoot, comm);
+        MPI_Bcast(&neighborsSize, 1, MPI_INT, mpiRoot, comm);
+        obsPoints_3rows.resize(3, ptSize);
+        IE_Range6d.resize(6);
+        MPI_Bcast(obsPoints_3rows.data(), 3*ptSize, MPI_DOUBLE, mpiRoot, comm);
+        MPI_Bcast(IE_Range6d.data(), 6, MPI_DOUBLE, mpiRoot, comm);
+    }
+
+    /*遍历全部的单元，计算每个单元的IE单元信息*/
+    int travelCellsSize = this->totalLeafCellPtr.size();
+    int blockSize_min = travelCellsSize/size;
+    int blockSize_remain = travelCellsSize%size;
+    int myBlockSize = rank < blockSize_remain ? blockSize_min + 1 : blockSize_min; //每个节点分配的单元数量
+    int myBlockStart = rank* blockSize_min + (std::min)(rank, blockSize_remain); //每个节点的起始单元编号
+    
+    for (auto cellPtr : std::span(this->totalLeafCellPtr).subspan(myBlockStart, myBlockSize)) {
+        /*如果电导率小于某个值，应该是空气，不积分*/
+        if (this->materials[TOTAL][cellPtr->totalIndex].real() <1e-5) continue;
+        /*不是空气，那么，检查是否在每个测点的积分区间*/
+        Eigen::VectorXi isInIE_of_pts(ptSize);
+        isInIE_of_pts.setZero();
+        Eigen::Vector3d cellCenter = Eigen::Vector3d(cellPtr->center.x, cellPtr->center.y, cellPtr->center.z);
+        for (int idpt = 0; idpt < ptSize; idpt++) {
+            if ( cellCenter[0]-obsPoints_3rows(0, idpt) >= IE_Range6d[0] && 
+                 cellCenter[0]-obsPoints_3rows(0, idpt) <= IE_Range6d[1] &&
+                 cellCenter[1]-obsPoints_3rows(1, idpt) >= IE_Range6d[2] && 
+                 cellCenter[1]-obsPoints_3rows(1, idpt) <= IE_Range6d[3] &&
+                 cellCenter[2]-obsPoints_3rows(2, idpt) >= IE_Range6d[4] && 
+                 cellCenter[2]-obsPoints_3rows(2, idpt) <= IE_Range6d[5]) {
+                isInIE_of_pts[idpt] = 1; //在积分区间内
+            }
+        }//endfor idpt
+
+
+    }
+
+}
 // end simulation_WFEM
