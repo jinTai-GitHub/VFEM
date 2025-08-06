@@ -202,8 +202,8 @@ class OctreeVFEMmpi: public Octree{
     /*让某一个通信子的成员来计算，每个测点的观测数据需要的积分方程单元*/
     Eigen::VectorXi recored_ECellsTotalIndex;
     
-    int recoded_IECells_index_version=-20250806;
-    Eigen::VectorXi genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut_IECellsTotalIndex, Eigen::MatrixXd& obsPoints_3rows = Eigen::MatrixXd(), Eigen::VectorXd& IE_Range6d = Eigen::VectorXd());
+    int IECells_index_version =20250807, recoded_IECells_index_version=-20250806;
+    void genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut_IECellsTotalIndex, Eigen::MatrixXd& obsPoints_3rows, Eigen::VectorXd& IE_Range6d);
 
 };
 #endif

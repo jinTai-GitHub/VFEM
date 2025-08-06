@@ -12,6 +12,8 @@ void OctreeVFEMmpi::updateIndex()
         this->totalLeafCellMortonCode.clear();
         this->totalLeafCellPtr.clear();
     }//endif 如果已经有，说明编码过，重新来，清空
+    this->IECells_index_version++;//更新积分方程单元版本号
+
     this->root->getLeafNodes(this->totalLeafCellMortonCode, this->totalLeafCellPtr);//获取单元信息
     // this->updateMaterialsMatrix();//更新材料矩阵，与单元信息对应
     this->totalIndexEdgeNum=0;
@@ -1026,18 +1028,19 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
     Eigen::MatrixXcd vecDeltaSigma = vecModSigma - Eigen::MatrixXcd::Constant(this->modelSize, 1, this->backgroundEC_Green);
     /*积分方程法计算，需要计算积分区域，采用全部测点的foortprint 并集*/
     Eigen::VectorXi outPut_IECellsTotalIndex;
+    Eigen::MatrixXd obsPoints_3rows;
+    Eigen::VectorXd IE_Range6d;
     if (rank==mpiRoot) {
         assert(this->multiSource_Loc.rows()==this->multiTarget_Loc.rows() && "multiSource_Loc and multiTarget_Loc should have same rows");
         assert(this->multiSource_Loc.cols()==this->multiTarget_Loc.cols() && "multiSource_Loc and multiTarget_Loc should have same cols");
         assert(this->multiSource_Loc.rows()==3 && "multiSource_Loc and multiTarget_Loc should have 3 rows");
         assert(this->integralRangeForMultiPoint.rows()==6 && "integralRangeForMultiPoint should have 6 rows");
         if(isOutPutLog) this->logger->trace("genIECellsInfo...");
-        Eigen::MatrixXd obsPoints_3rows, IE_Range6d;
         IE_Range6d = this->integralRangeForMultiPoint;
         obsPoints_3rows = 0.5*(this->multiSource_Loc + this->multiTarget_Loc);
         this->genIECellsInfo(comm, outPut_IECellsTotalIndex, obsPoints_3rows, IE_Range6d);
     }else{
-        this->genIECellsInfo(comm, outPut_IECellsTotalIndex);
+        this->genIECellsInfo(comm, outPut_IECellsTotalIndex, obsPoints_3rows, IE_Range6d);
     }
 
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
@@ -2951,12 +2954,12 @@ void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut
     int rank, size, mpiRoot=0;
     MPI_Comm_rank(comm, &rank);
     MPI_Comm_size(comm, &size);
-    if (recoded_IECells_index_version == this->indexVersion){
+    if (this->recoded_IECells_index_version == this->IECells_index_version){
         outPut_IECellsTotalIndex = recored_ECellsTotalIndex;
-        if (rank==mpiRoot) this->log("IECells index version not changed, return the recored IECells index");
+        if (rank==mpiRoot) this->logger->info("IECells index version not changed, return the recored IECells index");
         return;
     }else{
-        if (rank==mpiRoot) this->log("IECells index version changed, recoding IECells index");
+        if (rank==mpiRoot) this->logger->info("IECells index version changed, recoding IECells index");
     }
 
     int ptSize, neighborsSize;
@@ -2965,18 +2968,14 @@ void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut
         assert(obsPoints_3rows.rows()==3 && "obsPoints_3rows should have 3 rows");
         assert(obsPoints_3rows.cols()>0 && "obsPoints_3rows should have more than 0 columns");
         assert(IE_Range6d.size()==6 && "IE_Range6d should have 6 elements");
-        assert(IE_neighbors_number>=0 && "IE_neighbors_number should be non-negative");
-        ptSize = obsPoints.cols();
+        ptSize = obsPoints_3rows.cols();
         //如果邻居数量大于点数量-1，则取点数量,相当于同步全部相邻节点
-        neighborsSize = IE_neighbors_number > (ptSize-1) ? (ptSize-1) : IE_neighbors_number;
         
         MPI_Bcast(&ptSize, 1, MPI_INT, mpiRoot, comm);
-        MPI_Bcast(&neighborsSize, 1, MPI_INT, mpiRoot, comm);
         MPI_Bcast(obsPoints_3rows.data(), 3*ptSize, MPI_DOUBLE, mpiRoot, comm);
         MPI_Bcast(IE_Range6d.data(), 6, MPI_DOUBLE, mpiRoot, comm);
     }else{
         MPI_Bcast(&ptSize, 1, MPI_INT, mpiRoot, comm);
-        MPI_Bcast(&neighborsSize, 1, MPI_INT, mpiRoot, comm);
         obsPoints_3rows.resize(3, ptSize);
         IE_Range6d.resize(6);
         MPI_Bcast(obsPoints_3rows.data(), 3*ptSize, MPI_DOUBLE, mpiRoot, comm);
@@ -3013,7 +3012,8 @@ void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut
 
     Eigen::VectorXi rece_counts(size), rece_shifts(size);
     /*统计每个节点收集到的单元数量, 并同步到全部节点*/
-    MPI_Allgather(&cellsTotalIndex.size(), 1, MPI_INT, rece_counts.data(), 1, MPI_INT, comm);
+    int collected_cells_num = cellsTotalIndex.size();
+    MPI_Allgather(&collected_cells_num, 1, MPI_INT, rece_counts.data(), 1, MPI_INT, comm);
     rece_shifts.setZero();
     for (int i=1; i<size; i++) rece_shifts(i) = rece_counts(i-1) + rece_shifts(i-1);
     
@@ -3021,7 +3021,8 @@ void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut
     this->recored_ECellsTotalIndex.resize(rece_counts.sum());
     MPI_Allgatherv(cellsTotalIndex.data(), cellsTotalIndex.size(), MPI_INT, this->recored_ECellsTotalIndex.data(), rece_counts.data(), rece_shifts.data(), MPI_INT, comm);
 
-    recoded_index_version = this->indexVersion;
+    /*记录一下版本*/
+    this->recoded_IECells_index_version = this->IECells_index_version;
     outPut_IECellsTotalIndex = this->recored_ECellsTotalIndex;
     return;
 }
