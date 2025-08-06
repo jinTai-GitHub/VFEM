@@ -1125,8 +1125,8 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
 
                     /*使用聚合得到的Ep， 计算出rhs*/
                     // if (rank==mpiRoot && isOutPutLog) this->logger->trace("使用聚合得到的Ep,计算出rhs...");
-                    // COMPLEX128_t coeff_rhsFreq = -1.0i*2.0*M_PI*singleSourceInfo.frequency;//非单元信息（源信息）
-                    // writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols) = coeff_rhsFreq*(this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose()*writeMatEpSingleFreq.block(0, loop*size, this->unZipSize, rhs_cols);
+                    COMPLEX128_t coeff_rhsFreq = -1.0i*2.0*M_PI*singleSourceInfo.frequency;//非单元信息（源信息）
+                    writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols) = coeff_rhsFreq*(this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose()*writeMatEpSingleFreq.block(0, loop*size, this->unZipSize, rhs_cols);
                     /*设置rhs 右端项并求解获得Es, 把RHS设置到Es，求解之后直接放在Es上*/
                     if (rank==mpiRoot && isOutPutLog) this->logger->trace("设置rhs 右端项并求解获得Es...");
                     mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>( writeMatEsSingleFreq.data() + groupDataShift, this->zipSize, rhs_cols));
@@ -1556,14 +1556,14 @@ void OctreeVFEMmpi::computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAd
     this->evalSystemPrimaryField_MagSource(sourceInfo, false);//第四耗时//优化空间少
     /*不组装右端项了，统一组装*/
     this->assembleSystemMatrx_twoPart_Brhs(sourceInfo);//rhs有一定的稀疏性但是不高50%左右
-    int rank, size, mpiRoot = 0;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    MPI_Comm_size(MPI_COMM_WORLD, &size);
-    this->logger->trace("rank {:6d} start to computeSingleSource eval_IntegralEquationMatrix...", rank);
-    MPI_Barrier(MPI_COMM_WORLD);
+    // int rank, size, mpiRoot = 0;
+    // MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    // MPI_Comm_size(MPI_COMM_WORLD, &size);
+    // this->logger->trace("rank {:6d} start to computeSingleSource eval_IntegralEquationMatrix...", rank);
+    // MPI_Barrier(MPI_COMM_WORLD);
     this->eval_IntegralEquationMatrix(sourceInfo);
-    MPI_Barrier(MPI_COMM_WORLD);
-    this->logger->trace("rank {:6d} finish to computeSingleSource eval_IntegralEquationMatrix...", rank);
+    // MPI_Barrier(MPI_COMM_WORLD);
+    // this->logger->trace("rank {:6d} finish to computeSingleSource eval_IntegralEquationMatrix...", rank);
     return;
 }
 

@@ -11,14 +11,14 @@
 
 void genReces(Eigen::MatrixXd& locs){
     // 生成接收点位置
-    int nPtx = 21, nPty = 21;
-    double dx = 100.0, dy=100.0;
+    int nPtx = 31, nPty = 31;
+    double dx = 70.0, dy=70.0;
     locs.resize(3, nPtx*nPty);
     locs.setZero();
     for (int i = 0; i < nPtx; ++i) {
         for (int j = 0; j < nPty; ++j) {
-            locs(0, i*nPty+j) = -1000 + i*dx;
-            locs(1, i*nPty+j) = -1000 + j*dy;
+            locs(0, i*nPty+j) = -1050 + i*dx;
+            locs(1, i*nPty+j) = -1050 + j*dy;
             locs(2, i*nPty+j) = -50;
         }
     }
@@ -55,7 +55,7 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 
     Eigen::MatrixXd locs;
     genReces(locs);
-    int recePtsDepth = 11;
+    int recePtsDepth = 10;
     octree.subdividePoints(locs.data(), locs.cols(), recePtsDepth); //剖分接收点
 
     int64_t maxDepth=20; int64_t minDepth=4;
@@ -130,7 +130,7 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     uint64_t nFreqs = 1;
     bool runLoop = true;
     bool Freq_More = true;
-    int xPt = 21, yPt = 21;
+    int xPt = 31, yPt = 31;
     nPt=xPt*yPt;
     
     
@@ -145,8 +145,8 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 
     for (uint64_t idy=0; idy<yPt; idy++){
         for (uint64_t idx=0; idx<xPt; idx++){
-            double x = -1000.0 + 100.0*idx;
-            double y = -1000.0 + 100.0*idy;
+            double x = -1050.0 + 70.0*idx;
+            double y = -1050.0 + 70.0*idy;
 
             multiSource_Loc(0, idy*xPt+idx) = x-5.0 + 1e-3*3.1415926;
             multiSource_Loc(1, idy*xPt+idx) = y + 1e-3*3.1415926;
