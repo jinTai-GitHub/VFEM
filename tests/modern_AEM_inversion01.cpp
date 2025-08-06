@@ -17,7 +17,7 @@ void genReces(Eigen::MatrixXd& locs){
     locs.setZero();
     for (int i = 0; i < nPtx; ++i) {
         for (int j = 0; j < nPty; ++j) {
-            locs(0, i*nPty+j) = -1000 + i*dx -5 ;
+            locs(0, i*nPty+j) = -1000 + i*dx;
             locs(1, i*nPty+j) = -1000 + j*dy;
             locs(2, i*nPty+j) = -50;
         }
@@ -29,7 +29,7 @@ void genReces(Eigen::MatrixXd& locs){
 template <GeophysicsInversion::InversionScalar Scalar>
 void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    double rangeXYZ[6]    = {-2000, 2000, -2000, 2000, -50, 50};//注意对称一下 funSource用到了
+    double rangeXYZ[6]    = {-1500, 1500, -1500, 1500, -50, 50};//注意对称一下 funSource用到了
     double rangeObj001[6] = {-600, 0, -200, 200, 300, 400};
     double rangeObj002[6] = {-600, 600, -200, 200, 300, 400};
     double rangeSource[6] = {-320, 320, -320, 320, -100, 0};
@@ -63,9 +63,9 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.subdivideBalanced();
     auto funObj002_cellsEC = [&rangeObj001, &rangeObj002](double x,double y,double z)->double{
         if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){   
-            return 0.1;
+            return 0.05;
         }else if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){
-            return 0.001;
+            return 0.05;
         }else if(z>0){
             return 0.01;
         }else{
@@ -137,10 +137,10 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     Eigen::MatrixXd multiSource_Loc(3,nPt), multiSource_Dir(3,nPt), multiTarget_Loc(3,nPt), multiTarget_Dir(3,nPt);
     Eigen::MatrixXi multiSource_IsMagDipole(1,nPt);
 
-    nFreqs=1;
+    nFreqs=3;
     Eigen::VectorXd multi_momentForEachSource(nFreqs), multi_freqsForEachSource(nFreqs);
     multi_momentForEachSource.setOnes();
-    multi_freqsForEachSource<< 100.0;
+    multi_freqsForEachSource<< 100.0, 500.0, 1000.0; //设置频率
 
 
     for (uint64_t idy=0; idy<yPt; idy++){
@@ -148,17 +148,17 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
             double x = -1000.0 + 100.0*idx;
             double y = -1000.0 + 100.0*idy;
 
-            multiSource_Loc(0, idy*xPt+idx) = x-5.0;
-            multiSource_Loc(1, idy*xPt+idx) = y;
-            multiSource_Loc(2, idy*xPt+idx) = -50.0;
+            multiSource_Loc(0, idy*xPt+idx) = x-5.0 + 1e-3*3.1415926;
+            multiSource_Loc(1, idy*xPt+idx) = y + 1e-3*3.1415926;
+            multiSource_Loc(2, idy*xPt+idx) = -50.0 + 1e-3*3.1415926;
 
             multiSource_Dir(0, idy*xPt+idx) = 0.0;
             multiSource_Dir(1, idy*xPt+idx) = 0.0;
             multiSource_Dir(2, idy*xPt+idx) = 1.0;
 
-            multiTarget_Loc(0, idy*xPt+idx) = x+5.0;
-            multiTarget_Loc(1, idy*xPt+idx) = y;
-            multiTarget_Loc(2, idy*xPt+idx) = -50.0;
+            multiTarget_Loc(0, idy*xPt+idx) = x+5.0+ 1e-3*3.1415926;
+            multiTarget_Loc(1, idy*xPt+idx) = y+ 1e-3*3.1415926;
+            multiTarget_Loc(2, idy*xPt+idx) = -50.0+ 1e-3*3.1415926;
 
             multiTarget_Dir(0, idy*xPt+idx) = 0.0;
             multiTarget_Dir(1, idy*xPt+idx) = 0.0;
@@ -178,7 +178,7 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource.data(), 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource.data(), 1, nFreqs));
     octree.setBackgroundEC_Green(1e-6);/*设置计算中空气电导率*/
-    octree.setIntegralRangeForMultiPoint(-800, 800, -800, 800, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max
+    octree.setIntegralRangeForMultiPoint(-500, 500, -500, 500, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max
 }
 
 int main(int argc, char *argv[]){
@@ -196,7 +196,7 @@ int main(int argc, char *argv[]){
     // 创建一个日志记录器，将文件输出目标和控制台输出目标都传递给它
     auto my_logger = std::make_shared<spdlog::logger>(GLOBAL_LOGGER_JINTAI, spdlog::sinks_init_list{file_sink, console_sink});
     // my_logger->set_pattern("[%n] [%Y-%m-%d %H:%M:%S.%e] [%L] [%t]  %v"); // %l 是日志类型， %L是日志级别缩写
-    my_logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%5!l] [%t]  %v"); //%5!l 长度5截断
+    my_logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%5!l] [%6t]  %v"); //%5!l 长度5截断
     my_logger->set_level(spdlog::level::trace);
     spdlog::flush_every(std::chrono::seconds(1)); // 定期刷新日志缓冲区
     my_logger->flush_on(spdlog::level::trace); 

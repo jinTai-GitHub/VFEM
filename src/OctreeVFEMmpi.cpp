@@ -1018,6 +1018,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
     this->checkConstrain();/*检查设置边界*/
     if(isOutPutLog && rank==mpiRoot) this->logger->trace("assembleSystemMatrx_twoPart...");
     this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
+    if(isOutPutLog && rank==mpiRoot) this->logger->trace("assembleSystemMatrx_twoPart finished...");
 
     Eigen::SparseMatrix<COMPLEX128_t> matSysWFEM_Upper;
     std::filesystem::path save_root_dir(save_dir);
@@ -1096,7 +1097,9 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                                     this->multiTarget_Loc.col(idPt),this->multiTarget_Dir.col(idPt),
                                     this->integralRangeForMultiPoint);
                 /*计算rhs, matL_SingleCol, pLpx*/
+                if (rank==mpiRoot && isOutPutLog) this->logger->trace("computeSingleSource...");
                 this->computeSingleSource(singleSourceInfo, isEvalAdjoint);
+                if (rank==mpiRoot && isOutPutLog) this->logger->trace("eval matrix L single col...");
                 Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
                 
                 /*gather rhs and set to solver*/
@@ -1113,14 +1116,21 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     int groupDataShift = loop*size*this->unZipSize;/*放大成棱边数量*/
                     MPI_Gatherv(singleSourceInfo.ElecFieldPrimary.data(), singleSourceInfo.ElecFieldPrimary.size(), complex_type, writeMatEpSingleFreq.data()+groupDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);
 
-                    /*聚合rhs，用来设置到求解器并求解*/
+                    
+                    /*聚合rhs，用来设置到求解器并求解, 放弃这个聚合，因为需要全部节点持有matrix M*/
                     recvcounts_displs = this->zipSize*recvcounts_displs_base;/*放大成棱边数量*/
                     groupDataShift = loop*size*this->zipSize;
                     MPI_Gatherv(singleSourceInfo.rhs.data(), singleSourceInfo.rhs.size(), complex_type, gatherRHS_Freq.data()+groupDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);
-
-                    /*设置rhs 右端项并求解获得Es, 把RHS设置到Es，求解之后直接放在Es上*/
                     writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols) = gatherRHS_Freq.block(0, loop*size, this->zipSize, rhs_cols);
+
+                    /*使用聚合得到的Ep， 计算出rhs*/
+                    // if (rank==mpiRoot && isOutPutLog) this->logger->trace("使用聚合得到的Ep,计算出rhs...");
+                    // COMPLEX128_t coeff_rhsFreq = -1.0i*2.0*M_PI*singleSourceInfo.frequency;//非单元信息（源信息）
+                    // writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols) = coeff_rhsFreq*(this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose()*writeMatEpSingleFreq.block(0, loop*size, this->unZipSize, rhs_cols);
+                    /*设置rhs 右端项并求解获得Es, 把RHS设置到Es，求解之后直接放在Es上*/
+                    if (rank==mpiRoot && isOutPutLog) this->logger->trace("设置rhs 右端项并求解获得Es...");
                     mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>( writeMatEsSingleFreq.data() + groupDataShift, this->zipSize, rhs_cols));
+                    if (rank==mpiRoot && isOutPutLog) this->logger->trace("ready to solve...");
                     mumpsPPSolver.solve(); //求解器求解
                     
                     /*聚合matL,以供后续计算雅可比 Jacobi_E*/
@@ -1483,12 +1493,7 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_matM_Model;//模型单元
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_matM_notModel_RHS;//非模型单元
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_matM_Model_RHS;//模型单元
-    // uint64_t reserveSize = sysRhsSize*33*4*2;
-    // triplet_matK.reserve(reserveSize);
-    // triplet_matM_notModel.reserve(reserveSize);
-    // triplet_matM_Model.reserve(reserveSize);
-    // triplet_matM_notModel_RHS.reserve(reserveSize);
-    // triplet_matM_Model_RHS.reserve(reserveSize);
+
     for(auto cellPtr: this->modCellsPtr){//模型单元
         this->pushBackTriplet(cellPtr, triplet_matK, triplet_matM_Model, triplet_matM_Model_RHS, isEvalTwoComponents);
     }//triplet_matK这里也会装填，但是只在  isEvalTwoComponents 时才会最终装填到matSystem_K中，否则是不会启用的。
@@ -1549,14 +1554,24 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart_Brhs(AEMSourceInfo &sourceInfo)
 void OctreeVFEMmpi::computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAdjoint)
 {
     this->evalSystemPrimaryField_MagSource(sourceInfo, false);//第四耗时//优化空间少
+    /*不组装右端项了，统一组装*/
     this->assembleSystemMatrx_twoPart_Brhs(sourceInfo);//rhs有一定的稀疏性但是不高50%左右
+    int rank, size, mpiRoot = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    this->logger->trace("rank {:6d} start to computeSingleSource eval_IntegralEquationMatrix...", rank);
+    MPI_Barrier(MPI_COMM_WORLD);
     this->eval_IntegralEquationMatrix(sourceInfo);
+    MPI_Barrier(MPI_COMM_WORLD);
+    this->logger->trace("rank {:6d} finish to computeSingleSource eval_IntegralEquationMatrix...", rank);
+    return;
 }
 
 void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
     std::vector<OcTreeCell*> cells;
     std::vector<int64_t> cellModIndex;
-    
+    cells.clear();
+    cellModIndex.clear();
     // this->collectCells(cells, cellModIndex, 
     //                     sourceInfo.receiverLoc.coeff(0) +sourceInfo.IE_intRange.coeff(0), 
     //                     sourceInfo.receiverLoc.coeff(0) +sourceInfo.IE_intRange.coeff(1), 
@@ -1567,7 +1582,7 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
 
     for (int i = 0; i < this->recored_ECellsTotalIndex.size(); i++) {
         int totalIndex = this->recored_ECellsTotalIndex[i];
-        assert(totalIndex >= 0 && totalIndex < this->totalLeafCellPtr.size());
+        assert(totalIndex >= 0 && totalIndex < this->totalLeafCellPtr.size() && "OctreeVFEMmpi::eval_IntegralEquationMatrix: totalIndex out of range");
         cells.push_back(this->totalLeafCellPtr[totalIndex]);
         cellModIndex.push_back(this->totalLeafCellPtr[totalIndex]->modIndex);
     }
@@ -1632,9 +1647,9 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
         gaussNum=MANUAL_GAUSS_INTEGRAL_PTNUM-1;
 #else
         if(distance > 10*distanceRT){
-            gaussNum=0;
+            gaussNum=2;
         }else if (distance > 5*distanceRT){
-            gaussNum=1;
+            gaussNum=2;
         }else{
             gaussNum=2;
         }
@@ -3005,6 +3020,7 @@ void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut
                 cellCenter[2]-obsPoints_3rows(2, idpt) >= IE_Range6d[4] && 
                 cellCenter[2]-obsPoints_3rows(2, idpt) <= IE_Range6d[5]) {
                 cellsTotalIndex.push_back(cellPtr->totalIndex);
+                break; //只要在一个点的积分区间内，就加入IE单元,跳出检查测点
             }
         }//endfor idpt
     }

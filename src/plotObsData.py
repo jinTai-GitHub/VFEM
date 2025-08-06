@@ -50,7 +50,7 @@ if __name__ == "__main__":
     parser.add_argument('--saveFile',type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\obj002_multi_obsData.png", help='save file name')
     parser.add_argument('--plotContrast', action='store_true', help='plot the compared data')
 
-    parser.add_argument('--filenameContrast', type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\obj002_multi_obsData.csv", help='the filename of the data')
+    parser.add_argument('--filenameContrast', type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\reConstructedData\reconData_002.csv", help='the filename of the data')
     args = parser.parse_args()
     #解析参数
     filename = args.filename
@@ -110,7 +110,7 @@ if __name__ == "__main__":
         xGrid,yGrid = np.meshgrid(xArr, yArr)
         xGridArr = xGrid.flatten()
         yGridArr = yGrid.flatten()
-        plotFreqID = 0
+        plotFreqID = 1
         plotVal1 = np.real(gridData[plotFreqID, :, :])
         plotVal2 = np.imag(gridData[plotFreqID, :, :])
         plotVal3 = np.real(gridDataContrast[plotFreqID, :, :])
@@ -125,7 +125,6 @@ if __name__ == "__main__":
         im4 = ax4.contourf(xArr, yArr, plotVal4, cmap=cmap, levels=coutourLevel)
         im5 = ax5.contourf(xArr, yArr, plotVal5, cmap=cmap, levels=coutourLevel)
         im6 = ax6.contourf(xArr, yArr, plotVal6, cmap=cmap, levels=coutourLevel)
-
 
         ax1.plot(xGridArr, yGridArr, 'o', markersize=1, color='grey')
         ax2.plot(xGridArr, yGridArr, 'o', markersize=1, color='grey')
