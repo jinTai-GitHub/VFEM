@@ -55,6 +55,7 @@ if __name__ == "__main__":
     #解析参数
     filename = args.filename
     saveFile = args.saveFile
+    save_obsDataFile = args.saveFile.replace('.png', '_obs.png')
     fileContrast = args.filenameContrast
     plotContrast = args.plotContrast
     print(f"filename    : {filename}")
@@ -71,31 +72,61 @@ if __name__ == "__main__":
     xSize = 21
     ySize = 21
     gridData = obsData.reshape((freqsNum, xSize, ySize))
-    gridDataContrast = obsDataContrast.reshape((freqsNum, xSize, ySize))
-    print(f"gridData shape: {gridData.shape}")
-    # plot the data
+    # gridDataContrast = obsDataContrast.reshape((freqsNum, xSize, ySize))
+    # print(f"gridData shape: {gridData.shape}")
+    # # plot the data
 
-    arrayOriData = np.concatenate([gridData.flatten().real, gridData.flatten().imag])
-    arrayContrastData = np.concatenate([gridDataContrast.flatten().real, gridDataContrast.flatten().imag])
-    weights = 100/ np.abs(arrayOriData)
-    RMS = np.linalg.norm(weights*(arrayOriData - arrayContrastData)) / arrayOriData.size
+    # arrayOriData = np.concatenate([gridData.flatten().real, gridData.flatten().imag])
+    # arrayContrastData = np.concatenate([gridDataContrast.flatten().real, gridDataContrast.flatten().imag])
+    # weights = 100/ np.abs(arrayOriData)
+    # RMS = np.linalg.norm(weights*(arrayOriData - arrayContrastData)) / arrayOriData.size
 
-    remainErr = weights*(arrayOriData - arrayContrastData)
+    # remainErr = weights*(arrayOriData - arrayContrastData)
 
-    print(f"RMS: {RMS}")
-    print((weights*arrayOriData)[0:10])
-    print((weights*arrayContrastData)[0:10])
-    print((weights*(arrayOriData-arrayContrastData))[0:10])
-    print(f"maxErr: {np.max(remainErr)}")
-    print(f"minErr: {np.min(remainErr)}")
-    print(f"mean: {np.mean(remainErr)}")
-    print(f"stdErr: {np.std(remainErr)}")
-    print(f"normErr: {np.sqrt(np.sum(remainErr*remainErr))}")
-    print(f"RMS_me: {np.sum(remainErr*remainErr)/remainErr.size}")
-    oneErr = np.ones_like(remainErr)
-    print(np.sum(oneErr*oneErr)/oneErr.size)
+    # print(f"RMS: {RMS}")
+    # print((weights*arrayOriData)[0:10])
+    # print((weights*arrayContrastData)[0:10])
+    # print((weights*(arrayOriData-arrayContrastData))[0:10])
+    # print(f"maxErr: {np.max(remainErr)}")
+    # print(f"minErr: {np.min(remainErr)}")
+    # print(f"mean: {np.mean(remainErr)}")
+    # print(f"stdErr: {np.std(remainErr)}")
+    # print(f"normErr: {np.sqrt(np.sum(remainErr*remainErr))}")
+    # print(f"RMS_me: {np.sum(remainErr*remainErr)/remainErr.size}")
+    # oneErr = np.ones_like(remainErr)
+    # print(np.sum(oneErr*oneErr)/oneErr.size)
 
-    if not args.plotContrast:
+    if True:
+        plt.figure()
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7, 3), num='obsData', sharex=True, sharey=True)
+        fig.set_dpi(300)
+        fig.subplots_adjust(right=0.9, hspace=0.3, wspace=0.3)
+        # 调整子图之间的间距
+        coutourLevel=50
+        cmap = cm.get_cmap('RdBu_r',coutourLevel)
+        newCmap = cmap(np.linspace(0,1,256))#色标分片
+        cmap = mcolors.ListedColormap(newCmap[5:250])#截取(去掉太红太蓝的)
+        xArr = np.linspace(-2000,2000,xSize)
+        yArr = np.linspace(-2000,2000,ySize)
+        xGrid,yGrid = np.meshgrid(xArr, yArr)
+        xGridArr = xGrid.flatten()
+        yGridArr = yGrid.flatten()
+        plotFreqID = 2
+        plotVal1 = np.real(gridData[plotFreqID, :, :])
+        plotVal2 = np.imag(gridData[plotFreqID, :, :])
+        im1 = ax1.contourf(xArr, yArr, plotVal1, cmap=cmap, levels=coutourLevel)
+        im2 = ax2.contourf(xArr, yArr, plotVal2, cmap=cmap, levels=coutourLevel)
+        ax1.plot(xGridArr, yGridArr, 'o', markersize=1, color='grey')
+        ax2.plot(xGridArr, yGridArr, 'o', markersize=1, color='grey')
+        ax1.set_title("Hs real")
+        ax2.set_title("Hs imag")
+        fig.colorbar(im1, ax=ax1, fraction=0.046, pad=0.04)
+        fig.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04)
+        save_obsDataFile = save_obsDataFile.replace('.png', f'_freq{plotFreqID}.png')
+        fig.savefig(save_obsDataFile, dpi=300)
+
+    if False:
+        plt.figure()
         fig, ((ax1, ax2),(ax3, ax4), (ax5, ax6)) = plt.subplots(3, 2, figsize=(7, 10), num='obsData', sharex=True, sharey=True,                                        # constrained_layout=False,
                                         )
         fig.set_dpi(300)
@@ -110,7 +141,7 @@ if __name__ == "__main__":
         xGrid,yGrid = np.meshgrid(xArr, yArr)
         xGridArr = xGrid.flatten()
         yGridArr = yGrid.flatten()
-        plotFreqID = 1
+        plotFreqID = 0
         plotVal1 = np.real(gridData[plotFreqID, :, :])
         plotVal2 = np.imag(gridData[plotFreqID, :, :])
         plotVal3 = np.real(gridDataContrast[plotFreqID, :, :])
@@ -141,23 +172,23 @@ if __name__ == "__main__":
         fig.colorbar(im5, ax=ax5, fraction=0.046, pad=0.04)
         fig.colorbar(im6, ax=ax6, fraction=0.046, pad=0.04)
         fig.savefig(saveFile, dpi=300)
-    else:
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7, 3), num='obsData', sharex=True, sharey=True,
-                                        # constrained_layout=False,
-                                        )
-        fig.set_dpi(300)
-        fig.subplots_adjust(right=0.9)
-        skipLen=5
-        coutourLevel=100
-        cmap = cm.get_cmap('RdBu_r',coutourLevel)
-        newCmap = cmap(np.linspace(0,1,256))#色标分片
-        cmap = mcolors.ListedColormap(newCmap[5:250])#截取(去掉太红太蓝的)
-        xArr = np.linspace(-200,200,xSize)
-        yArr = np.linspace(-200,200,ySize)
-        plotVal1 = np.real(gridData[0, :, :])
-        plotVal2 = np.imag(gridData[0, :, :])
-        im1 = ax1.contourf(xArr, yArr, plotVal1, cmap=cmap, levels=coutourLevel)
-        im2 = ax2.contourf(xArr, yArr, plotVal2, cmap=cmap, levels=coutourLevel)
-        fig.colorbar(im1, ax=ax1, fraction=0.046, pad=0.04)
-        fig.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04)
-        fig.savefig(saveFile, dpi=300)
+    # else:
+        # fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7, 3), num='obsData', sharex=True, sharey=True,
+        #                                 # constrained_layout=False,
+        #                                 )
+        # fig.set_dpi(300)
+        # fig.subplots_adjust(right=0.9)
+        # skipLen=5
+        # coutourLevel=100
+        # cmap = cm.get_cmap('RdBu_r',coutourLevel)
+        # newCmap = cmap(np.linspace(0,1,256))#色标分片
+        # cmap = mcolors.ListedColormap(newCmap[5:250])#截取(去掉太红太蓝的)
+        # xArr = np.linspace(-200,200,xSize)
+        # yArr = np.linspace(-200,200,ySize)
+        # plotVal1 = np.real(gridData[0, :, :])
+        # plotVal2 = np.imag(gridData[0, :, :])
+        # im1 = ax1.contourf(xArr, yArr, plotVal1, cmap=cmap, levels=coutourLevel)
+        # im2 = ax2.contourf(xArr, yArr, plotVal2, cmap=cmap, levels=coutourLevel)
+        # fig.colorbar(im1, ax=ax1, fraction=0.046, pad=0.04)
+        # fig.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04)
+        # fig.savefig(saveFile, dpi=300)
