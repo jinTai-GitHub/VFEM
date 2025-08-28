@@ -12,14 +12,14 @@
 void genReces(Eigen::MatrixXd& locs){
     // 生成接收点位置
     int nPtx = 21, nPty = 21;
-    double dx = 200.0, dy=200.0;
+    double dx = 20.0, dy=20.0;
     locs.resize(3, nPtx*nPty);
     locs.setZero();
     for (int i = 0; i < nPtx; ++i) {
         for (int j = 0; j < nPty; ++j) {
-            locs(0, i*nPty+j) = -2000 + i*dx;
-            locs(1, i*nPty+j) = -2000 + j*dy;
-            locs(2, i*nPty+j) = -100;
+            locs(0, i*nPty+j) = -200 + i*dx;
+            locs(1, i*nPty+j) = -200 + j*dy;
+            locs(2, i*nPty+j) = -50;
         }
     }
     return;
@@ -29,9 +29,9 @@ void genReces(Eigen::MatrixXd& locs){
 template <GeophysicsInversion::InversionScalar Scalar>
 void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    double rangeXYZ[6]    = {-2000, 2000, -2000, 2000, -50, 50};//注意对称一下 funSource用到了
-    double rangeObj001[6] = {-100, 0, -100, 100, 350, 350+20};
-    double rangeObj002[6] = {-100, 100, -100, 100, 350, 350+20};
+    double rangeXYZ[6]    = {-1000, 1000, -1000, 1000, -50, 50};//注意对称一下 funSource用到了
+    double rangeObj001[6] = {-100, 0, -100, 100, 50, 50+50};
+    double rangeObj002[6] = {-100, 100, -100, 100, 50, 50+50};
     double rangeSource[6] = {-320, 320, -320, 320, -100, 0};
  
     auto funGround = [&rangeXYZ](double x,double y,double z)->double{
@@ -47,7 +47,7 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
         if (z>-25 && z<-15) return -1.0;
         return 1.0;};
 
-    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, rangeXYZ, 6, funGround);
+    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.01, rangeXYZ, 6, funGround);
     // octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 1e-6, rangeSource, 6, funSource);
     // octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj001, 6, funObj001);
     int innerDepth = 8;
@@ -63,11 +63,11 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.subdivideBalanced();
     auto funObj002_cellsEC = [&rangeObj001, &rangeObj002](double x,double y,double z)->double{
         if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){   
-            return 1.0/200.0;
+            return 0.002;
         }else if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){
-            return 1.0/200.0;
+            return 0.5;
         }else if(z>0){
-            return 1.0/1500.0;
+            return 0.01;
         }else{
             return 1e-6;
         }
@@ -134,7 +134,7 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     nPt=xPt*yPt;
     
     
-    Eigen::MatrixXd multiSource_Loc(3,nPt), multiSource_Dir(3,nPt), multiTarget_Loc(3,nPt), multiTarget_Dir(3,nPt);
+    Eigen::MatrixXd multiSource_Loc(3,nPt), midPts(3,nPt), multiSource_Dir(3,nPt), multiTarget_Loc(3,nPt), multiTarget_Dir(3,nPt);
     Eigen::MatrixXi multiSource_IsMagDipole(1,nPt);
 
     nFreqs= 3;
@@ -142,30 +142,16 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     multi_momentForEachSource.setOnes();
     multi_freqsForEachSource<< 100.0, 1000.0, 10000.0; //设置频率
 
-    for (uint64_t idy=0; idy<yPt; idy++){
-        for (uint64_t idx=0; idx<xPt; idx++){
-            double x = -2000.0 + 200.0*idx;
-            double y = -2000.0 + 200.0*idy;
+    genReces(midPts);
+    multiSource_Loc(0, Eigen::all).setConstant(-5.0);
+    multiTarget_Loc(0, Eigen::all).setConstant(-5.0);
+    multiSource_Loc += midPts;
+    multiTarget_Loc += midPts;
 
-            multiSource_Loc(0, idy*xPt+idx) = x;
-            multiSource_Loc(1, idy*xPt+idx) = y;
-            multiSource_Loc(2, idy*xPt+idx) = -100.0;
+    multiSource_Dir(2, Eigen::all).setConstant(1.0);
+    multiTarget_Dir(2, Eigen::all).setConstant(1.0);
 
-            multiSource_Dir(0, idy*xPt+idx) = 0.0;
-            multiSource_Dir(1, idy*xPt+idx) = 0.0;
-            multiSource_Dir(2, idy*xPt+idx) = 1.0;
-
-            multiTarget_Loc(0, idy*xPt+idx) = x;
-            multiTarget_Loc(1, idy*xPt+idx) = y;
-            multiTarget_Loc(2, idy*xPt+idx) = -100.0;
-
-            multiTarget_Dir(0, idy*xPt+idx) = 0.0;
-            multiTarget_Dir(1, idy*xPt+idx) = 0.0;
-            multiTarget_Dir(2, idy*xPt+idx) = 1.0;
-
-            multiSource_IsMagDipole(0, idy*xPt+idx) = 1; //设置为磁偶极子
-        }
-    }
+    multiSource_IsMagDipole(0, Eigen::all).setConstant(1.0); //设置为磁偶极子
 
     //==========================================
     octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc.data(), 3, nPt),
@@ -177,7 +163,7 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource.data(), 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource.data(), 1, nFreqs));
     octree.setBackgroundEC_Green(1e-6);/*设置计算中空气电导率*/
-    octree.setIntegralRangeForMultiPoint(-600, 600, -600, 600, 0, 800);//x_min, x_max, y_min, y_max, z_min, z_max
+    octree.setIntegralRangeForMultiPoint(-400, 400, -400, 400, 0, 400);//x_min, x_max, y_min, y_max, z_min, z_max
 }
 
 int main(int argc, char *argv[]){
@@ -232,7 +218,7 @@ int main(int argc, char *argv[]){
     }
 
     //Grid and Physics
-    double halfXYZ = 4.0*std::pow(2,10);
+    double halfXYZ = 2.0*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
@@ -259,7 +245,7 @@ int main(int argc, char *argv[]){
         set_FWD_Grid(physicsPtr);
     }
 
-    double mayMods[6] = {-500, 500, -300, 300, 0, 500};
+    double mayMods[6] = {-100, 100, -100, 100, 50, 100};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;
@@ -311,7 +297,7 @@ int main(int argc, char *argv[]){
         //parameters
         double xyFootPrint=300.0;
         double background_airSigma = 1e-6;//设置背景电导率 空气
-        double ECmax = 1.0, ECmin = 1e-4;
+        double ECmax = 1.0, ECmin = 5e-4;
 
         Eigen::MatrixXcd XRef, XInit, modelComp; //设置真实模型
         Eigen::VectorXcd XReal, XOut;
@@ -371,7 +357,7 @@ int main(int argc, char *argv[]){
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
-        configPtr->lambdas = Eigen::Vector4d(1.0, 1.0, 1.0, 1.0);
+        configPtr->lambdas = Eigen::Vector4d(1.0, 1.0, 0.1, 1.0);
         physicsPtr->octreeVFEM.genConstraintWm(configPtr->modelConstraints);//生成约束矩阵
         // physicsPtr->octreeVFEM.genConstraintWm();//弃用
         // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm);

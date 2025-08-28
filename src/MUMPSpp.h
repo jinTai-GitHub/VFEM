@@ -137,7 +137,7 @@ public:
 
     /// @brief 返回当前JOB状态: true: 正常; false: 异常
     bool checkJOBstate();
-    void analyzeAndFactorize();
+    void analyzeAndFactorize(bool outLogFlag=false);
     bool solve();
 
     // --------------------------
@@ -386,7 +386,7 @@ inline bool ParallelMumpsSolver<Scalar>::checkJOBstate(){
 }
 
 template <typename Scalar>
-inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
+inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize(bool outLogFlag=false)
 {
     // 生成程序当前路径
     if (my_rank_==0) {
@@ -434,12 +434,12 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize()
 
     // this->icntl[14]=50;/*增大内存分配,默认是35*/
 
-    if (my_rank_==0) {this->log(spdlog::level::info, "MUMPS: Analyzing...");};
+    if (my_rank_==0 && outLogFlag) {this->log(spdlog::level::info, "MUMPS: Analyzing...");};
     mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::ANALYSIS);
     MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
     this->is_analyzed_ = this->checkJOBstate();
     assert(this->is_analyzed_); // 分析阶段必须成功
-    if (my_rank_==0) {this->log(spdlog::level::info, "MUMPS: Factorizing...");};
+    if (my_rank_==0 && outLogFlag) {this->log(spdlog::level::info, "MUMPS: Factorizing...");};
     mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::FACTORLIZE);
     MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
     this->is_factorized_ = this->checkJOBstate();

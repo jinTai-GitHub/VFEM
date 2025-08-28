@@ -997,7 +997,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
     MPI_Comm_size(comm, &size);
     MPI_Comm_rank(comm, &rank);
     if (rank==0) evalTimeInfoChrono("simulation_AEM");
-    bool isOutPutLog = true, IsSymmetric=true, isEvalTwoPart = true;
+    bool isOutPutLog = false, IsSymmetric=true, isEvalTwoPart = true;
     /*MPI通信数据类型*/
     MPI_Datatype complex_type;
     MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
@@ -1086,7 +1086,9 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
             int remain_Pts = this->multiSourceNum - loop*size;
             /*计算本次循环的右端项目列数*/
             int rhs_cols = (remain_Pts < size) ? remain_Pts : size;
-            if (rank==mpiRoot && isOutPutLog) this->logger->trace("simulation_AEM: freq:{}/{}, group:{}/{}, cols:{}...", idFreq+1, this->multiFreqNum, loop+1, LOOP, rhs_cols);
+
+            if (rank==mpiRoot) this->logger->trace("simulation_AEM: freq:{}/{}, group:{}/{}, cols:{}...", idFreq+1, this->multiFreqNum, loop+1, LOOP, rhs_cols);
+
             if ( idPt < this->multiSourceNum ) {
                 // if (idPt >= this->multiSourceNum) idPt = 0; 
                 // 本节点已经计算完，重复计算一个测点0占位吧

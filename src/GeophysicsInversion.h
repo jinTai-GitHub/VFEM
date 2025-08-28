@@ -109,11 +109,12 @@ struct InversionResult {
 
 
     Scalar currentObjective, finalObjectiveValue, gradient_step, currentRMS;//gradient_step: grad.dot(Dx)<0
+    Scalar current_phi_d, current_phi_m;
 
     EigenDenseMatrix<Scalar> jacobian, tempJacobian_forLinearSearch; //雅可比矩阵, 太大了只保存2个, 一个是雅可比, 另外一个是线搜索时候的雅可比
     std::vector<EigenDenseVector<Scalar>> model_History; //记录每次迭代的模型
     std::vector<EigenDenseVector<Scalar>> preds_History; //记录每次迭代的预测值
-    std::vector<Scalar> objective_History;
+    std::vector<Scalar> objective_History, phi_d_History, phi_m_History;
     std::vector<Scalar> RMS_History;
     Scalar RMS_threshold=1e-3;
     int iterationsPerformed;
@@ -322,7 +323,9 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
 
         //计算反演参数
         log(spdlog::level::info, "计算新的反演参数");/*lambda更新了，所以要更新目标函数和梯度*/
-        result_.currentObjective = 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm() + reguStrategy_->computeObjective(config_, result_.currentModel);
+        result_.current_phi_d = 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm();
+        result_.current_phi_m = reguStrategy_->computeObjective(config_, result_.currentModel);
+        result_.currentObjective = result_.current_phi_d + result_.current_phi_m; //计算目标函数值。 残差二范数 + 正则化项
 
         result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*result_.currentResidual;
         result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
@@ -332,6 +335,8 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         log(spdlog::level::info, "记录反演参数,保存模型...");
         result_.model_History.push_back(result_.currentModel);
         result_.preds_History.push_back(result_.currentPreds);
+        result_.phi_d_History.push_back(result_.current_phi_d);// 数据拟合项 目标函数值
+        result_.phi_m_History.push_back(result_.current_phi_m);// 模型拟合项 目标函数值
         result_.objective_History.push_back(result_.currentObjective);//计算目标函数值。 残差二范数 + 正则化项
         result_.RMS_History.push_back(result_.currentRMS);
         forwardModel_->saveModels(result_.model_History);//可以保存模型
@@ -342,7 +347,12 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         }
         //收敛输出检查 callBack_logs
         for(int idIter = 0; idIter < result_.RMS_History.size(); idIter++){
-            log(spdlog::level::info, "iter:{:2d}, Fx={:6e}, RMS: {:.6e}, RMS_threshold:{:.3e}", idIter,result_.objective_History[idIter], result_.RMS_History[idIter], config_->RMS_threshold);
+            log(spdlog::level::info, "iter:{:2d}, Fx:{:4e}, phiD:{:.4e}, phiM:{:.4e}, RMS: {:.4e}",
+                idIter,
+                result_.objective_History[idIter],
+                result_.phi_d_History[idIter],
+                result_.phi_m_History[idIter],
+                result_.RMS_History[idIter]);
         }
         //收敛测试
         if (std::abs(result_.currentRMS ) < 1.0+config_->RMS_threshold ) {

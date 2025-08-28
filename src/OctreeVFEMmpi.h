@@ -196,6 +196,9 @@ class OctreeVFEMmpi: public Octree{
     void genDistributedMats_CMCt(const MPI_Comm& comm);
     void evalDistributedJacobian(Eigen::MatrixXcd& jacobian_Hostout, const Eigen::MatrixXcd& matVt_cols, const MPI_Comm& comm, const double& frequency, const Eigen::VectorXcd& Ep_plus_Es);
     
+
+    /// @brief 生成模型约束矩阵 Wmx,Wmy,Wmz,Wm
+    /// @param modelConstraints 
     void genConstraintWm(std::vector<Eigen::SparseMatrix<double>> &modelConstraints);
     
 
