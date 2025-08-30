@@ -126,6 +126,7 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
             octreeVFEM.getJacobiE_AEM(matJacobi_FEM);
             octreeVFEM.getJacobiL_AEM(matJacobi_IE);
             matJacobiComplex = matJacobi_FEM + matJacobi_IE;
+            // matJacobiComplex = matJacobi_FEM;
             log(spdlog::level::info, "check jacobi_FEM.norm:{}...", matJacobi_FEM.norm());
             log(spdlog::level::info, "check jacobi_IE.norm:{}...", matJacobi_IE.norm());
             log(spdlog::level::info, "check jacobi.norm:{}...", matJacobiComplex.norm());

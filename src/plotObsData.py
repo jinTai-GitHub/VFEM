@@ -111,7 +111,7 @@ if __name__ == "__main__":
         xGrid,yGrid = np.meshgrid(xArr, yArr)
         xGridArr = xGrid.flatten()
         yGridArr = yGrid.flatten()
-        plotFreqID = 2
+        plotFreqID = 0
         plotVal1 = np.real(gridData[plotFreqID, :, :])
         plotVal2 = np.imag(gridData[plotFreqID, :, :])
         im1 = ax1.contourf(xArr, yArr, plotVal1, cmap=cmap, levels=coutourLevel)
@@ -123,6 +123,7 @@ if __name__ == "__main__":
         fig.colorbar(im1, ax=ax1, fraction=0.046, pad=0.04)
         fig.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04)
         save_obsDataFile = save_obsDataFile.replace('.png', f'_freq{plotFreqID}.png')
+        plt.show()
         fig.savefig(save_obsDataFile, dpi=300)
 
     if False:

@@ -8,8 +8,8 @@ int main() {
     std::string saveJacobi_L = "./outs/AEM/jacobi_L_planA.bin";
     std::string saveJacobi_E1 = "./outs/AEM/jacobi_E_planB.bin";
     std::string saveJacobi_L1 = "./outs/AEM/jacobi_L_planB.bin";
-    std::string saveBlockVts_AEM = "./outs/AEM/block_Vts_AEM_0_0.mtx";
-    std::string saveBlockVts_AEM1 = "./outs/AEM/block_Vts_AEM1_0.mtx";
+    std::string saveBlockVts_AEM = "./outs/AEM/temp/block_Vts_AEM_0_0.mtx";
+    std::string saveBlockVts_AEM1 = "./outs/AEM/temp/block_Vts_AEM1_0.mtx";
     std::string Ep_AEM = "./tempData/freqIndice_0/mmap_files_matEp.mtx";
     std::string Ep_AEM1 = "./outs/AEM/jacobi_saveEp.bin";
 

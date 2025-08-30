@@ -328,9 +328,77 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         result_.currentObjective = result_.current_phi_d + result_.current_phi_m; //计算目标函数值。 残差二范数 + 正则化项
 
         result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*result_.currentResidual;
-        result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
+        result_.currentGradient += result_.currentGradient +reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
         
         result_.currentRMS = std::sqrt((config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size());
+
+#if true
+        int tID = 0;
+        log(spdlog::level::info, "model(tID)={:.4e},grad(tID):{:.4e}, phiD={:.4e}, phiM={:.4e}, Fx={:.8e}, ", result_.currentModel(tID), result_.currentGradient(tID), result_.current_phi_d, result_.current_phi_m, result_.currentObjective);
+        double Fx1 = result_.currentObjective;
+        Scalar dx0 = 0.1*result_.currentModel(tID);
+        std::vector<Scalar> logger_group_5;
+        logger_group_5.push_back(result_.currentModel(tID));
+        logger_group_5.push_back(result_.currentGradient(tID));
+        logger_group_5.push_back(result_.current_phi_d);
+        logger_group_5.push_back(result_.current_phi_m);
+        logger_group_5.push_back(result_.currentObjective);
+
+        result_.currentModel(tID) += dx0;
+        (*forwardModel_)(result_.currentModel, result_.currentPreds);/*计算预测值*/
+        (*forwardModel_).computeJacobian(result_.jacobian);/*计算雅可比矩阵*/
+        result_.current_phi_d = 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm();
+        result_.current_phi_m = reguStrategy_->computeObjective(config_, result_.currentModel);
+        result_.currentObjective = result_.current_phi_d + result_.current_phi_m; //计算目标函数值。 残差二范数 + 正则化项
+        result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*result_.currentResidual;
+        result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
+        result_.currentRMS = std::sqrt((config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size());
+
+        log(spdlog::level::info, "model(tID)={:.4e},grad(tID):{:.4e}, phiD={:.4e}, phiM={:.4e}, Fx={:.8e}, ", result_.currentModel(tID), result_.currentGradient(tID), result_.current_phi_d, result_.current_phi_m, result_.currentObjective);
+        logger_group_5.push_back(result_.currentModel(tID));
+        logger_group_5.push_back(result_.currentGradient(tID));
+        logger_group_5.push_back(result_.current_phi_d);
+        logger_group_5.push_back(result_.current_phi_m);
+        logger_group_5.push_back(result_.currentObjective);
+        /*差分法计算梯度*/
+        double Fx2 = result_.currentObjective;
+        double grad_diff1 = (Fx2-Fx1)/(dx0);
+        log(spdlog::level::info, "grad_diff:{:.4e}", grad_diff1);
+
+        result_.currentModel(tID) -= 2*dx0;
+        (*forwardModel_)(result_.currentModel, result_.currentPreds);/*计算预测值*/
+        (*forwardModel_).computeJacobian(result_.jacobian);/*计算雅可比矩阵*/
+        result_.current_phi_d = 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm();
+        result_.current_phi_m = reguStrategy_->computeObjective(config_, result_.currentModel);
+        result_.currentObjective = result_.current_phi_d + result_.current_phi_m; //计算目标函数值。 残差二范数 + 正则化项
+        result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*result_.currentResidual;
+        result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
+        result_.currentRMS = std::sqrt((config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size());
+
+        log(spdlog::level::info, "model(tID)={:.4e},grad(tID):{:.4e}, phiD={:.4e}, phiM={:.4e}, Fx={:.8e}, ", result_.currentModel(tID), result_.currentGradient(tID), result_.current_phi_d, result_.current_phi_m, result_.currentObjective);
+        logger_group_5.push_back(result_.currentModel(tID));
+        logger_group_5.push_back(result_.currentGradient(tID));
+        logger_group_5.push_back(result_.current_phi_d);
+        logger_group_5.push_back(result_.current_phi_m);
+        logger_group_5.push_back(result_.currentObjective);
+
+        double Fx0 = result_.currentObjective;
+        log(spdlog::level::info, "grad_0:{:.4e}, grad_1:{:.4e}, grad_2:{:.4e}", (Fx1-Fx0)/dx0, (Fx2-Fx1)/dx0, 0.5*(Fx2-Fx0)/dx0);
+        log(spdlog::level::info, "数值梯度检查: model(tID), grad(tID), phiD, phiM, Fx");
+        for(int idIter = 0; idIter < 3; idIter++){
+            log(spdlog::level::info, "{:.4e}, {:.4e},{:.8e},{:.4e},{:.8e}",
+                logger_group_5[idIter*5], logger_group_5[idIter*5+1],
+                logger_group_5[idIter*5+2], logger_group_5[idIter*5+3],logger_group_5[idIter*5+4]);
+        }
+
+// [2025-08-30 16:52:44.899] [ info] [ 18528]  grad_0:-0.0000e+00, grad_1:-0.0000e+00, grad_2:-0.0000e+00
+// [2025-08-30 16:52:44.899] [ info] [ 18528]  数值梯度检查: model(100), grad(100), phiD, phiM, Fx
+// [2025-08-30 16:52:44.899] [ info] [ 18528]  -3.9431e+00, -1.5804e+01,1.0276e+05,0.0000e+00,1.0276e+05
+// [2025-08-30 16:52:44.899] [ info] [ 18528]  -3.9435e+00, -1.5800e+01,1.0276e+05,0.0000e+00,1.0276e+05
+// [2025-08-30 16:52:44.899] [ info] [ 18528]  -3.9427e+00, -1.5809e+01,1.0276e+05,0.0000e+00,1.0276e+05
+
+#endif 
+
 
         log(spdlog::level::info, "记录反演参数,保存模型...");
         result_.model_History.push_back(result_.currentModel);

@@ -1118,7 +1118,6 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     int groupDataShift = loop*size*this->unZipSize;/*放大成棱边数量*/
                     MPI_Gatherv(singleSourceInfo.ElecFieldPrimary.data(), singleSourceInfo.ElecFieldPrimary.size(), complex_type, writeMatEpSingleFreq.data()+groupDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);
 
-                    
                     /*聚合rhs，用来设置到求解器并求解, 放弃这个聚合，因为需要全部节点持有matrix M*/
                     recvcounts_displs = this->zipSize*recvcounts_displs_base;/*放大成棱边数量*/
                     groupDataShift = loop*size*this->zipSize;
@@ -1161,26 +1160,32 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     COMPLEX128_t yObs = matL_SingleCol.dot(this->constrainMatrix.transpose()*singleSourceInfo.ElecFieldPrimary + singleSourceInfo.rhs);
                     /*聚合观测数据 观测数据应该是？Hs吧, 聚合*/
                     recvcounts_displs = recvcounts_displs_base;/*放大成1数量*/
+
                     MPI_Gatherv(&yObs, 1, complex_type, 
                         this->yPred.data() + obsDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);/*聚合观测数据*/
                     
+                    /*检查nan*/
+                    bool containNan, containInf;
+                    Eigen::Map<Eigen::VectorXcd> yObs_map(this->yPred.data() + obsDataShift, rhs_cols);
+                    containNan = yObs_map.array().isNaN().any();
+                    containInf = yObs_map.array().isInf().any();
+                    assert(!containNan && "yObs in this block has Nan.");
+                    assert(!containInf && "yObs in this block has inf.");
+
                     if(std::isnan(singleSourceInfo.ElecFieldPrimary.norm()))
-                        this->logger->error("rank {} has nan in ElecFieldPrimary.", rank);
-                    
+                        this->logger->error("rank {} has nan in ElecFieldPrimary. nan:{} inf:{}", rank, containNan, containInf);
                     if(std::isnan(singleSourceInfo.ElecFieldSecondary.norm()))
-                        this->logger->error("rank {} has nan in ElecFieldSecondary.", rank);
-
+                        this->logger->error("rank {} has nan in ElecFieldSecondary.nan:{} inf:{}", rank,containNan, containInf);
                     if(std::isnan(singleSourceInfo.rhs.norm()))
-                        this->logger->error("rank {} has nan in rhs.", rank);
-
+                        this->logger->error("rank {} has nan in rhs.nan:{} inf:{}", rank,containNan, containInf);
                     if(std::isnan(EpAndEs_UnZip.norm()))
                         this->logger->error("rank {} has nan in EpAndEs_UnZip.", rank);
-                    
                     if(std::isnan(matIE_jacobi.norm()))
                         this->logger->error("rank {} has nan in matIE_jacobi.", rank);
-
                     if(std::isnan(singleSourceInfo.jacobi_L_vecT.norm()))
                         this->logger->error("rank {} has nan in jacobi_L_vecT.", rank);
+                    
+
                 }else{
                     MPI_Gatherv(singleSourceInfo.ElecFieldPrimary.data(), singleSourceInfo.ElecFieldPrimary.size(), complex_type,
                     nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合Ep*/
@@ -1352,7 +1357,7 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
             if (rank==mpiRoot){
                 MPI_Bcast(block_EsEp.data(), ROWS*blockSize, complex_type, mpiRoot, comm);
                 MPI_Bcast(block_Vts.data(), ROWS*blockSize, complex_type, mpiRoot, comm);
-                std::filesystem::path save_block_Dir("./outs/AEM");
+                std::filesystem::path save_block_Dir("./outs/AEM/temp");
                 std::filesystem::path save_block_Vts = save_block_Dir / ("block_Vts_AEM_"+std::to_string(idFreq)+"_"+std::to_string(idLoop)+".mtx");
                 writeMatrix(save_block_Vts.string(), block_Vts.data(), ROWS, blockSize, true);
             }else{

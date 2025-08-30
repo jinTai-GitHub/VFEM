@@ -201,7 +201,6 @@ class OctreeVFEMmpi: public Octree{
     /// @param modelConstraints 
     void genConstraintWm(std::vector<Eigen::SparseMatrix<double>> &modelConstraints);
     
-
     /*让某一个通信子的成员来计算，每个测点的观测数据需要的积分方程单元*/
     Eigen::VectorXi recored_ECellsTotalIndex;
     
