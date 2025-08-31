@@ -32,7 +32,7 @@ void genReces(Eigen::MatrixXd& locs){
 template <GeophysicsInversion::InversionScalar Scalar>
 void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    double rangeXYZ[6]    = {-600, 600, -600, 600, -50, 50};//注意对称一下 funSource用到了
+    double rangeXYZ[6]    = {-600, 600, -600, 600, -10, 10};//注意对称一下 funSource用到了
     double rangeObj001[6] = {-100, 0, -100, 100, 50, 50+50};
     double rangeObj002[6] = {-100, 100, -100, 100, 50, 50+50};
     double rangeSource[6] = {-320, 320, -320, 320, -100, 0};
@@ -49,16 +49,14 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     auto funSource = [&rangeXYZ](double x,double y,double z)->double{
         if (z>-25 && z<-15) return -1.0;
         return 1.0;};
-
-    // octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, rangeXYZ, 6, funGround);
-    // octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 1e-6, rangeSource, 6, funSource);
-    // octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj001, 6, funObj001);
+    
     int innerDepth = 8;
-    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.1, rangeObj002, 6, funObj002, innerDepth);
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, rangeXYZ, 6, funGround, innerDepth);
+    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj002, 6, funObj002, innerDepth);
 
     Eigen::MatrixXd locs;
     genReces(locs);
-    int recePtsDepth = 11;
+    int recePtsDepth = 10;
     octree.subdividePoints(locs.data(), locs.cols(), recePtsDepth); //剖分接收点
 
     int64_t maxDepth=20; int64_t minDepth=4;

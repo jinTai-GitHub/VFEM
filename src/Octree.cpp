@@ -386,9 +386,6 @@ void OcTreeCell::divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, 
     // lenToOuterFace 调用返回值小于0即该点位于内部，大于0即该点位于外部
     //objRangePtr 为物体范围数组[xmin,xmax,ymin,ymax,zmin,zmax]，
     //len为长度，用一个六面体包围该物体,输入
-    //什么情况下需要剖分：八个子节点有在内部也有在外部的
-    //判断inRangePtr指定的区域和本单元是否相交，不相交直接跳过对本单元的处理
-    // if(this->depth >= MaxDepth) return;//若本单元深度已经达到最大深度且8个节点全处于内部，则不再细分直接返回
     if(!this->isLeaf()){//如果不是叶子，处理子节点，然后返回
         for (int i = 0; i < 8; ++i) {
             this->childrenPtr[i]->divideWithMetralFunc(MaxDepth,innerDepth, minDepth, metrial, inRangePtr, rangeLen, lenToOuterFace, insideMinDepth);
@@ -437,77 +434,6 @@ void OcTreeCell::divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, 
             this->childrenPtr[i]->divideWithMetralFunc(MaxDepth,innerDepth, minDepth, metrial, inRangePtr, rangeLen, lenToOuterFace, insideMinDepth);
         }
     }
-
-#if false
-    if(!this->isLeaf()){//如果不是叶子，处理子节点，然后返回
-        for (int i = 0; i < 8; ++i) {
-            this->childrenPtr[i]->divideWithMetralFunc(MaxDepth,innerDepth, minDepth, metrial, inRangePtr, rangeLen, lenToOuterFace, insideMinDepth);
-        }//endfor
-        return;//本单元已经细分，直接返回
-    }//endif
-    //本单元是叶子，需要判断是否需要细分
-    if(inRangePtr[0] > this->center.x + this->halfSize.x || inRangePtr[1] < this->center.x - this->halfSize.x ||
-    inRangePtr[2] > this->center.y + this->halfSize.y || inRangePtr[3] < this->center.y - this->halfSize.y || inRangePtr[4] > this->center.z + this->halfSize.z || inRangePtr[5] < this->center.z - this->halfSize.z){
-        return;
-    }else{
-        double centerIsInside=lenToOuterFace(this->center.x, this->center.y, this->center.z) < 0.0;
-        if(this->depth >= MaxDepth){//该返回了
-            if(centerIsInside) this->metrial = metrial;
-            return;
-        }
-        //还能剖分，不到最大深度
-        bool childIsInside[8];
-        bool shouldDivide = false; 
-        for (int i = 0; i < 8; ++i) {
-            childIsInside[i] = lenToOuterFace(this->center.x + this->halfSize.x * ((i & 1) ? 1 : -1),this->center.y + this->halfSize.y * ((i & 2) ? 1 : -1),this->center.z + this->halfSize.z * ((i & 4) ? 1 : -1)) < 0.0;
-            //只要有一个子节点不在内部，则需要细分
-            if(childIsInside[i]!=centerIsInside) {//子节点和中心点情况不一致// 说明他们之间存在界面，而现在又不到最大深度，细化！
-                shouldDivide = true; 
-                break;//停止遍历子节点
-            }
-        }//endfor
-        if(shouldDivide){//需要细分
-            this->subdivide(MaxDepth, minDepth);
-            for (int i = 0; i < 8; ++i) {
-                this->childrenPtr[i]->divideWithMetralFunc(MaxDepth,innerDepth, minDepth, metrial, inRangePtr, rangeLen, lenToOuterFace, insideMinDepth);
-            }//endfor
-        }else{//不需要细分
-            //本单元的8个子节点都在内部，直接赋值
-            if (centerIsInside)this->metrial = metrial;
-            //(内部细分到指定深度？)
-            if (insideMinDepth>=0 && this->depth < insideMinDepth){//default value is -1
-                this->subdivide(MaxDepth, insideMinDepth);
-            }
-        }//endif
-        // //可能相交，该区域至少一个角点在本单元内部，最多就是全部在单元内部
-        // if(this->depth >= MaxDepth && lenToOuterFace(this->center.x, this->center.y, this->center.z) < 0.0){
-        //     this->metrial = metrial;
-        //     return;
-        // }else{
-        //     //不细分的条件，本单元8个子节点完全处于内部； 
-        //     //部分处于内部，则细分以细化边界，若全部处于外部，则细分以找到边界
-        //     //如果已经达到最大深度，直接判断是否赋值
-        //     bool isInside[8];
-        //     bool shouldDivide = false; 
-        //     for (int i = 0; i < 8; ++i) {
-        //         isInside[i] = lenToOuterFace(this->center.x + this->halfSize.x * ((i & 1) ? 1 : -1),this->center.y + this->halfSize.y * ((i & 2) ? 1 : -1),this->center.z + this->halfSize.z * ((i & 4) ? 1 : -1)) < 0.0;
-        //         //只要有一个子节点不在内部，则需要细分
-        //         if(!isInside[i]) shouldDivide = true; 
-        //     }//endfor
-        //     if(shouldDivide && this->depth < MaxDepth){//需要细分
-        //         this->subdivide(MaxDepth, minDepth);
-        //         for (int i = 0; i < 8; ++i) {
-        //             this->childrenPtr[i]->divideWithMetralFunc(MaxDepth,innerDepth, minDepth, metrial, inRangePtr, rangeLen, lenToOuterFace);
-        //         }//endfor
-        //     }else{//不需要细分
-        //         //本单元的8个子节点都在内部，直接赋值
-        //         this->metrial = metrial;
-        //         // this->subdivide(MaxDepth, innerDepth);//(内部细分到指定深度？)
-        //     }//endif
-        // }
-    }//endif
-#endif
-
 }//endfunc
 
 void OcTreeCell::subdivideWithDepthConstraint(uint64_t &maxDepth, uint64_t &minDepth,

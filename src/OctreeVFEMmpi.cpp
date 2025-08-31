@@ -1123,17 +1123,35 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     groupDataShift = loop*size*this->zipSize;
                     MPI_Gatherv(singleSourceInfo.rhs.data(), singleSourceInfo.rhs.size(), complex_type, gatherRHS_Freq.data()+groupDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);
                     writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols) = gatherRHS_Freq.block(0, loop*size, this->zipSize, rhs_cols);
+                    Eigen::MatrixXcd rhsmat_1 = writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols);
 
                     /*使用聚合得到的Ep， 计算出rhs*/
-                    // if (rank==mpiRoot && isOutPutLog) this->logger->trace("使用聚合得到的Ep,计算出rhs...");
+                    if (rank==mpiRoot && isOutPutLog) this->logger->trace("使用聚合得到的Ep,计算出rhs...");
                     COMPLEX128_t coeff_rhsFreq = -1.0i*2.0*M_PI*singleSourceInfo.frequency;//非单元信息（源信息）
                     writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols) = coeff_rhsFreq*(this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose()*writeMatEpSingleFreq.block(0, loop*size, this->unZipSize, rhs_cols);
+                    Eigen::MatrixXcd rhsmat_2 = writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols);
+
+                    /*检查两个rhs是否相等*/
+                    bool isEqual = rhsmat_1.isApprox(rhsmat_2, 1e-6);
+                    if (!isEqual) {
+                        this->logger->error("rank {} has error in gather rhs, not equal between two methods.", rank);
+                        this->logger->error("rhs_mat1.norm: {:.6e}, rhs_mat2.norm: {:.6e}", rhsmat_1.norm(), rhsmat_2.norm());
+                        // std::cout<<"gather rhs method 1:\n"<<rhsmat_1<<std::endl;
+                        // std::cout<<"gather rhs method 2:\n"<<rhsmat_2<<std::endl;
+                        // assert(isEqual && "gather rhs has error, not equal between two methods.");//                        exit(0);
+                    }else{
+                        if (rank==mpiRoot && isOutPutLog) this->logger->trace("gather rhs is equal.");
+                    }
+
+
                     /*设置rhs 右端项并求解获得Es, 把RHS设置到Es，求解之后直接放在Es上*/
                     if (rank==mpiRoot && isOutPutLog) this->logger->trace("设置rhs 右端项并求解获得Es...");
                     mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>( writeMatEsSingleFreq.data() + groupDataShift, this->zipSize, rhs_cols));
                     if (rank==mpiRoot && isOutPutLog) this->logger->trace("ready to solve...");
                     mumpsPPSolver.solve(); //求解器求解
                     
+
+
                     /*聚合matL,以供后续计算雅可比 Jacobi_E*/
                     MPI_Gatherv(matL_SingleCol.data(), matL_SingleCol.size(), complex_type,
                     writeMatLSingleFreq.data() + groupDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);/*聚合matL*/
