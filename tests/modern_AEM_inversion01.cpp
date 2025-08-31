@@ -9,6 +9,9 @@
 #include "../src/PhysicsFDEM.h"
 #include <cstdlib> // 包含exit函数所需的头文件
 
+double airConductivity = 0.01; // S/m
+
+
 void genReces(Eigen::MatrixXd& locs){
     // 生成接收点位置
     int nPtx = 21, nPty = 21;
@@ -19,7 +22,7 @@ void genReces(Eigen::MatrixXd& locs){
         for (int j = 0; j < nPty; ++j) {
             locs(0, i*nPty+j) = -200 + i*dx;
             locs(1, i*nPty+j) = -200 + j*dy;
-            locs(2, i*nPty+j) = -20;
+            locs(2, i*nPty+j) = -50;
         }
     }
     return;
@@ -51,7 +54,7 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     // octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 1e-6, rangeSource, 6, funSource);
     // octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj001, 6, funObj001);
     int innerDepth = 8;
-    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj002, 6, funObj002, innerDepth);
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.1, rangeObj002, 6, funObj002, innerDepth);
 
     Eigen::MatrixXd locs;
     genReces(locs);
@@ -65,11 +68,11 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
         if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){   
             return 0.05;
         }else if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){
-            return 0.05;
+            return 0.01;
         }else if(z>0){
             return 0.01;
         }else{
-            return 1.0*1e-2;
+            return airConductivity;
         }
     };
     octree.setMetrialWithFunc(funObj002_cellsEC); 
@@ -188,7 +191,7 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource.data(), 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource.data(), 1, nFreqs));
-    octree.setBackgroundEC_Green(1.0*1e-2);/*设置计算中空气电导率*/
+    octree.setBackgroundEC_Green(airConductivity);/*设置计算中空气电导率*/
     octree.setIntegralRangeForMultiPoint(-400, 400, -400, 400, 0, 400);//x_min, x_max, y_min, y_max, z_min, z_max
 }
 
@@ -271,7 +274,7 @@ int main(int argc, char *argv[]){
         set_FWD_Grid(physicsPtr);
     }
 
-    double mayMods[6] = {-30, 30, -30, 30, 50, 100};
+    double mayMods[6] = {-300, 300, -300, 300, 50, 200};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;
@@ -322,7 +325,7 @@ int main(int argc, char *argv[]){
 
         //parameters
         double xyFootPrint=300.0;
-        double background_airSigma = 1.0*1e-2;//设置背景电导率 空气
+        double background_airSigma = airConductivity;//设置背景电导率 空气
         double ECmax = 1.0, ECmin = 1e-3;
 
         Eigen::MatrixXcd XRef, XInit, modelComp; //设置真实模型
