@@ -47,7 +47,7 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
         if (z>-25 && z<-15) return -1.0;
         return 1.0;};
 
-    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, rangeXYZ, 6, funGround);
+    // octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, rangeXYZ, 6, funGround);
     // octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 1e-6, rangeSource, 6, funSource);
     // octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj001, 6, funObj001);
     int innerDepth = 8;
@@ -69,7 +69,7 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
         }else if(z>0){
             return 0.01;
         }else{
-            return 1e-6;
+            return 1.0*1e-2;
         }
     };
     octree.setMetrialWithFunc(funObj002_cellsEC); 
@@ -133,7 +133,6 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     int xPt = 21, yPt = 21;
     nPt=xPt*yPt;
     
-    
     Eigen::MatrixXd multiSource_Loc(3,nPt), midPts(3,nPt), multiSource_Dir(3,nPt), multiTarget_Loc(3,nPt), multiTarget_Dir(3,nPt);
     Eigen::MatrixXi multiSource_IsMagDipole(1,nPt);
 
@@ -189,7 +188,7 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource.data(), 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource.data(), 1, nFreqs));
-    octree.setBackgroundEC_Green(1e-6);/*设置计算中空气电导率*/
+    octree.setBackgroundEC_Green(1.0*1e-2);/*设置计算中空气电导率*/
     octree.setIntegralRangeForMultiPoint(-400, 400, -400, 400, 0, 400);//x_min, x_max, y_min, y_max, z_min, z_max
 }
 
@@ -272,7 +271,7 @@ int main(int argc, char *argv[]){
         set_FWD_Grid(physicsPtr);
     }
 
-    double mayMods[6] = {-10, 10, -10, 10, 50, 80};
+    double mayMods[6] = {-30, 30, -30, 30, 50, 100};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;
@@ -323,7 +322,7 @@ int main(int argc, char *argv[]){
 
         //parameters
         double xyFootPrint=300.0;
-        double background_airSigma = 1e-6;//设置背景电导率 空气
+        double background_airSigma = 1.0*1e-2;//设置背景电导率 空气
         double ECmax = 1.0, ECmin = 1e-3;
 
         Eigen::MatrixXcd XRef, XInit, modelComp; //设置真实模型
@@ -354,7 +353,7 @@ int main(int argc, char *argv[]){
         physicsPtr->octreeVFEM.setECrange(ECmax, ECmin);
         //根据参数调整（模型大小现在才有）
         XRef  = 1e-2*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置参考模型,
-        XInit = 0.02*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
+        XInit = 0.5*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
 
         modelComp.resize(physicsPtr->octreeVFEM.modelSize, 3);
         //设置参考模型@ 第一次反演不能用

@@ -66,10 +66,11 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
     /*记录下xInModel = xIn，以供后续的计算，jacobian*/
     xInModel = xIn;
     //计算场值
-    log(spdlog::level::info, "operator simulation...");
+    
     int modelSize = xIn.size(), yObsSize;
     Eigen::VectorXcd xIn_Complex = xIn.cast<COMPLEX128_t>();
     Eigen::VectorXcd vecEC = octreeVFEM.lnEC2EC(xIn_Complex), yPredsComplex;
+    log(spdlog::level::info, "operator simulation... xIn.norm:{:.6e}, vecEC.norm:{:.6e}", xInModel.norm(), vecEC.norm());
     log(spdlog::level::info, "check inputModel...");
     for(int i=0;i< octreeVFEM.modelSize;i++){
         if (vecEC(i).real()<octreeVFEM.minSigma) log(spdlog::level::warn, "vecEC({}) is less than minSigma({})", i, octreeVFEM.minSigma);
