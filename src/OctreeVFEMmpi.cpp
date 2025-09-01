@@ -248,14 +248,27 @@ void OctreeVFEMmpi::updateMaterialsMatrix()
 }
 
 void OctreeVFEMmpi::setBackgroundEC_Green(COMPLEX128_t backgroundEC_Green){
+    /*设置全空间背景介质的电导率模型参数，对应一次场使用这个模型参数进行全空间一次场背景*/
+    if(std::isnan(this->backgroundEC_Green.real()) || std::isnan(this->backgroundEC_Green.imag()) || std::isinf(this->backgroundEC_Green.real()) || std::isinf(this->backgroundEC_Green.imag())){
+        this->logger->error("Error: setBackgroundEC_Green: input BackgroundEC_Green is NaN or Inf");
+        throw std::invalid_argument("setBackgroundEC_Green: Input BackgroundEC_Green is NaN or Inf");
+    }
     this->backgroundEC_Green = backgroundEC_Green;
+    this->backgroundEC_vec.resize(this->totalLeafCellPtr.size());
+    this->backgroundEC_vec.setConstant(backgroundEC_Green);//初始化
 }
 
 void OctreeVFEMmpi::setBackgroundEC_Geometry(std::function<COMPLEX128_t(double, double, double)> EC_geometry){
+    /*设置全部单元大小的，一次场计算时候的背景模型参数， 可能是全空间背景，层状背景，或者任意背景，所以需要输入一个函数来定义全部单元的模型参数*/
     assert(this->totalLeafCellPtr.size()>0 && "please update grid infomation first");
     this->backgroundEC_vec.resize(this->totalLeafCellPtr.size());
+    this->backgroundEC_vec.setZero();//初始化
     for (auto cellPtr : this->totalLeafCellPtr){
         this->backgroundEC_vec.coeffRef(cellPtr->totalIndex) = EC_geometry(cellPtr->center.x, cellPtr->center.y, cellPtr->center.z);
+    }
+    if (this->backgroundEC_vec.array().isNaN().any() || this->backgroundEC_vec.array().isInf().any()) {
+        this->logger->error("Error: setBackgroundEC_Geometry: generated BackgroundECvec contains NaN or Inf values");
+        throw std::invalid_argument("setBackgroundEC_Geometry: generated BackgroundECvec contains NaN or Inf values");
     }
 }
 
@@ -516,22 +529,23 @@ Eigen::VectorXcd OctreeVFEMmpi::EC2lnEC(const Eigen::VectorXcd &xIn)
 }
 Eigen::VectorXcd OctreeVFEMmpi::lnEC2EC(const Eigen::VectorXcd &xIn)
 {
+    /*检查输入是否合法*/
+    if (xIn.array().isNaN().any()) this->logger->error("lnEC2EC: input xIn contains NaN values");
     double a = this->minSigma;
     double b = this->maxSigma;
     Eigen::ArrayXd xInArray = xIn.array().real();
-    Eigen::ArrayXd out = (a + b*(xInArray.exp()))/(1 + xInArray.exp());
-    int idx = 0;
-    for(auto &val : out) {
-        if(val < a) {
-            val = a;
-            this->logger->error("EC value is less than minSigma, set to minSigma.a={}, {:.6e}=>{:.6e}=>{:.6e}",a, xIn[idx].real(), xInArray[idx],val);
-        } else if(val > b) {
-            val = b;
-            this->logger->error("EC value is larger than maxSigma, set to maxSigma.b={}, {:.6e}=>{:.6e}=>{:.6e}",a, xIn[idx].real(), xInArray[idx],val);
-        }
-        idx++;
-    }
-    return  out.cast<COMPLEX128_t>();
+    /*针对x 输入做区分, 对极大的x ,调用极大时的公式*/
+    Eigen::ArrayXd out = xInArray.unaryExpr([a,b](double x){
+        if(x>700) return b - (b - a)*std::exp(-x); /*分子分母除以exp(x),极大时趋近于 b*/
+        else if(x<-700) return a + (b - a)*std::exp(x);
+        else return (a + b*(std::exp(x)))/(1 + std::exp(x));
+    });
+    /*再检查out*/
+    if (out.isNaN().any()) this->logger->error("lnEC2EC: output contains NaN values, please check the input xIn");
+    if (out.isInf().any()) this->logger->error("lnEC2EC: output contains Inf values, please check the input xIn");
+
+    Eigen::VectorXcd outC = out.cast<COMPLEX128_t>();
+    return outC;
 }
 Eigen::VectorXcd OctreeVFEMmpi::EC_partial_lnEC(const Eigen::VectorXcd &lnEC_in)
 {
@@ -1014,7 +1028,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
         this->matJacobi_L.resize(this->modelSize, this->multiSourceNum*this->multiFreqNum);
         if(isOutPutLog) this->logger->info("yPred size:({},{}), matJacobi_L size: ({},{})", this->yPred.rows(), this->yPred.cols(), this->matJacobi_L.rows(), this->matJacobi_L.cols());
     }
-    /*主节点的拼接系统矩阵K,M*/
+    /*拼接系统矩阵K,M_mod, M_notMod, 应该可以改进到只在主进程拼接*/
     this->checkConstrain();/*检查设置边界*/
     if(isOutPutLog && rank==mpiRoot) this->logger->trace("assembleSystemMatrx_twoPart...");
     this->assembleSystemMatrx_twoPart(IsSymmetric, isEvalTwoPart);
@@ -1150,8 +1164,6 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     if (rank==mpiRoot && isOutPutLog) this->logger->trace("ready to solve...");
                     mumpsPPSolver.solve(); //求解器求解
                     
-
-
                     /*聚合matL,以供后续计算雅可比 Jacobi_E*/
                     MPI_Gatherv(matL_SingleCol.data(), matL_SingleCol.size(), complex_type,
                     writeMatLSingleFreq.data() + groupDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);/*聚合matL*/
@@ -1461,6 +1473,12 @@ void OctreeVFEMmpi::pushBackTriplet(OcTreeCell *cellPtr, std::vector<Eigen::Trip
     matSize = cellMatFT.cols();
     coeff_mEC = mu*cellEC;//单元信息
     coeff_rhsEC = mu*(cellEC - cellEC_bg);//单元信息
+
+    if (std::isnan(coeff_rhsEC.real()) || std::isnan(coeff_rhsEC.imag()) || std::isinf(coeff_rhsEC.real()) || std::isinf(coeff_rhsEC.imag())){
+        this->logger->error("cellPtr index {} has error in coeff_rhsEC, cellEC:({}, {}), cellEC_bg:({}, {}), vecID:({},{})", cellPtr->totalIndex, cellEC.real(),cellEC.imag(), cellEC_bg.real(),cellEC_bg.imag(), this->backgroundEC_vec[cellPtr->totalIndex].real(), this->backgroundEC_vec[cellPtr->totalIndex].imag());
+        assert(false && "cellPtr has error in coeff_rhsEC");
+    }
+
     matM.resize(matSize, matSize);
     matM = Eigen::SparseMatrix<double>(cellMatFT.transpose())*this->matM_depth[cellPtr->depth]*cellMatFT;
     cellMat_CtKC = cellMatFT.transpose()*this->matK_depth[cellPtr->depth]*cellMatFT;
@@ -1541,7 +1559,7 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart(bool IsSymmetric, bool isEvalTwo
 
         triplet_matK.clear();      
         triplet_matM_notModel.clear();
-        triplet_matM_notModel_RHS.clear();
+        triplet_matM_notModel_RHS.clear();    
     }
     this->matSystem_M_Model.setFromTriplets(triplet_matM_Model.begin(), triplet_matM_Model.end());
     this->matSystem_M_Model_RHS.setFromTriplets(triplet_matM_Model_RHS.begin(), triplet_matM_Model_RHS.end());
@@ -1584,8 +1602,6 @@ void OctreeVFEMmpi::computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAd
     // int rank, size, mpiRoot = 0;
     // MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     // MPI_Comm_size(MPI_COMM_WORLD, &size);
-    // this->logger->trace("rank {:6d} start to computeSingleSource eval_IntegralEquationMatrix...", rank);
-    // MPI_Barrier(MPI_COMM_WORLD);
     this->eval_IntegralEquationMatrix(sourceInfo);
     // MPI_Barrier(MPI_COMM_WORLD);
     // this->logger->trace("rank {:6d} finish to computeSingleSource eval_IntegralEquationMatrix...", rank);
@@ -2066,6 +2082,10 @@ void OctreeVFEMmpi::setReceLocsWFEM(const Eigen::MatrixXd &receLocs, const Eigen
 
 void OctreeVFEMmpi::setBackgroundECvec(const Eigen::VectorXcd &ECvec){
     assert(ECvec.size()==this->totalLeafCellPtr.size() && "Error: input ECvec's size is not equal to the number of all cells");
+    if (ECvec.array().isNaN().any() || ECvec.array().isInf().any()) {
+        this->logger->error("Error: setBackgroundECvec: input BackgroundECvec contains NaN or Inf values");
+        throw std::invalid_argument("setBackgroundECvec: Input BackgroundECvec contains NaN or Inf values");
+    }
     this->backgroundEC_vec = ECvec;
 }
 

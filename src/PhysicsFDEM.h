@@ -66,17 +66,36 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
     /*记录下xInModel = xIn，以供后续的计算，jacobian*/
     xInModel = xIn;
     //计算场值
-    
     int modelSize = xIn.size(), yObsSize;
     Eigen::VectorXcd xIn_Complex = xIn.cast<COMPLEX128_t>();
     Eigen::VectorXcd vecEC = octreeVFEM.lnEC2EC(xIn_Complex), yPredsComplex;
     log(spdlog::level::info, "operator simulation... xIn.norm:{:.6e}, vecEC.norm:{:.6e}", xInModel.norm(), vecEC.norm());
     log(spdlog::level::info, "check inputModel...");
+    
+    if(xIn.array().isNaN().any() || xIn.array().isInf().any() ) {
+        log(spdlog::level::err, "Error: input model xIn contains NaN or Inf values");
+        throw std::invalid_argument("input model xIn contains NaN or Inf values");
+    }
+    if(xIn_Complex.array().isNaN().any() || xIn_Complex.array().isInf().any() ) {
+        log(spdlog::level::err, "Error: input model xIn_Complex contains NaN or Inf values");
+        throw std::invalid_argument("input model xIn_Complex contains NaN or Inf values");
+    }
+
+    if(vecEC.array().isNaN().any() || vecEC.array().isInf().any() ) {
+        log(spdlog::level::err, "Error: input model vecEC contains NaN or Inf values");
+        throw std::invalid_argument("input model vecEC contains NaN or Inf values");
+    }
+
+    if((vecEC.array().real()<octreeVFEM.minSigma).any() || (vecEC.array().real()>octreeVFEM.maxSigma).any()){
+        log(spdlog::level::err, "Error: input model vecEC contains values outside the allowed range");
+        throw std::invalid_argument("input model vecEC contains values outside the allowed range");
+    }
+
     for(int i=0;i< octreeVFEM.modelSize;i++){
-        if (vecEC(i).real()<octreeVFEM.minSigma) log(spdlog::level::warn, "vecEC({}) is less than minSigma({})", i, octreeVFEM.minSigma);
-        if(vecEC(i).real()>octreeVFEM.maxSigma) log(spdlog::level::warn, "vecEC({}) is greater than maxSigma({})",  i, octreeVFEM.maxSigma);
-        assert(vecEC(i).real()>octreeVFEM.minSigma && "vecEC is less than minSigma");
-        assert(vecEC(i).real()<octreeVFEM.maxSigma && "vecEC is greater than maxSigma");
+        if (vecEC(i).real()<octreeVFEM.minSigma) 
+            log(spdlog::level::warn, "vecEC({}) is less than minSigma({})", i, octreeVFEM.minSigma);
+        if(vecEC(i).real()>octreeVFEM.maxSigma) 
+            log(spdlog::level::warn, "vecEC({}) is greater than maxSigma({})",  i, octreeVFEM.maxSigma);
     }
     
     log(spdlog::level::info, "updateSimulationModel...");
