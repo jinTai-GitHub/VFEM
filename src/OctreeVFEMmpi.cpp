@@ -1407,13 +1407,15 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
                         Vt_12(i)   = block_Vts.coeff(this->indices_C_in_Edges_12.coeff(i, idcell),  idrow);
                         EsEp_12(i) = block_EsEp.coeff(this->indices_C_in_Edges_12.coeff(i, idcell), idrow);
                     }
+                    /*planA*/
                     jacobian_myBlocks.coeffRef(idrow, idcell) = jw*(Vt_12.transpose()*this->mats_CMCt[idcell]*EsEp_12).value();
-
-                    // jacobian_myBlocks.coeffRef(idrow, idcell) = jw*this->mag_C_in_myCells.coeff(idcell)*(
-                    //       Vt_12.segment(0,4).transpose()*this->matMBlock_4x4_depth[depth_in_myCells[idcell]]*EsEp_12.segment(0,4)
-                    //     + Vt_12.segment(4,4).transpose()*this->matMBlock_4x4_depth[depth_in_myCells[idcell]]*EsEp_12.segment(4,4)
-                    //     + Vt_12.segment(8,4).transpose()*this->matMBlock_4x4_depth[depth_in_myCells[idcell]]*EsEp_12.segment(8,4)
-                    // ).value();
+                    /*planB*/
+                    jacobian_myBlocks.coeffRef(idrow, idcell) = jw*this->mag_C_in_myCells.coeff(idcell)*(
+                          Vt_12.segment(0,4).transpose()*this->matMBlock_4x4_depth[depth_in_myCells[idcell]]*EsEp_12.segment(0,4)
+                        + Vt_12.segment(4,4).transpose()*this->matMBlock_4x4_depth[depth_in_myCells[idcell]]*EsEp_12.segment(4,4)
+                        + Vt_12.segment(8,4).transpose()*this->matMBlock_4x4_depth[depth_in_myCells[idcell]]*EsEp_12.segment(8,4)
+                    ).value();
+                    /*planC*/
                     // jw_mat_CMCt_EpEs = (this->mats_CMCt[idcell]*block_EsEp.col(idrow)).sparseView();
                     // jacobian_myBlocks.coeffRef(idrow, idcell) = jw*(block_Vts.col(idrow).transpose()*jw_mat_CMCt_EpEs).value();
                 }   
