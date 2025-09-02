@@ -44,13 +44,17 @@ def extractObsData(dataFrame, sourceNum, freqsNum, rowsNum, colsNum):
     return outData
 if __name__ == "__main__":
     # Read the data
+    src_dir = os.path.dirname(os.path.abspath(__file__))
+    proj_dir = os.path.dirname(src_dir)
+    obsData_default = os.path.join(proj_dir, "tests", "outs", "AEM", "obj002_multi_obsData.csv")
+    obsData_recon = os.path.join(proj_dir, "tests", "outs", "AEM", "reConstructedData", "reconData_000.csv")
+    saveFile_default = os.path.join(proj_dir, "tests", "outs", "AEM", "obj002_multi_obsData.png")
     parser = ArgumentParser(description="Plot the observation data")
     parser.add_argument('--plot', action='store_true', help='plot the data')
-    parser.add_argument('--filename', type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\obj002_multi_obsData.csv", help='the filename of the data')
-    parser.add_argument('--saveFile',type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\obj002_multi_obsData.png", help='save file name')
+    parser.add_argument('--filename', type=str, default=obsData_default, help='the filename of the data')
+    parser.add_argument('--saveFile',type=str, default=saveFile_default, help='save file name')
     parser.add_argument('--plotContrast', action='store_true', help='plot the compared data')
-
-    parser.add_argument('--filenameContrast', type=str, default=r"E:\code_jintai\VFEM\tests\outs\AEM\reConstructedData\reconData_002.csv", help='the filename of the data')
+    parser.add_argument('--filenameContrast', type=str, default=obsData_recon, help='the filename of the data')
     args = parser.parse_args()
     #解析参数
     filename = args.filename
