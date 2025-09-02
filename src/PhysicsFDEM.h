@@ -70,40 +70,18 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
     Eigen::VectorXcd xIn_Complex = xIn.cast<COMPLEX128_t>();
     Eigen::VectorXcd vecEC = octreeVFEM.lnEC2EC(xIn_Complex), yPredsComplex;
     log(spdlog::level::info, "operator simulation... xIn.norm:{:.6e}, vecEC.norm:{:.6e}", xInModel.norm(), vecEC.norm());
-    log(spdlog::level::info, "check inputModel...");
-    
-    if(xIn.array().isNaN().any() || xIn.array().isInf().any() ) {
-        log(spdlog::level::err, "Error: input model xIn contains NaN or Inf values");
-        throw std::invalid_argument("input model xIn contains NaN or Inf values");
-    }
-    if(xIn_Complex.array().isNaN().any() || xIn_Complex.array().isInf().any() ) {
-        log(spdlog::level::err, "Error: input model xIn_Complex contains NaN or Inf values");
-        throw std::invalid_argument("input model xIn_Complex contains NaN or Inf values");
-    }
-
-    if(vecEC.array().isNaN().any() || vecEC.array().isInf().any() ) {
-        log(spdlog::level::err, "Error: input model vecEC contains NaN or Inf values");
-        throw std::invalid_argument("input model vecEC contains NaN or Inf values");
-    }
-
-    if((vecEC.array().real()<octreeVFEM.minSigma).any() || (vecEC.array().real()>octreeVFEM.maxSigma).any()){
-        log(spdlog::level::err, "Error: input model vecEC contains values outside the allowed range");
-        throw std::invalid_argument("input model vecEC contains values outside the allowed range");
-    }
-
-    for(int i=0;i< octreeVFEM.modelSize;i++){
-        if (vecEC(i).real()<octreeVFEM.minSigma) 
-            log(spdlog::level::warn, "vecEC({}) is less than minSigma({})", i, octreeVFEM.minSigma);
-        if(vecEC(i).real()>octreeVFEM.maxSigma) 
-            log(spdlog::level::warn, "vecEC({}) is greater than maxSigma({})",  i, octreeVFEM.maxSigma);
-    }
+    if( xIn.array().isNaN().any() ) log(spdlog::level::err, "Error: input model xIn contains NaN values");
+    if( xIn.array().isInf().any() ) log(spdlog::level::err, "Error: input model xIn contains Inf values");
+    if ( (vecEC.array().real()<octreeVFEM.minSigma).any() ) 
+        log(spdlog::level::err, "Error: vecEC contains values less than minSigma");
+    if ( (vecEC.array().real()>octreeVFEM.maxSigma).any() )
+        log(spdlog::level::err, "Error: vecEC contains values greater than maxSigma");
     
     log(spdlog::level::info, "updateSimulationModel...");
     octreeVFEM.updateSimulationModel(vecEC);//更新到materials
     log(spdlog::level::info, "gatherModelInfo...");
     octreeVFEM.gatherModelInfo();//更新模型参数到全部节点
     log(spdlog::level::info, "simulation for yPred...");
-
 
     std::string save_mmap_dir = "./tempData";
     std::string save_mmap_prefix = "mmap_files";
@@ -125,7 +103,6 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
     yPredOut.segment(       0, yObsSize) = yPredsComplex.real();//场值
     yPredOut.segment(yObsSize, yObsSize) = yPredsComplex.imag();//场值
 
-
     return;
 }
 
@@ -146,7 +123,7 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
             octreeVFEM.getJacobiE_AEM(matJacobi_FEM);
             octreeVFEM.getJacobiL_AEM(matJacobi_IE);
             matJacobiComplex = matJacobi_FEM + matJacobi_IE;
-            // matJacobiComplex = matJacobi_FEM;
+            // matJacobiComplex = matJacobi_IE;
             log(spdlog::level::info, "check jacobi_FEM.norm:{}...", matJacobi_FEM.norm());
             log(spdlog::level::info, "check jacobi_IE.norm:{}...", matJacobi_IE.norm());
             log(spdlog::level::info, "check jacobi.norm:{}...", matJacobiComplex.norm());

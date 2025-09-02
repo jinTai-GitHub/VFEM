@@ -1182,12 +1182,9 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     int obsDataShift = idFreq*this->multiSourceNum + loop*size;
                     MPI_Gatherv(singleSourceInfo.jacobi_L_vecT.data(), this->modelSize, complex_type, 
                         this->matJacobi_L.data() + obsDataShift*this->modelSize, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);/*聚合积分方程雅可比矩阵*/
-                    /*聚合观测数据 观测数据应该是？Hs吧, 计算*/
-                    // Eigen::Vector3cd Hs = matIE_jacobi.transpose()*vecDeltaSigma;
-                    // COMPLEX128_t yObs = singleSourceInfo.receiverDir.dot(Hs);
-                    // Eigen::Vector3cd Hs = singleSourceInfo.matIntgralEquationOfEs*(EpAndEs_UnZip);
-                    // COMPLEX128_t yObs = singleSourceInfo.receiverDir.dot(Hs);
-                    COMPLEX128_t yObs = matL_SingleCol.dot(this->constrainMatrix.transpose()*singleSourceInfo.ElecFieldPrimary + singleSourceInfo.rhs);
+                    /*聚合观测数据 观测数据应该是？Hs吧, 计算yObs = L.transpose()*(Ep+Es) */
+                    Eigen::VectorXcd Ep_deDim = this->constrainMatrix.transpose()*singleSourceInfo.ElecFieldPrimary;
+                    COMPLEX128_t yObs = matL_SingleCol.dot(Ep_deDim + singleSourceInfo.rhs);
                     /*聚合观测数据 观测数据应该是？Hs吧, 聚合*/
                     recvcounts_displs = recvcounts_displs_base;/*放大成1数量*/
 
@@ -1387,9 +1384,9 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
             if (rank==mpiRoot){
                 MPI_Bcast(block_EsEp.data(), ROWS*blockSize, complex_type, mpiRoot, comm);
                 MPI_Bcast(block_Vts.data(), ROWS*blockSize, complex_type, mpiRoot, comm);
-                std::filesystem::path save_block_Dir("./outs/AEM/temp");
-                std::filesystem::path save_block_Vts = save_block_Dir / ("block_Vts_AEM_"+std::to_string(idFreq)+"_"+std::to_string(idLoop)+".mtx");
-                writeMatrix(save_block_Vts.string(), block_Vts.data(), ROWS, blockSize, true);
+                // std::filesystem::path save_block_Dir("./outs/AEM/temp");
+                // std::filesystem::path save_block_Vts = save_block_Dir / ("block_Vts_AEM_"+std::to_string(idFreq)+"_"+std::to_string(idLoop)+".mtx");
+                // writeMatrix(save_block_Vts.string(), block_Vts.data(), ROWS, blockSize, true);
             }else{
                 block_EsEp.resize(ROWS, blockSize);
                 block_Vts.resize(ROWS, blockSize);

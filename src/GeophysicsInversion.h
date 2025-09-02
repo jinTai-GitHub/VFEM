@@ -309,7 +309,6 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
             //调用forwardModel_指向对象的operator()函数
             (*forwardModel_)(result_.currentModel, result_.currentPreds);/*计算预测值*/
             (*forwardModel_).computeJacobian(result_.jacobian);/*计算雅可比矩阵*/
-
             reguStrategy_->initialize(config_, result_.jacobian);//初始化正则化因子
             result_.currentResidual = result_.currentPreds - config_->observations; //计算初始残差
         }else if (result_.linearSearchSuccess){
@@ -328,15 +327,15 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         result_.currentObjective = result_.current_phi_d + result_.current_phi_m; //计算目标函数值。 残差二范数 + 正则化项
 
         result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*result_.currentResidual;
-        result_.currentGradient += result_.currentGradient +reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
+        result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
         
         result_.currentRMS = std::sqrt((config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size());
 
-#if false
+#if true
         int tID = 0;
         log(spdlog::level::info, "model(tID)={:.4e},grad(tID):{:.4e}, phiD={:.4e}, phiM={:.4e}, Fx={:.8e}, ", result_.currentModel(tID), result_.currentGradient(tID), result_.current_phi_d, result_.current_phi_m, result_.currentObjective);
         double Fx1 = result_.currentObjective;
-        Scalar dx0 = 0.001*result_.currentModel(tID);
+        Scalar dx0 = 0.01*result_.currentModel(tID);
         std::vector<Scalar> logger_group_5;
         logger_group_5.push_back(result_.currentModel(tID));
         logger_group_5.push_back(result_.currentGradient(tID));
@@ -344,9 +343,10 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         logger_group_5.push_back(result_.current_phi_m);
         logger_group_5.push_back(result_.currentObjective);
 
-        result_.currentModel += EigenDenseVector<Scalar>::Constant(modelSize, dx0);
+        result_.currentModel(tID) += dx0;
         (*forwardModel_)(result_.currentModel, result_.currentPreds);/*计算预测值*/
         (*forwardModel_).computeJacobian(result_.jacobian);/*计算雅可比矩阵*/
+        result_.currentResidual = result_.currentPreds - config_->observations; //计算初始残差
         result_.current_phi_d = 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm();
         result_.current_phi_m = reguStrategy_->computeObjective(config_, result_.currentModel);
         result_.currentObjective = result_.current_phi_d + result_.current_phi_m; //计算目标函数值。 残差二范数 + 正则化项
@@ -365,9 +365,10 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         double grad_diff1 = (Fx2-Fx1)/(dx0);
         log(spdlog::level::info, "grad_diff:{:.4e}", grad_diff1);
 
-        result_.currentModel -= 2*EigenDenseVector<Scalar>::Constant(modelSize, dx0);;
+        result_.currentModel(tID) -= 2*dx0;
         (*forwardModel_)(result_.currentModel, result_.currentPreds);/*计算预测值*/
         (*forwardModel_).computeJacobian(result_.jacobian);/*计算雅可比矩阵*/
+        result_.currentResidual = result_.currentPreds - config_->observations; //计算初始残差
         result_.current_phi_d = 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm();
         result_.current_phi_m = reguStrategy_->computeObjective(config_, result_.currentModel);
         result_.currentObjective = result_.current_phi_d + result_.current_phi_m; //计算目标函数值。 残差二范数 + 正则化项

@@ -354,7 +354,7 @@ int main(int argc, char *argv[]){
         physicsPtr->octreeVFEM.setECrange(ECmax, ECmin);
         //根据参数调整（模型大小现在才有）
         XRef  = 1e-2*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置参考模型,
-        XInit = 0.5*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
+        XInit = 0.03*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
 
         modelComp.resize(physicsPtr->octreeVFEM.modelSize, 3);
         //设置参考模型@ 第一次反演不能用
