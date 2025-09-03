@@ -617,7 +617,11 @@ void OcTreeCell::getTransFromMat(Eigen::SparseMatrix<double> &modifiedMat, std::
 }
 void OcTreeCell::getTransFromMat_new(Eigen::SparseMatrix<double> &modifiedMat, std::vector<BinEdge *> &totalEdgesPtr)
 {
-        // 检测邻接单元以及其状态
+    /*获取本单元的棱边
+    totalEdgesPtr 指向本单元构成的棱边 edge_all
+    本单元的12条棱边的场值Edge_12，可以由以下计算
+    Edge_12 = modifiedMat*edge_all*/
+    // 检测邻接单元以及其状态
     assert(totalEdgesPtr.size()==0);
     OcTreeCell* neighborCell[6];
     // 获取和本单元相邻的6个单元指针，返回值可能为null(本单元在边界上),否则指向邻居单元,邻居单元可能是比本单元大的单元，不会返回更小的单元

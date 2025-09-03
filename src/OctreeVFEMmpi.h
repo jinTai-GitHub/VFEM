@@ -191,7 +191,7 @@ class OctreeVFEMmpi: public Octree{
     void read_yObs_WFEM(Eigen::VectorXcd& yObs, const std::string &filename);
     void eval_Rhs_WFEM(Eigen::MatrixXcd &matRhsWFEM, const Eigen::MatrixXcd &matPrimaryFieldWFEM, Eigen::VectorXd freqsWFEM);
     void eval_sysMat_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matSysWFEM_Upper, const double& freqsWFEM);
-    void evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::MatrixXi& receFieldsWFEM, Eigen::SparseMatrix<double> &matLLocWFEM);
+    void evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::MatrixXi& receFieldsWFEM, Eigen::SparseMatrix<double> &matLLocWFEM, const auto logFlag);
     void evalMatrixL_Freq_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::MatrixXi& receFieldsWFEM, const Eigen::VectorXd &freqsWFEM, Eigen::MatrixXcd &matLfreqWFEM);
     void evalMatrixL_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matLWFEM, const Eigen::SparseMatrix<double> &matLLocWFEM, const Eigen::VectorXcd &matLfreqWFEM_col);
     void simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjoint);

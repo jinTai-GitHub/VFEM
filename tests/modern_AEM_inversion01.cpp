@@ -54,8 +54,11 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, rangeXYZ, 6, funGround, innerDepth);
     octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj002, 6, funObj002, innerDepth);
 
-    Eigen::MatrixXd locs;
-    genReces(locs);
+    Eigen::MatrixXd locs, midPts;
+    genReces(midPts);
+    locs.resize(3, midPts.cols());
+    locs(0, Eigen::all).setConstant(5.0);
+    locs = locs + midPts;
     int recePtsDepth = 10;
     octree.subdividePoints(locs.data(), locs.cols(), recePtsDepth); //剖分接收点
 
@@ -156,30 +159,6 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     multiTarget_Dir(2, Eigen::all).setConstant(1.0);
     multiSource_IsMagDipole(0, Eigen::all).setConstant(1.0); //设置为磁偶极子
 
-    // for (uint64_t idy=0; idy<yPt; idy++){
-    //     for (uint64_t idx=0; idx<xPt; idx++){
-    //         double x = -200.0 + 20.0*idx;
-    //         double y = -200.0 + 20.0*idy;
-
-    //         multiSource_Loc(0, idy*xPt+idx) = x-5.0;
-    //         multiSource_Loc(1, idy*xPt+idx) = y;
-    //         multiSource_Loc(2, idy*xPt+idx) = -50.0;
-
-    //         multiSource_Dir(0, idy*xPt+idx) = 0.0;
-    //         multiSource_Dir(1, idy*xPt+idx) = 0.0;
-    //         multiSource_Dir(2, idy*xPt+idx) = 1.0;
-
-    //         multiTarget_Loc(0, idy*xPt+idx) = x+5.0;
-    //         multiTarget_Loc(1, idy*xPt+idx) = y;
-    //         multiTarget_Loc(2, idy*xPt+idx) = -50.0;
-
-    //         multiTarget_Dir(0, idy*xPt+idx) = 0.0;
-    //         multiTarget_Dir(1, idy*xPt+idx) = 0.0;
-    //         multiTarget_Dir(2, idy*xPt+idx) = 1.0;
-
-    //         multiSource_IsMagDipole(0, idy*xPt+idx) = 1; //设置为磁偶极子
-    //     }
-    // }
     //==========================================
     octree.setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> (multiSource_Loc.data(), 3, nPt),
                         Eigen::Map<Eigen::MatrixXd> (multiSource_Dir.data(), 3, nPt),

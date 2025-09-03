@@ -1124,6 +1124,20 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 COMPLEX128_t coeff_magneticMetrial = 1.0/(4*M_PI*1e-7 * 1.0); /*1/(mu0*mur)*/
                 eval_Hs_FEM(outVecL_FEM_geom, singleSourceInfo.receiverLoc, singleSourceInfo.receiverDir);
                 matL_SingleCol = coeff_freq*coeff_magneticMetrial*this->constrainMatrix.transpose()*outVecL_FEM_geom;
+                /*end use pure FEM matL*/
+
+                /*call WFEM func*/
+                // Eigen::MatrixXd receLoc_col = singleSourceInfo.receiverLoc;
+                // Eigen::VectorXd freqsVec_single = Eigen::VectorXd::Constant(1, singleSourceInfo.frequency);
+                // Eigen::MatrixXi receFieldTypes(6,1);
+                // receFieldTypes << 0,0,0,1,1,1; /*Ex,Ey,Ez,Hx,Hy,Hz, AEM需要测量 Hx,Hy,Hz*/
+                // Eigen::SparseMatrix<double> spMatL_singleCol;/*return shape Nfield*Nedges_unziped */
+                // evalMatrixL_Loc_WFEM(receLoc_col, receFieldTypes, spMatL_singleCol, false);
+                // Eigen::MatrixXcd coeff_freq_col;/*would be shape 3*1*/
+                // evalMatrixL_Freq_WFEM(receLoc_col, receFieldTypes, freqsVec_single, coeff_freq_col);
+                // Eigen::MatrixXcd coeff_freq_col_diagnal = coeff_freq_col.col(0).asDiagonal();
+                // matL_SingleCol = this->constrainMatrix.transpose()*spMatL_singleCol.transpose()*coeff_freq_col_diagnal*singleSourceInfo.receiverDir;/*Nedges_unziped * 1*/
+                /*end call WFEM func*/
 
                 /*gather rhs and set to solver*/
                 if (rank==mpiRoot) {
@@ -1157,9 +1171,6 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     if (!isEqual) {
                         this->logger->error("rank {} has error in gather rhs, not equal between two methods.", rank);
                         this->logger->error("rhs_mat1.norm: {:.6e}, rhs_mat2.norm: {:.6e}", rhsmat_1.norm(), rhsmat_2.norm());
-                        // std::cout<<"gather rhs method 1:\n"<<rhsmat_1<<std::endl;
-                        // std::cout<<"gather rhs method 2:\n"<<rhsmat_2<<std::endl;
-                        // assert(isEqual && "gather rhs has error, not equal between two methods.");//                        exit(0);
                     }else{
                         if (rank==mpiRoot && isOutPutLog) this->logger->trace("gather rhs is equal.");
                     }
@@ -1981,8 +1992,7 @@ void OctreeVFEMmpi::eval_Hs_FEM(Eigen::VectorXd &outVecL_geom, const Eigen::Vect
     cellPtr->getNaturalCoord(inLoc3d.data(), naturalCoord3d.data());
     Eigen::MatrixXd Ni_mat(3, 12);
     /*计算基函数旋度*/
-    cellPtr->baseFunc_curl(naturalCoord3d.data(), (double*)Ni_mat.data());
-    // COMPLEX128_t E_orH_NormField_inEdge=0.0;
+    cellPtr->baseFunc(naturalCoord3d.data(), (double*)Ni_mat.data());
     std::vector<double> coeffs;
     std::vector<BinEdge*> edgePtrs;
     uint64_t subEdgeSize;
@@ -1990,22 +2000,16 @@ void OctreeVFEMmpi::eval_Hs_FEM(Eigen::VectorXd &outVecL_geom, const Eigen::Vect
     std::vector<BinEdge*> cellEdgePtr;
     cellPtr->getTransFromMat_new(modifiedMat, cellEdgePtr);
     Eigen::VectorXcd EsEdge(12), EsCell(12);
-    Eigen::SparseMatrix<double> diagonal_EsZiped_sampled(12, this->unZipSize);
+    Eigen::SparseMatrix<double> diagonal_EsZiped_sampled(12, this->unZipSize);//unZipSize
     std::vector<Eigen::Triplet<double>> triplet_sp;
     for (int idRow=0; idRow<12; idRow++){
         // int64_t usedIndex =  this->edgeIndexZip[cellEdgePtr[idRow]->index];
-        int64_t usedIndex =  cellEdgePtr[idRow]->index;
+        int64_t usedIndex = cellEdgePtr[idRow]->index;
         if (usedIndex <0) continue;
         triplet_sp.push_back(Eigen::Triplet<double>(idRow, usedIndex, 1.0));
     }
     diagonal_EsZiped_sampled.setFromTriplets(triplet_sp.begin(), triplet_sp.end());
     outVecL_geom = inDir.transpose()*Ni_mat*modifiedMat*diagonal_EsZiped_sampled;
-    // this->logger->trace("eval EsCell = modifiedMat*EsEdge;");
-    // EsCell = modifiedMat*EsEdge;
-    // Eigen::Map<Eigen::MatrixXd> matBaseNi(&Ni_value[0][0], 3, 12);//映射成为3行12列的矩阵
-    // Eigen::Map<Eigen::VectorXcd> outVec3(outField, 3, 1);//映射成为3行1列的输出
-    // this->logger->trace("eval outVec3 = matBaseNi*EsCell;");
-    // outVec3 = matBaseNi*EsCell;
 }
 
 void OctreeVFEMmpi::eval_PPM_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdjoint)
@@ -2338,7 +2342,7 @@ void OctreeVFEMmpi::eval_sysMat_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matSysWF
     matSysWFEM_Upper.makeCompressed();
 }
 
-void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::MatrixXi& receFieldsWFEM, Eigen::SparseMatrix<double> &matLLocWFEM){
+void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::MatrixXi& receFieldsWFEM, Eigen::SparseMatrix<double> &matLLocWFEM, const auto logFlag){
     assert(receLocs.cols()==receFieldsWFEM.cols() && "Error: the size of receLocs and receFieldsWFEM is not equal!");
     assert(receLocs.rows() == 3 && "Error: the size of receLocs is not equal to 3!");
     assert(receFieldsWFEM.rows()==6 && "Error: the size of receFieldsWFEM is not equal to 6!");
@@ -2350,10 +2354,10 @@ void OctreeVFEMmpi::evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, const 
     && receLocs.isApprox(evaluated_receLocs, 1e-6)){
         matLLocWFEM = evaluated_L_LocMatrix;
         matLLocWFEM.makeCompressed();
-        this->logger->info("evalMatrixL_Loc_WFEM: The receLocs is not changed, so the matLLocWFEM is not changed! reloaded!");
+        if(logFlag) this->logger->info("evalMatrixL_Loc_WFEM: The receLocs is not changed, so the matLLocWFEM is not changed! reloaded!");
         return;
     }else{
-        this->logger->info("evalMatrixL_Loc_WFEM: evaluating matLLocWFEM...");
+        if(logFlag) this->logger->info("evalMatrixL_Loc_WFEM: evaluating matLLocWFEM...");
         evaluated_receLocs = receLocs;
     }
 
@@ -2497,7 +2501,7 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
         eval_Rhs_WFEM(this->matRhsWFEM, this->matPrimaryFieldWFEM, this->freqsWFEM);//计算全部频率下的WFEM的右端项
 
         this->logger->info("evalMatrixL_Loc_WFEM...");
-        evalMatrixL_Loc_WFEM(this->receLocsWFEM, this->receFieldsWFEM, this->matLLocWFEM);//计算全部接收点下的WFEM的矩阵L_right_mat
+        evalMatrixL_Loc_WFEM(this->receLocsWFEM, this->receFieldsWFEM, this->matLLocWFEM, true);//计算全部接收点下的WFEM的矩阵L_right_mat
         this->logger->info("evalMatrixL_Freq_WFEM...");
         evalMatrixL_Freq_WFEM(this->receLocsWFEM, this->receFieldsWFEM, this->freqsWFEM, this->matLfreqWFEM);//计算全部频率下的WFEM的矩阵L_left_vec
 
@@ -2675,7 +2679,7 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm &comm, const std::string &sav
         eval_Rhs_WFEM(this->matRhsWFEM, this->matPrimaryFieldWFEM, this->freqsWFEM);//计算全部频率下的WFEM的右端项
 
         if (isOutPutLog) this->logger->info("evalMatrixL_Loc_WFEM...");
-        evalMatrixL_Loc_WFEM(this->receLocsWFEM, this->receFieldsWFEM, this->matLLocWFEM);//计算全部接收点下的WFEM的矩阵L_right_mat
+        evalMatrixL_Loc_WFEM(this->receLocsWFEM, this->receFieldsWFEM, this->matLLocWFEM, true);//计算全部接收点下的WFEM的矩阵L_right_mat
         if (isOutPutLog) this->logger->info("evalMatrixL_Freq_WFEM...");
         evalMatrixL_Freq_WFEM(this->receLocsWFEM, this->receFieldsWFEM, this->freqsWFEM, this->matLfreqWFEM);//计算全部频率下的WFEM的矩阵L_left_vec
 
