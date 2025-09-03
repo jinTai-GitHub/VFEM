@@ -335,7 +335,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         int tID = 0;
         log(spdlog::level::info, "model(tID)={:.4e},grad(tID):{:.4e}, phiD={:.4e}, phiM={:.4e}, Fx={:.8e}, ", result_.currentModel(tID), result_.currentGradient(tID), result_.current_phi_d, result_.current_phi_m, result_.currentObjective);
         double Fx1 = result_.currentObjective;
-        Scalar dx0 = 0.01*result_.currentModel(tID);
+        Scalar dx0 = 0.001*result_.currentModel(tID);
         std::vector<Scalar> logger_group_5;
         logger_group_5.push_back(result_.currentModel(tID));
         logger_group_5.push_back(result_.currentGradient(tID));

@@ -141,6 +141,11 @@ class OctreeVFEMmpi: public Octree{
    
     void eval_Hp(AEMSourceInfo &sourceInfo);
     void eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdjoint);
+    
+    /// @brief 计算当前网格下由二次场vecEs, 其中vecEs为未压缩的场向量, 计算点inLoc处二次磁场的算子
+    /// @param outVecL_geom 计算点inLoc处二次磁场的算子中的几何部分 Hs = coeff_freq* outVecL.adjoint() * vecEs
+    /// @param inLoc 目标点位置 vec3d
+    void eval_Hs_FEM(Eigen::VectorXd& outVecL_geom, const Eigen::VectorXd& inLoc, const Eigen::VectorXd& inDir);
     void eval_PPM_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdjoint);
 
     /// @brief 将 x 中的数据更新到 matMaterials[TOTAL], matMaterials[MODEL]中，并将原来的这两个矩阵放在matMaterials[pushback]中

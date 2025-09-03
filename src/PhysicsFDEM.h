@@ -123,7 +123,12 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
             octreeVFEM.getJacobiE_AEM(matJacobi_FEM);
             octreeVFEM.getJacobiL_AEM(matJacobi_IE);
             matJacobiComplex = matJacobi_FEM + matJacobi_IE;
-            // matJacobiComplex = matJacobi_IE;
+            matJacobiComplex = matJacobi_FEM;
+// [2025-09-02 16:43:02.683] [ info] [  9288]  grad_0:1.0591e+08, grad_1:1.0359e+08, grad_2:1.0475e+08
+// [2025-09-02 16:43:02.683] [ info] [  9288]  数值梯度检查: model(tID), grad(tID), phiD, phiM, Fx
+// [2025-09-02 16:43:02.683] [ info] [  9288]  -3.5100e+00, 6.2579e+08,2.87263835e+10,0.0000e+00,2.87263835e+10
+// [2025-09-02 16:43:02.683] [ info] [  9288]  -3.5451e+00, 6.1371e+08,2.87227476e+10,0.0000e+00,2.87227476e+10
+// [2025-09-02 16:43:02.683] [ info] [  9288]  -3.4749e+00, 6.3791e+08,2.87301009e+10,0.0000e+00,2.87301009e+10
             log(spdlog::level::info, "check jacobi_FEM.norm:{}...", matJacobi_FEM.norm());
             log(spdlog::level::info, "check jacobi_IE.norm:{}...", matJacobi_IE.norm());
             log(spdlog::level::info, "check jacobi.norm:{}...", matJacobiComplex.norm());

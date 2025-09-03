@@ -1118,6 +1118,13 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 if (rank==mpiRoot && isOutPutLog) this->logger->trace("eval matrix L single col...");
                 Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
                 
+                /*use pure FEM matL*/
+                Eigen::VectorXd outVecL_FEM_geom;
+                COMPLEX128_t coeff_freq = -1.0/(1.0i*2.0*M_PI*singleSourceInfo.frequency);
+                COMPLEX128_t coeff_magneticMetrial = 1.0/(4*M_PI*1e-7 * 1.0); /*1/(mu0*mur)*/
+                eval_Hs_FEM(outVecL_FEM_geom, singleSourceInfo.receiverLoc, singleSourceInfo.receiverDir);
+                matL_SingleCol = coeff_freq*coeff_magneticMetrial*outVecL_FEM_geom;
+
                 /*gather rhs and set to solver*/
                 if (rank==mpiRoot) {
                     //计算每个节点上rhs数量和偏移量,基础矩阵，未放大
@@ -1330,7 +1337,6 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
         if (rank==mpiRoot && isOutPutLog) this->logger->trace("restore state from {}", save_freq_dir.string());
         mumpsPPSolver.restoreState(save_freq_dir.string(), save_prefix);/*并行restore文件，一起调用*/
 
-
         /*从文件中读取数据 matL matEp matEs, 验证，信息同步*/
         if (rank==mpiRoot){
             if(isOutPutLog) this->logger->trace("read matL from {}", saveMatLFile.string());
@@ -1379,7 +1385,23 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
             /*求解*/
             if(!mumpsPPSolver.solve()) {
                 if (rank==mpiRoot) this->logger->error("solve failed!");}
-            
+
+            /*检查一下求解器算得对不对*/
+            if( rank==mpiRoot){
+                COMPLEX128_t coeff_mFreq = 1.0i*2.0*M_PI*frequency;//非单元信息（源信息
+                Eigen::SparseMatrix<COMPLEX128_t> matSysAEM;
+                matSysAEM = this->matSystem_K + coeff_mFreq*(this->matSystem_M_Model + this->matSystem_M_NotModel);
+                Eigen::MatrixXcd reconRHS = matSysAEM*block_Vts;
+                Eigen::MatrixXcd orignRHS = readMatLSingleFreq.block(0, colStart, ROWS, blockSize);
+                // Eigen::MatrixXcd diffRHS = reconRHS - orignRHS;
+                /*检测两个矩阵是否相似*/
+                if (reconRHS.isApprox(orignRHS, 1e-6)) {
+                    this->logger->trace("reconRHS.isApprox orignRHS");
+                }else{
+                    this->logger->error("reconRHS is not Approx orignRHS, reconRHS.norm:{:.4e}, orignRHS.norm:{:.4e}", reconRHS.norm(), orignRHS.norm());
+                }
+            }
+
             /*计算雅可比矩阵，分块求解。block*/
             if (rank==mpiRoot){
                 MPI_Bcast(block_EsEp.data(), ROWS*blockSize, complex_type, mpiRoot, comm);
@@ -1408,7 +1430,7 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
                         EsEp_12(i) = block_EsEp.coeff(this->indices_C_in_Edges_12.coeff(i, idcell), idrow);
                     }
                     /*planA*/
-                    jacobian_myBlocks.coeffRef(idrow, idcell) = jw*(Vt_12.transpose()*this->mats_CMCt[idcell]*EsEp_12).value();
+                    // jacobian_myBlocks.coeffRef(idrow, idcell) = jw*(Vt_12.transpose()*this->mats_CMCt[idcell]*EsEp_12).value();
                     /*planB*/
                     jacobian_myBlocks.coeffRef(idrow, idcell) = jw*this->mag_C_in_myCells.coeff(idcell)*(
                           Vt_12.segment(0,4).transpose()*this->matMBlock_4x4_depth[depth_in_myCells[idcell]]*EsEp_12.segment(0,4)
@@ -1945,6 +1967,44 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
     // }else{
     //     Hs.noalias() = (sourceInfo.matIE_partical_x*(EsTotal+EpTotal)).reshaped(this->modelSize, 3).transpose()*vecDeltaSigma;
     // }
+}
+
+void OctreeVFEMmpi::eval_Hs_FEM(Eigen::VectorXd &outVecL_geom, const Eigen::VectorXd &inLoc, const Eigen::VectorXd& inDir)
+{
+    if (inLoc.size()!=3) this->logger->error("eval_Hs_FEM: input location size is not 3!");
+    if (inDir.size()!=3) this->logger->error("eval_Hs_FEM: input direction size is not 3!");
+    assert(inLoc.size()==3 && "eval_Hs_FEM: input location size is not 3!");
+    assert(inDir.size()==3 && "eval_Hs_FEM: input direction size is not 3!");
+    Eigen::Vector3d inLoc3d = inLoc, naturalCoord3d;
+    OcTreeCell *cellPtr;
+    this->root->locateCell(inLoc3d.data(), 3, cellPtr);
+    cellPtr->getNaturalCoord(inLoc3d.data(), naturalCoord3d.data());
+    Eigen::MatrixXd Ni_mat(3, 12);
+    /*计算基函数旋度*/
+    cellPtr->baseFunc_curl(naturalCoord3d.data(), (double*)Ni_mat.data());
+    // COMPLEX128_t E_orH_NormField_inEdge=0.0;
+    std::vector<double> coeffs;
+    std::vector<BinEdge*> edgePtrs;
+    uint64_t subEdgeSize;
+    Eigen::SparseMatrix<double> modifiedMat;
+    std::vector<BinEdge*> cellEdgePtr;
+    cellPtr->getTransFromMat_new(modifiedMat, cellEdgePtr);
+    Eigen::VectorXcd EsEdge(12), EsCell(12);
+    Eigen::SparseMatrix<double> diagonal_EsZiped_sampled(12,this->zipSize);
+    std::vector<Eigen::Triplet<double>> triplet_sp;
+    for (int idRow=0; idRow<12; idRow++){
+        int64_t zipedIndex =  this->edgeIndexZip[cellEdgePtr[idRow]->index];
+        if (zipedIndex <0) continue;
+        triplet_sp.push_back(Eigen::Triplet<double>(idRow, zipedIndex, 1.0));
+    }
+    diagonal_EsZiped_sampled.setFromTriplets(triplet_sp.begin(), triplet_sp.end());
+    outVecL_geom = inDir.transpose()*Ni_mat*diagonal_EsZiped_sampled;
+    // this->logger->trace("eval EsCell = modifiedMat*EsEdge;");
+    // EsCell = modifiedMat*EsEdge;
+    // Eigen::Map<Eigen::MatrixXd> matBaseNi(&Ni_value[0][0], 3, 12);//映射成为3行12列的矩阵
+    // Eigen::Map<Eigen::VectorXcd> outVec3(outField, 3, 1);//映射成为3行1列的输出
+    // this->logger->trace("eval outVec3 = matBaseNi*EsCell;");
+    // outVec3 = matBaseNi*EsCell;
 }
 
 void OctreeVFEMmpi::eval_PPM_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdjoint)

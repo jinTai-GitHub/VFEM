@@ -20,8 +20,8 @@ void genReces(Eigen::MatrixXd& locs){
     locs.setZero();
     for (int i = 0; i < nPtx; ++i) {
         for (int j = 0; j < nPty; ++j) {
-            locs(0, i*nPty+j) = -200 + i*dx;
-            locs(1, i*nPty+j) = -200 + j*dy;
+            locs(0, i*nPty+j) = -200 + i*dx + 0.01* 3.1415926;
+            locs(1, i*nPty+j) = -200 + j*dy + 0.01* 3.1415926;
             locs(2, i*nPty+j) = -50;
         }
     }
@@ -322,7 +322,7 @@ int main(int argc, char *argv[]){
         physicsPtr->octreeVFEM.logger->info("========================================");
 
         //parameters
-        double xyFootPrint=300.0;
+        double xyFootPrint=600.0;
         double background_airSigma = airConductivity;//设置背景电导率 空气
         double ECmax = 1.0, ECmin = 1e-3;
 
