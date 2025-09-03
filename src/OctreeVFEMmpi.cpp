@@ -1992,7 +1992,7 @@ void OctreeVFEMmpi::eval_Hs_FEM(Eigen::VectorXd &outVecL_geom, const Eigen::Vect
     cellPtr->getNaturalCoord(inLoc3d.data(), naturalCoord3d.data());
     Eigen::MatrixXd Ni_mat(3, 12);
     /*计算基函数旋度*/
-    cellPtr->baseFunc(naturalCoord3d.data(), (double*)Ni_mat.data());
+    cellPtr->baseFunc_curl(naturalCoord3d.data(), (double*)Ni_mat.data());
     std::vector<double> coeffs;
     std::vector<BinEdge*> edgePtrs;
     uint64_t subEdgeSize;
