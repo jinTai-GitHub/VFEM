@@ -1123,7 +1123,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 COMPLEX128_t coeff_freq = -1.0/(1.0i*2.0*M_PI*singleSourceInfo.frequency);
                 COMPLEX128_t coeff_magneticMetrial = 1.0/(4*M_PI*1e-7 * 1.0); /*1/(mu0*mur)*/
                 eval_Hs_FEM(outVecL_FEM_geom, singleSourceInfo.receiverLoc, singleSourceInfo.receiverDir);
-                matL_SingleCol = coeff_freq*coeff_magneticMetrial*outVecL_FEM_geom;
+                matL_SingleCol = coeff_freq*coeff_magneticMetrial*this->constrainMatrix.transpose()*outVecL_FEM_geom;
 
                 /*gather rhs and set to solver*/
                 if (rank==mpiRoot) {
@@ -1990,15 +1990,16 @@ void OctreeVFEMmpi::eval_Hs_FEM(Eigen::VectorXd &outVecL_geom, const Eigen::Vect
     std::vector<BinEdge*> cellEdgePtr;
     cellPtr->getTransFromMat_new(modifiedMat, cellEdgePtr);
     Eigen::VectorXcd EsEdge(12), EsCell(12);
-    Eigen::SparseMatrix<double> diagonal_EsZiped_sampled(12,this->zipSize);
+    Eigen::SparseMatrix<double> diagonal_EsZiped_sampled(12, this->unZipSize);
     std::vector<Eigen::Triplet<double>> triplet_sp;
     for (int idRow=0; idRow<12; idRow++){
-        int64_t zipedIndex =  this->edgeIndexZip[cellEdgePtr[idRow]->index];
-        if (zipedIndex <0) continue;
-        triplet_sp.push_back(Eigen::Triplet<double>(idRow, zipedIndex, 1.0));
+        // int64_t usedIndex =  this->edgeIndexZip[cellEdgePtr[idRow]->index];
+        int64_t usedIndex =  cellEdgePtr[idRow]->index;
+        if (usedIndex <0) continue;
+        triplet_sp.push_back(Eigen::Triplet<double>(idRow, usedIndex, 1.0));
     }
     diagonal_EsZiped_sampled.setFromTriplets(triplet_sp.begin(), triplet_sp.end());
-    outVecL_geom = inDir.transpose()*Ni_mat*diagonal_EsZiped_sampled;
+    outVecL_geom = inDir.transpose()*Ni_mat*modifiedMat*diagonal_EsZiped_sampled;
     // this->logger->trace("eval EsCell = modifiedMat*EsEdge;");
     // EsCell = modifiedMat*EsEdge;
     // Eigen::Map<Eigen::MatrixXd> matBaseNi(&Ni_value[0][0], 3, 12);//映射成为3行12列的矩阵
