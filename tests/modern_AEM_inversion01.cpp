@@ -32,32 +32,44 @@ void genReces(Eigen::MatrixXd& locs){
 template <GeophysicsInversion::InversionScalar Scalar>
 void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    double rangeXYZ[6]    = {-600, 600, -600, 600, -10, 10};//注意对称一下 funSource用到了
-    double rangeObj001[6] = {-100, 0, -100, 100, 50, 50+50};
-    double rangeObj002[6] = {-100, 100, -100, 100, 50, 50+50};
-    double rangeSource[6] = {-320, 320, -320, 320, -100, 0};
- 
-    auto funGround = [&rangeXYZ](double x,double y,double z)->double{
-        if (z>-5 && z<5) return -1.0;
+    Eigen::VectorXd bbox_terine(6), bbox_anomaliesA(6), bbox_anomaliesB(6);
+    bbox_terine << -800, 800, -800, 800, -10, 10; /*地面剖分细一些*/
+    bbox_anomaliesA<< -100, 0, -100, 100, 50, 50+50; /*地下一个区域剖分细一些，方便计算出响应*/
+    bbox_anomaliesB<< -100, 100, -100, 100, 50, 50+50; /*地下一个区域剖分细一些，方便计算出响应*/
+
+    auto funcGround = [&bbox_terine](double x,double y,double z)->double{
+        if (z>-5 && z<5) return -1.0;};
+    auto func_anomaliesA = [&bbox_anomaliesA](double x,double y,double z)->double{
+        if(x>bbox_anomaliesA[0] && x<bbox_anomaliesA[1]  
+            && y>bbox_anomaliesA[2]  && y<bbox_anomaliesA[3]  
+            && z>bbox_anomaliesA[4]  && z<bbox_anomaliesA[5] ) return -1.0;
         return 1.0;};
-    auto funObj001 = [&rangeObj001](double x,double y,double z)->double{
-        if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5] ) return -1.0;
+    auto func_anomaliesB = [&bbox_anomaliesB](double x,double y,double z)->double{
+        if(x>bbox_anomaliesB[0] && x<bbox_anomaliesB[1]
+            && y>bbox_anomaliesB[2]  && y<bbox_anomaliesB[3]
+            && z>bbox_anomaliesB[4]  && z<bbox_anomaliesB[5] ) return -1.0;
         return 1.0;};
-    auto funObj002 = [&rangeObj002](double x,double y,double z)->double{
-        if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj002[4]  && z<rangeObj002[5] ) return -1.0;
-        return 1.0;};
-    auto funSource = [&rangeXYZ](double x,double y,double z)->double{
-        if (z>-25 && z<-15) return -1.0;
-        return 1.0;};
-    
+    auto func_meterials = [&bbox_terine, &bbox_anomaliesA, &bbox_anomaliesB](double x,double y,double z)->double{
+        if(x>bbox_anomaliesA[0] && x<bbox_anomaliesA[1] && y>bbox_anomaliesA[2]  && y<bbox_anomaliesA[3]  && z>bbox_anomaliesA[4]  && z<bbox_anomaliesA[5] ) {
+            return 0.01;
+        }else if(x>bbox_anomaliesB[0] && x<bbox_anomaliesB[1] && y>bbox_anomaliesB[2]  && y<bbox_anomaliesB[3]  && z>bbox_anomaliesB[4]  && z<bbox_anomaliesB[5] ) {
+            return 0.01;
+        }else if(z>0){
+            return 0.01;
+        }else{
+            return airConductivity;
+        }};
+
     int innerDepth = 8;
-    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.01, rangeXYZ, 6, funGround, innerDepth);
-    // octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj002, 6, funObj002, innerDepth);
+    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.01, bbox_terine.data(), bbox_terine.size(), funcGround, innerDepth);
+    // octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, bbox_anomaliesA.data(), bbox_anomaliesA.size(), func_anomaliesA, innerDepth);
+    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, bbox_anomaliesB.data(), bbox_anomaliesB.size(), func_anomaliesB, innerDepth);
+
 
     Eigen::MatrixXd locs, midPts;
     genReces(midPts);
     locs.resize(3, midPts.cols());
-    locs(0, Eigen::all).setConstant(10.0);
+    locs(0, Eigen::all).setConstant(5.0);
     locs = locs + midPts;
     int recePtsDepth = 11;
     octree.subdividePoints(locs.data(), locs.cols(), recePtsDepth); //剖分接收点
@@ -65,18 +77,7 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     int64_t maxDepth=20; int64_t minDepth=4;
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
-    auto funObj002_cellsEC = [&rangeObj001, &rangeObj002](double x,double y,double z)->double{
-        if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){   
-            return 0.001;
-        }else if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){
-            return 0.001;
-        }else if(z>0){
-            return 0.001;
-        }else{
-            return airConductivity;
-        }
-    };
-    octree.setMetrialWithFunc(funObj002_cellsEC); 
+    octree.setMetrialWithFunc(func_meterials); 
     octree.updateIndex();
 }
 

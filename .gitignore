@@ -2,6 +2,8 @@ example/
 build/
 CMakeFiles/
 tempData/
+# 忽略mumps的ooc文件，程序运行时生成，崩溃后可能需要手动删除
+mumps_ooc_tmpdir/
 CMakeCache.txt
 # 忽略所有 .txt 文件
 *.txt
