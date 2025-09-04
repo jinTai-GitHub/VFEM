@@ -1119,24 +1119,24 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
                 
                 /*use pure FEM matL*/
-                Eigen::VectorXd outVecL_FEM_geom;
-                COMPLEX128_t coeff_freq = -1.0/(1.0i*2.0*M_PI*singleSourceInfo.frequency);
-                COMPLEX128_t coeff_magneticMetrial = 1.0/(4*M_PI*1e-7 * 1.0); /*1/(mu0*mur)*/
-                eval_Hs_FEM(outVecL_FEM_geom, singleSourceInfo.receiverLoc, singleSourceInfo.receiverDir);
-                matL_SingleCol = coeff_freq*coeff_magneticMetrial*this->constrainMatrix.transpose()*outVecL_FEM_geom;
+                // Eigen::VectorXd outVecL_FEM_geom;
+                // COMPLEX128_t coeff_freq = -1.0/(1.0i*2.0*M_PI*singleSourceInfo.frequency);
+                // COMPLEX128_t coeff_magneticMetrial = 1.0/(4*M_PI*1e-7 * 1.0); /*1/(mu0*mur)*/
+                // eval_Hs_FEM(outVecL_FEM_geom, singleSourceInfo.receiverLoc, singleSourceInfo.receiverDir);
+                // Eigen::VectorXcd matL_SingleCol_FEM = coeff_freq*coeff_magneticMetrial*this->constrainMatrix.transpose()*outVecL_FEM_geom;
                 /*end use pure FEM matL*/
 
                 /*call WFEM func*/
-                // Eigen::MatrixXd receLoc_col = singleSourceInfo.receiverLoc;
-                // Eigen::VectorXd freqsVec_single = Eigen::VectorXd::Constant(1, singleSourceInfo.frequency);
-                // Eigen::MatrixXi receFieldTypes(6,1);
-                // receFieldTypes << 0,0,0,1,1,1; /*Ex,Ey,Ez,Hx,Hy,Hz, AEM需要测量 Hx,Hy,Hz*/
-                // Eigen::SparseMatrix<double> spMatL_singleCol;/*return shape Nfield*Nedges_unziped */
-                // evalMatrixL_Loc_WFEM(receLoc_col, receFieldTypes, spMatL_singleCol, false);
-                // Eigen::MatrixXcd coeff_freq_col;/*would be shape 3*1*/
-                // evalMatrixL_Freq_WFEM(receLoc_col, receFieldTypes, freqsVec_single, coeff_freq_col);
-                // Eigen::MatrixXcd coeff_freq_col_diagnal = coeff_freq_col.col(0).asDiagonal();
-                // matL_SingleCol = this->constrainMatrix.transpose()*spMatL_singleCol.transpose()*coeff_freq_col_diagnal*singleSourceInfo.receiverDir;/*Nedges_unziped * 1*/
+                Eigen::MatrixXd receLoc_col = singleSourceInfo.receiverLoc;
+                Eigen::VectorXd freqsVec_single = Eigen::VectorXd::Constant(1, singleSourceInfo.frequency);
+                Eigen::MatrixXi receFieldTypes(6,1);
+                receFieldTypes << 0,0,0,1,1,1; /*Ex,Ey,Ez,Hx,Hy,Hz, AEM需要测量 Hx,Hy,Hz*/
+                Eigen::SparseMatrix<double> spMatL_singleCol;/*return shape Nfield*Nedges_unziped */
+                evalMatrixL_Loc_WFEM(receLoc_col, receFieldTypes, spMatL_singleCol, false);
+                Eigen::MatrixXcd coeff_freq_col;/*would be shape 3*1*/
+                evalMatrixL_Freq_WFEM(receLoc_col, receFieldTypes, freqsVec_single, coeff_freq_col);
+                Eigen::MatrixXcd coeff_freq_col_diagnal = coeff_freq_col.col(0).asDiagonal();
+                Eigen::VectorXcd matL_SingleCol_FEM = this->constrainMatrix.transpose()*spMatL_singleCol.transpose()*coeff_freq_col_diagnal*singleSourceInfo.receiverDir;/*Nedges_unziped * 1*/
                 /*end call WFEM func*/
 
                 /*gather rhs and set to solver*/
@@ -1175,7 +1175,6 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                         if (rank==mpiRoot && isOutPutLog) this->logger->trace("gather rhs is equal.");
                     }
 
-
                     /*设置rhs 右端项并求解获得Es, 把RHS设置到Es，求解之后直接放在Es上*/
                     if (rank==mpiRoot && isOutPutLog) this->logger->trace("设置rhs 右端项并求解获得Es...");
                     mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>( writeMatEsSingleFreq.data() + groupDataShift, this->zipSize, rhs_cols));
@@ -1200,15 +1199,27 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     int obsDataShift = idFreq*this->multiSourceNum + loop*size;
                     MPI_Gatherv(singleSourceInfo.jacobi_L_vecT.data(), this->modelSize, complex_type, 
                         this->matJacobi_L.data() + obsDataShift*this->modelSize, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);/*聚合积分方程雅可比矩阵*/
+                    
                     /*聚合观测数据 观测数据应该是？Hs吧, 计算yObs = L.transpose()*(Ep+Es) */
                     Eigen::VectorXcd Ep_deDim = this->constrainMatrix.transpose()*singleSourceInfo.ElecFieldPrimary;
-                    COMPLEX128_t yObs = matL_SingleCol.dot(Ep_deDim + singleSourceInfo.rhs);
+                    COMPLEX128_t yObs = matL_SingleCol.dot(Ep_deDim + singleSourceInfo.rhs);/* FE-IE method*/
+                    COMPLEX128_t yObsFEM = matL_SingleCol_FEM.dot(singleSourceInfo.rhs);/* FE method*/
+                    /*两个值应该差不多*/
+                    bool isEqual_yobs = std::abs(yObs-yObsFEM)<1e-6;
+                    if (!isEqual_yobs) {
+                        this->logger->error("rank {} not equal between two yObs. yobsFEIE=({:.4e},{:.4e}), yobsFE=({:.4e},{:.4e}).", rank, yObs.real(), yObs.imag(), yObsFEM.real(), yObsFEM.imag());
+                    }else{
+                        this->logger->trace("rank {} equal between two yObs. yobsFEIE=({:.4e},{:.4e}), yobsFE=({:.4e},{:.4e}).", rank, yObs.real(), yObs.imag(), yObsFEM.real(), yObsFEM.imag());
+                    }
+
                     /*聚合观测数据 观测数据应该是？Hs吧, 聚合*/
                     recvcounts_displs = recvcounts_displs_base;/*放大成1数量*/
-
                     MPI_Gatherv(&yObs, 1, complex_type, 
                         this->yPred.data() + obsDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);/*聚合观测数据*/
-                    
+                    this->logger->trace("yObs_11:({:.4e},{:.4e})", 
+                        this->yPred.data()[obsDataShift+11].real(),this->yPred.data()[obsDataShift+11].imag() 
+                    );
+
                     /*检查nan*/
                     bool containNan, containInf;
                     Eigen::Map<Eigen::VectorXcd> yObs_map(this->yPred.data() + obsDataShift, rhs_cols);
@@ -1243,25 +1254,28 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     MPI_Gatherv(matL_SingleCol.data(), matL_SingleCol.size(), complex_type,
                     nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);
 
-                    /*分发Es*/
+                    /*分发Es 到 rhs*/
                     MPI_Scatterv(nullptr, nullptr, nullptr, complex_type,
                     singleSourceInfo.rhs.data(), singleSourceInfo.rhs.size(), complex_type, mpiRoot, comm);
 
                     /*聚合积分方程 雅可比矩阵 jacobi_L*/
                     singleSourceInfo.ElecFieldSecondary = this->constrainMatrix*singleSourceInfo.rhs;
                     Eigen::VectorXcd EpAndEs_UnZip = singleSourceInfo.ElecFieldSecondary+singleSourceInfo.ElecFieldPrimary;
-                    /* 积分方程雅可比矩阵的一行J_row_L, (modelSize,1) */
-                    singleSourceInfo.jacobi_L_vecT.noalias() = (singleSourceInfo.matIE_partical_x*EpAndEs_UnZip).reshaped(this->modelSize, 3)*singleSourceInfo.receiverDir;
+                    Eigen::MatrixXcd matIE_jacobi = (singleSourceInfo.matIE_partical_x*EpAndEs_UnZip).reshaped(this->modelSize, 3);/* 积分方程雅可比矩阵的一行J_row_L, (modelSize,1) */
+                    singleSourceInfo.jacobi_L_vecT.noalias() = matIE_jacobi*singleSourceInfo.receiverDir;
                     MPI_Gatherv(singleSourceInfo.jacobi_L_vecT.data(), this->modelSize, complex_type,
                     nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合积分方程雅可比矩阵*/
 
                     /*聚合观测数据 观测数据应该是？Hs吧, 计算*/
-                    Eigen::MatrixXcd matIE_jacobi = (singleSourceInfo.matIE_partical_x*EpAndEs_UnZip).reshaped(this->modelSize, 3);
-                    // Eigen::Vector3cd Hs = matIE_jacobi.transpose()*vecDeltaSigma;
-                    // COMPLEX128_t yObs = singleSourceInfo.receiverDir.dot(Hs);
-                    // Eigen::Vector3cd Hs = singleSourceInfo.matIntgralEquationOfEs*(EpAndEs_UnZip);
-                    // COMPLEX128_t yObs = singleSourceInfo.receiverDir.dot(Hs);
-                    COMPLEX128_t yObs = matL_SingleCol.dot(this->constrainMatrix.transpose()*singleSourceInfo.ElecFieldPrimary + singleSourceInfo.rhs);
+                    Eigen::VectorXcd Ep_deDim = this->constrainMatrix.transpose()*singleSourceInfo.ElecFieldPrimary;
+                    COMPLEX128_t yObs = matL_SingleCol.dot(Ep_deDim + singleSourceInfo.rhs);/* FE-IE method*/
+                    COMPLEX128_t yObsFEM = matL_SingleCol_FEM.dot(singleSourceInfo.rhs);/* FE method*/
+                    // /*两个值应该差不多*/
+                    // bool isEqual_yobs = std::abs(yObs-yObsFEM)<1e-6;
+                    // if (!isEqual_yobs) {
+                    //     this->logger->error("rank {} not equal between two yObs. yobsFEIE=({:.4e},{:.4e}), yobsFE=({:.4e},{:.4e}).", rank, yObs.real(), yObs.imag(), yObsFEM.real(), yObsFEM.imag());
+                    // }
+
                     /*聚合观测数据 观测数据应该是？Hs吧, 聚合*/
                     MPI_Gatherv(&yObs, 1, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);
                 }

@@ -9,7 +9,7 @@
 #include "../src/PhysicsFDEM.h"
 #include <cstdlib> // 包含exit函数所需的头文件
 
-double airConductivity = 0.01; // S/m
+double airConductivity = 1e-6; // S/m
 
 
 void genReces(Eigen::MatrixXd& locs){
@@ -20,8 +20,8 @@ void genReces(Eigen::MatrixXd& locs){
     locs.setZero();
     for (int i = 0; i < nPtx; ++i) {
         for (int j = 0; j < nPty; ++j) {
-            locs(0, i*nPty+j) = -200 + i*dx + 0.01* 3.1415926;
-            locs(1, i*nPty+j) = -200 + j*dy + 0.01* 3.1415926;
+            locs(0, i*nPty+j) = -200 + i*dx;
+            locs(1, i*nPty+j) = -200 + j*dy;
             locs(2, i*nPty+j) = -50;
         }
     }
@@ -51,15 +51,15 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
         return 1.0;};
     
     int innerDepth = 8;
-    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, rangeXYZ, 6, funGround, innerDepth);
+    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.01, rangeXYZ, 6, funGround, innerDepth);
     octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj002, 6, funObj002, innerDepth);
 
     Eigen::MatrixXd locs, midPts;
     genReces(midPts);
     locs.resize(3, midPts.cols());
-    locs(0, Eigen::all).setConstant(5.0);
+    locs(0, Eigen::all).setConstant(10.0);
     locs = locs + midPts;
-    int recePtsDepth = 10;
+    int recePtsDepth = 11;
     octree.subdividePoints(locs.data(), locs.cols(), recePtsDepth); //剖分接收点
 
     int64_t maxDepth=20; int64_t minDepth=4;
@@ -67,11 +67,11 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.subdivideBalanced();
     auto funObj002_cellsEC = [&rangeObj001, &rangeObj002](double x,double y,double z)->double{
         if(x>rangeObj001[0] && x<rangeObj001[1]  && y>rangeObj001[2]  && y<rangeObj001[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){   
-            return 0.05;
+            return 0.001;
         }else if(x>rangeObj002[0] && x<rangeObj002[1]  && y>rangeObj002[2]  && y<rangeObj002[3]  && z>rangeObj001[4]  && z<rangeObj001[5]){
-            return 0.01;
+            return 0.001;
         }else if(z>0){
-            return 0.01;
+            return 0.001;
         }else{
             return airConductivity;
         }
@@ -143,15 +143,16 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     nFreqs= 1;
     Eigen::VectorXd multi_momentForEachSource(nFreqs), multi_freqsForEachSource(nFreqs);
     multi_momentForEachSource.setOnes();
-    multi_freqsForEachSource<< 100.0; //设置频率
+    multi_freqsForEachSource<< 1000.0; //设置频率
 
     genReces(midPts);
     multiSource_Loc.setZero();
     multiSource_Dir.setZero();
     multiTarget_Loc.setZero();
     multiTarget_Dir.setZero();
-    multiSource_Loc(0, Eigen::all).setConstant(-5.0);
-    multiTarget_Loc(0, Eigen::all).setConstant(5.0);
+    multiSource_Loc(0, Eigen::all).setConstant(-10.0);
+    multiTarget_Loc(0, Eigen::all).setConstant(10.0);
+    // multiTarget_Loc(2, Eigen::all).setConstant(20.0);
     multiSource_Loc = multiSource_Loc + midPts;
     multiTarget_Loc = multiTarget_Loc + midPts;
 
@@ -169,7 +170,7 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource.data(), 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource.data(), 1, nFreqs));
     octree.setBackgroundEC_Green(airConductivity);/*设置计算中空气电导率*/
-    octree.setIntegralRangeForMultiPoint(-400, 400, -400, 400, 0, 400);//x_min, x_max, y_min, y_max, z_min, z_max
+    octree.setIntegralRangeForMultiPoint(-600, 600, -600, 600, 0, 600);//x_min, x_max, y_min, y_max, z_min, z_max
 }
 
 int main(int argc, char *argv[]){
