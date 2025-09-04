@@ -1216,9 +1216,6 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     recvcounts_displs = recvcounts_displs_base;/*放大成1数量*/
                     MPI_Gatherv(&yObs, 1, complex_type, 
                         this->yPred.data() + obsDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);/*聚合观测数据*/
-                    this->logger->trace("yObs_11:({:.4e},{:.4e})", 
-                        this->yPred.data()[obsDataShift+11].real(),this->yPred.data()[obsDataShift+11].imag() 
-                    );
 
                     /*检查nan*/
                     bool containNan, containInf;
@@ -1241,7 +1238,6 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     if(std::isnan(singleSourceInfo.jacobi_L_vecT.norm()))
                         this->logger->error("rank {} has nan in jacobi_L_vecT.", rank);
                     
-
                 }else{
                     MPI_Gatherv(singleSourceInfo.ElecFieldPrimary.data(), singleSourceInfo.ElecFieldPrimary.size(), complex_type,
                     nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合Ep*/

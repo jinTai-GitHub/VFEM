@@ -52,7 +52,7 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     
     int innerDepth = 8;
     octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.01, rangeXYZ, 6, funGround, innerDepth);
-    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj002, 6, funObj002, innerDepth);
+    // octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, rangeObj002, 6, funObj002, innerDepth);
 
     Eigen::MatrixXd locs, midPts;
     genReces(midPts);
