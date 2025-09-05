@@ -1368,9 +1368,13 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
 
             if(isOutPutLog) this->logger->trace("read matEp from {}", saveMatEpFile.string());
             if(!readMatrix(saveMatEpFile.string(), readMatEpSingleFreq)) this->logger->error("read matEp failed!");
+            this->logger->trace("matL matEs matEp size: {}x{}", readMatLSingleFreq.rows(), readMatLSingleFreq.cols());
+            this->logger->trace("matL matEs matEp size: {}x{}", readMatEsSingleFreq.rows(), readMatEsSingleFreq.cols());
+            this->logger->trace("matL matEs matEp size: {}x{}", readMatEpSingleFreq.rows(), readMatEpSingleFreq.cols());
 
             assert(readMatLSingleFreq.cols() == readMatEsSingleFreq.cols() && readMatLSingleFreq.cols() == readMatEpSingleFreq.cols() && "matL matEs matEp cols not equal!");
-            assert(readMatLSingleFreq.rows() == readMatEsSingleFreq.rows() && readMatLSingleFreq.rows() == readMatEpSingleFreq.rows() && "matL matEs matEp rows not equal!");
+            assert(readMatLSingleFreq.rows() == readMatEsSingleFreq.rows() && "matL matEs rows not equal!");
+            assert(this->constrainMatrix.rows() == readMatEpSingleFreq.rows() && "matL and matC.T*matEp, rows not equal!");
 
             matEsAndEpSingleFreq = this->constrainMatrix.transpose()*readMatEpSingleFreq+readMatEsSingleFreq;
             readMatEsSingleFreq.resize(0,0);//释放内存
