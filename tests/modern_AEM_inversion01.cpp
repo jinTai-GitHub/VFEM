@@ -61,7 +61,7 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
         }};
 
     int innerDepth = 8;
-    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.01, bbox_terine.data(), bbox_terine.size(), funcGround, innerDepth);
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, bbox_terine.data(), bbox_terine.size(), funcGround, innerDepth);
     // octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, bbox_anomaliesA.data(), bbox_anomaliesA.size(), func_anomaliesA, innerDepth);
     octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, bbox_anomaliesB.data(), bbox_anomaliesB.size(), func_anomaliesB, innerDepth);
 
@@ -171,7 +171,7 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource.data(), 1, nFreqs),
                             Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource.data(), 1, nFreqs));
     octree.setBackgroundEC_Green(airConductivity);/*设置计算中空气电导率*/
-    octree.setIntegralRangeForMultiPoint(-600, 600, -600, 600, 0, 600);//x_min, x_max, y_min, y_max, z_min, z_max
+    octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 300);//x_min, x_max, y_min, y_max, z_min, z_max
 }
 
 int main(int argc, char *argv[]){

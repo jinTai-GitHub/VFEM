@@ -22,7 +22,7 @@ void genReces(Eigen::MatrixXd& locs){
         for (int j = 0; j < nPty; ++j) {
             locs(0, i*nPty+j) = -20 + i*dx + 0.01;
             locs(1, i*nPty+j) = -20 + j*dy + 0.01;
-            locs(2, i*nPty+j) = -10;
+            locs(2, i*nPty+j) = -50;
         }
     }
     return;

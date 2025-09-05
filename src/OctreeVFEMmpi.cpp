@@ -2936,8 +2936,8 @@ void OctreeVFEMmpi::genDistributedMats_CMCt(const MPI_Comm &comm)
         matC.resize(this->zipSize, cellMatFT.cols());
         matC.setZero();
         mat_CMCt.resize(this->zipSize, this->zipSize); //单元质量矩阵几何部分
-        assert(cellMatFT.rows() == 12 "cellMatFT.rows() != 12");
-        assert(cellMatFT.cols() == 12 "cellMatFT.cols() != 12");
+        assert(cellMatFT.rows() == 12 && "cellMatFT.rows() != 12");
+        assert(cellMatFT.cols() == 12 && "cellMatFT.cols() != 12");
 
         matC.setFromTriplets(triplets_matC.begin(), triplets_matC.end());
         

@@ -2,7 +2,11 @@ cmake_minimum_required(VERSION 3.20...4.0)
 
 project(VFEM_Project LANGUAGES C CXX Fortran)
 
-set(CMAKE_BUILD_TYPE Release)  # Release / Debug
+set(CMAKE_BUILD_TYPE Release)  # Release / Debug # Release版本中不会启用assert
+
+# 在release 中启用assert，不推荐
+set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -UNDEBUG")
+set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -UNDEBUG")
 
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
