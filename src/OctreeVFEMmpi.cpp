@@ -718,6 +718,8 @@ void OctreeVFEMmpi::genDataConstraintWy()
 /*正演计算部分
 forward simulation */
 void OctreeVFEMmpi::checkConstrain(){
+    this->edgeIndexZip.clear();/*先清空*/
+    this->edgeIndexUnZip.clear();/*先清空*/
     //检测出哪些边是边界，然后给这些边标记上边界属性
     Eigen::Vector3d minHalfSize;
     this->unZipSize = this->totalIndexEdgeNum;
@@ -1368,9 +1370,6 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
 
             if(isOutPutLog) this->logger->trace("read matEp from {}", saveMatEpFile.string());
             if(!readMatrix(saveMatEpFile.string(), readMatEpSingleFreq)) this->logger->error("read matEp failed!");
-            this->logger->trace("matL matEs matEp size: {}x{}", readMatLSingleFreq.rows(), readMatLSingleFreq.cols());
-            this->logger->trace("matL matEs matEp size: {}x{}", readMatEsSingleFreq.rows(), readMatEsSingleFreq.cols());
-            this->logger->trace("matL matEs matEp size: {}x{}", readMatEpSingleFreq.rows(), readMatEpSingleFreq.cols());
 
             assert(readMatLSingleFreq.cols() == readMatEsSingleFreq.cols() && readMatLSingleFreq.cols() == readMatEpSingleFreq.cols() && "matL matEs matEp cols not equal!");
             assert(readMatLSingleFreq.rows() == readMatEsSingleFreq.rows() && "matL matEs rows not equal!");
@@ -1420,9 +1419,7 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
                 Eigen::MatrixXcd orignRHS = readMatLSingleFreq.block(0, colStart, ROWS, blockSize);
                 // Eigen::MatrixXcd diffRHS = reconRHS - orignRHS;
                 /*检测两个矩阵是否相似*/
-                if (reconRHS.isApprox(orignRHS, 1e-6)) {
-                    this->logger->trace("reconRHS.isApprox orignRHS");
-                }else{
+                if (!reconRHS.isApprox(orignRHS, 1e-6)) {
                     this->logger->error("reconRHS is not Approx orignRHS, reconRHS.norm:{:.4e}, orignRHS.norm:{:.4e}", reconRHS.norm(), orignRHS.norm());
                 }
             }
