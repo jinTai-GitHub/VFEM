@@ -107,7 +107,7 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     /*设置计算中空气电导率*/
     octree.setBackgroundEC_Green(airConductivity);
     /*设置积分方程积分区域，x_min, x_max, y_min, y_max, z_min, z_max*/
-    octree.setIntegralRangeForMultiPoint(-600, 600, -600, 600, 0, 600);
+    octree.setIntegralRangeForMultiPoint(-500, 500, -500, 500, 0, 500);
 }
 
 int main(int argc, char *argv[]){
