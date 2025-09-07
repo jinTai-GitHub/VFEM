@@ -51,9 +51,9 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
         return 1.0;};
     auto func_meterials = [&bbox_terine, &bbox_anomaliesA, &bbox_anomaliesB](double x,double y,double z)->double{
         if(x>bbox_anomaliesA[0] && x<bbox_anomaliesA[1] && y>bbox_anomaliesA[2]  && y<bbox_anomaliesA[3]  && z>bbox_anomaliesA[4]  && z<bbox_anomaliesA[5] ) {
-            return 0.01;
+            return 0.1;
         }else if(x>bbox_anomaliesB[0] && x<bbox_anomaliesB[1] && y>bbox_anomaliesB[2]  && y<bbox_anomaliesB[3]  && z>bbox_anomaliesB[4]  && z<bbox_anomaliesB[5] ) {
-            return 0.01;
+            return 0.005;
         }else if(z>0){
             return 0.01;
         }else{
@@ -63,6 +63,7 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     int innerDepth = 8;
     octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, bbox_terine.data(), bbox_terine.size(), funcGround, innerDepth);
     // octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, bbox_anomaliesA.data(), bbox_anomaliesA.size(), func_anomaliesA, innerDepth);
+    innerDepth = 9;
     octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, bbox_anomaliesB.data(), bbox_anomaliesB.size(), func_anomaliesB, innerDepth);
 
 
@@ -365,7 +366,7 @@ int main(int argc, char *argv[]){
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
-        configPtr->lambdas = Eigen::Vector4d(0.0, 0.0, 0.0, 0.0);
+        configPtr->lambdas = Eigen::Vector4d(1.0, 1.0, 1.0, 1.0);
         physicsPtr->octreeVFEM.genConstraintWm(configPtr->modelConstraints);//生成约束矩阵
         // physicsPtr->octreeVFEM.genConstraintWm();//弃用
         // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm);

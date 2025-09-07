@@ -331,7 +331,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         
         result_.currentRMS = std::sqrt((config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size());
 
-#if true
+#if false
         int tID = 0;
         log(spdlog::level::info, "model(tID)={:.4e},grad(tID):{:.4e}, phiD={:.4e}, phiM={:.4e}, Fx={:.8e}, ", result_.currentModel(tID), result_.currentGradient(tID), result_.current_phi_d, result_.current_phi_m, result_.currentObjective);
         double Fx1 = result_.currentObjective;
