@@ -73,7 +73,7 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     locs(0, Eigen::all).setConstant(5.0);
     locs = locs + midPts;
     int recePtsDepth = 11;
-    octree.subdividePoints(locs.data(), locs.cols(), recePtsDepth); //剖分接收点
+    // octree.subdividePoints(locs.data(), locs.cols(), recePtsDepth); //剖分接收点
 
     int64_t maxDepth=20; int64_t minDepth=4;
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);

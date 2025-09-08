@@ -112,7 +112,7 @@ if __name__ == "__main__":
         xGrid,yGrid = np.meshgrid(xArr, yArr)
         xGridArr = xGrid.flatten()
         yGridArr = yGrid.flatten()
-        plotFreqID = 1
+        plotFreqID = 0
         plotVal1 = np.real(gridData[plotFreqID, :, :])
         plotVal2 = np.imag(gridData[plotFreqID, :, :])
         im1 = ax1.contourf(xArr, yArr, plotVal1, cmap=cmap, levels=coutourLevel)
@@ -127,7 +127,7 @@ if __name__ == "__main__":
         plt.show()
         fig.savefig(save_obsDataFile, dpi=300)
 
-    if False:
+    if True:
         gridDataContrast = obsDataContrast.reshape((freqsNum, xSize, ySize))
         # plt.figure()
         fig, ((ax1, ax2),(ax3, ax4), (ax5, ax6)) = plt.subplots(3, 2, figsize=(7, 10), num='obsData', sharex=True, sharey=True,                                        # constrained_layout=False,
