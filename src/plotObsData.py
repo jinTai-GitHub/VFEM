@@ -47,7 +47,7 @@ if __name__ == "__main__":
     src_dir = os.path.dirname(os.path.abspath(__file__))
     proj_dir = os.path.dirname(src_dir)
     obsData_default = os.path.join(proj_dir, "tests", "outs", "AEM", "obj002_multi_obsData.csv")
-    obsData_recon = os.path.join(proj_dir, "tests", "outs", "AEM", "reConstructedData", "reconData_003.csv")
+    obsData_recon = os.path.join(proj_dir, "tests", "outs", "AEM", "reConstructedData", "reconData_001.csv")
     saveFile_default = os.path.join(proj_dir, "tests", "outs", "AEM", "obj002_multi_obsData.png")
     parser = ArgumentParser(description="Plot the observation data")
     parser.add_argument('--plot', action='store_true', help='plot the data')
@@ -76,32 +76,29 @@ if __name__ == "__main__":
     xSize = 21
     ySize = 21
     gridData = obsData.reshape((freqsNum, xSize, ySize))
-    gridDataContrast = obsDataContrast.reshape((freqsNum, xSize, ySize))
     print(f"gridData shape: {gridData.shape}")
     # plot the data
 
-    arrayOriData = np.concatenate([gridData.flatten().real, gridData.flatten().imag])
-    arrayContrastData = np.concatenate([gridDataContrast.flatten().real, gridDataContrast.flatten().imag])
-    weights = 100/ np.abs(arrayOriData)
-    RMS = np.linalg.norm(weights*(arrayOriData - arrayContrastData)) / arrayOriData.size
+    # arrayOriData = np.concatenate([gridData.flatten().real, gridData.flatten().imag])
+    # arrayContrastData = np.concatenate([gridDataContrast.flatten().real, gridDataContrast.flatten().imag])
+    # weights = 100/ np.abs(arrayOriData)
+    # RMS = np.linalg.norm(weights*(arrayOriData - arrayContrastData)) / arrayOriData.size
+    # remainErr = weights*(arrayOriData - arrayContrastData)
+    # print(f"RMS: {RMS}")
+    # print((weights*arrayOriData)[0:10])
+    # print((weights*arrayContrastData)[0:10])
+    # print((weights*(arrayOriData-arrayContrastData))[0:10])
+    # print(f"maxErr: {np.max(remainErr)}")
+    # print(f"minErr: {np.min(remainErr)}")
+    # print(f"mean: {np.mean(remainErr)}")
+    # print(f"stdErr: {np.std(remainErr)}")
+    # print(f"normErr: {np.sqrt(np.sum(remainErr*remainErr))}")
+    # print(f"RMS_me: {np.sum(remainErr*remainErr)/remainErr.size}")
+    # oneErr = np.ones_like(remainErr)
+    # print(np.sum(oneErr*oneErr)/oneErr.size)
 
-    remainErr = weights*(arrayOriData - arrayContrastData)
-
-    print(f"RMS: {RMS}")
-    print((weights*arrayOriData)[0:10])
-    print((weights*arrayContrastData)[0:10])
-    print((weights*(arrayOriData-arrayContrastData))[0:10])
-    print(f"maxErr: {np.max(remainErr)}")
-    print(f"minErr: {np.min(remainErr)}")
-    print(f"mean: {np.mean(remainErr)}")
-    print(f"stdErr: {np.std(remainErr)}")
-    print(f"normErr: {np.sqrt(np.sum(remainErr*remainErr))}")
-    print(f"RMS_me: {np.sum(remainErr*remainErr)/remainErr.size}")
-    oneErr = np.ones_like(remainErr)
-    print(np.sum(oneErr*oneErr)/oneErr.size)
-
-    if False:
-        plt.figure()
+    if True:
+        # plt.figure()
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7, 3), num='obsData', sharex=True, sharey=True)
         fig.set_dpi(300)
         fig.subplots_adjust(right=0.9, hspace=0.3, wspace=0.3)
@@ -115,7 +112,7 @@ if __name__ == "__main__":
         xGrid,yGrid = np.meshgrid(xArr, yArr)
         xGridArr = xGrid.flatten()
         yGridArr = yGrid.flatten()
-        plotFreqID = 0
+        plotFreqID = 1
         plotVal1 = np.real(gridData[plotFreqID, :, :])
         plotVal2 = np.imag(gridData[plotFreqID, :, :])
         im1 = ax1.contourf(xArr, yArr, plotVal1, cmap=cmap, levels=coutourLevel)
@@ -130,7 +127,8 @@ if __name__ == "__main__":
         plt.show()
         fig.savefig(save_obsDataFile, dpi=300)
 
-    if True:
+    if False:
+        gridDataContrast = obsDataContrast.reshape((freqsNum, xSize, ySize))
         # plt.figure()
         fig, ((ax1, ax2),(ax3, ax4), (ax5, ax6)) = plt.subplots(3, 2, figsize=(7, 10), num='obsData', sharex=True, sharey=True,                                        # constrained_layout=False,
                                         )

@@ -15,13 +15,13 @@ double airConductivity = 1e-6; // S/m
 void genReces(Eigen::MatrixXd& locs){
     // 生成接收点位置
     int nPtx = 21, nPty = 21;
-    double dx = 100.0, dy=100.0;
+    double dx = 80.0, dy=80.0;
     locs.resize(3, nPtx*nPty);
     locs.setZero();
     for (int i = 0; i < nPtx; ++i) {
         for (int j = 0; j < nPty; ++j) {
-            locs(0, i*nPty+j) = -1000 + i*dx;
-            locs(1, i*nPty+j) = -1000 + j*dy;
+            locs(0, i*nPty+j) = -800 + i*dx;
+            locs(1, i*nPty+j) = -800 + j*dy;
             locs(2, i*nPty+j) = -50;
         }
     }
@@ -33,7 +33,7 @@ template <GeophysicsInversion::InversionScalar Scalar>
 void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     Eigen::VectorXd bbox_terine(6), bbox_anomaliesA(6), bbox_anomaliesB(6);
-    bbox_terine << -1500, 1500, -1500, 1500, -10, 10; /*地面剖分细一些*/
+    bbox_terine << -1600, 1600, -1600, 1600, -10, 10; /*地面剖分细一些*/
     bbox_anomaliesA<< -300, 0, -100, 100, 250, 250+50; /*地下一个区域剖分细一些，方便计算出响应*/
     bbox_anomaliesB<< -300, 300, -100, 100, 250, 250+50; /*地下一个区域剖分细一些，方便计算出响应*/
 
@@ -63,8 +63,8 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     int innerDepth = 8;
     octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, bbox_terine.data(), bbox_terine.size(), funcGround, innerDepth);
     // octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, bbox_anomaliesA.data(), bbox_anomaliesA.size(), func_anomaliesA, innerDepth);
-    innerDepth = 9;
-    octree.subdivideWithMetralFunc((uint64_t)9, (uint64_t)9, 0.1, bbox_anomaliesB.data(), bbox_anomaliesB.size(), func_anomaliesB, innerDepth);
+    innerDepth = 8;
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.1, bbox_anomaliesB.data(), bbox_anomaliesB.size(), func_anomaliesB, innerDepth);
 
 
     Eigen::MatrixXd locs, midPts;
@@ -142,10 +142,10 @@ void set_source_state(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     Eigen::MatrixXd multiSource_Loc(3,nPt), midPts(3,nPt), multiSource_Dir(3,nPt), multiTarget_Loc(3,nPt), multiTarget_Dir(3,nPt);
     Eigen::MatrixXi multiSource_IsMagDipole(1,nPt);
 
-    nFreqs= 1;
+    nFreqs= 2;
     Eigen::VectorXd multi_momentForEachSource(nFreqs), multi_freqsForEachSource(nFreqs);
     multi_momentForEachSource.setOnes();
-    multi_freqsForEachSource<< 1000.0; //设置频率
+    multi_freqsForEachSource<< 100.0, 500.0; //设置频率
 
     genReces(midPts);
     multiSource_Loc.setZero();

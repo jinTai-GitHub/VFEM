@@ -189,6 +189,16 @@ bool readMatrix(const std::string& filename, Eigen::MatrixX<Scalar>& data, bool 
             NULL                       // 模板文件句柄
         );
         if (hFile == INVALID_HANDLE_VALUE) std::cerr << "CreateFileA: open file failed: " << GetLastError() << std::endl;
+        
+        /*获取文件大小*/
+        LARGE_INTEGER fileSize;
+        if (!GetFileSizeEx(hFile, &fileSize)) {
+            std::cerr << "GetFileSizeEx failed: " << GetLastError() << std::endl;
+            CloseHandle(hFile);
+            return false;
+        }
+        const size_t file_size = static_cast<size_t>(fileSize.QuadPart);
+        
         /*创建文件映射*/
         HANDLE hMapping = CreateFileMappingA(
             hFile,           // 文件句柄
@@ -202,8 +212,9 @@ bool readMatrix(const std::string& filename, Eigen::MatrixX<Scalar>& data, bool 
             CloseHandle(hFile);
             return false;
         }
+
         /*映射文件视图 (MapViewOfFile)*/
-        const size_t file_size = GetFileSize(hFile, NULL);
+        // const size_t file_size = GetFileSize(hFile, NULL);/* 这个获取不准，是因为文件太大了吧?*/
         void* pData = MapViewOfFile(
             hMapping,            // 映射对象句柄
             FILE_MAP_READ,      // 访问权限
@@ -240,14 +251,22 @@ bool readMatrix(const std::string& filename, Eigen::MatrixX<Scalar>& data, bool 
             swap_bytes(header.rows);
             swap_bytes(header.cols);
         }
-
-        data.resize(header.rows, header.cols);
+        /*检查文件大小是否足够*/
         size_t total_elements = header.rows * header.cols;
         size_t data_size = total_elements * sizeof(Scalar);
+        size_t required_size = sizeof(header) + data_size;
+
+        if (file_size < required_size) {
+            std::cerr << "File size is too small. Expected: " << required_size << " bytes, got: " << file_size << " bytes." << std::endl;
+            UnmapViewOfFile(pData);
+            CloseHandle(hMapping);
+            CloseHandle(hFile);
+            return false;
+        }
+
+        data.resize(header.rows, header.cols);
         std::memcpy(data.data(), static_cast<char*>(pData)+ sizeof(header), data_size);
-
         if (need_swap) convert_if_needed(data.data(), total_elements, true);
-
         UnmapViewOfFile(pData);
         CloseHandle(hMapping);
         CloseHandle(hFile);
