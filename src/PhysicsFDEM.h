@@ -110,7 +110,7 @@ template <GeophysicsInversion::InversionScalar Scalar>
 inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDenseMatrix &jacobianOut){
     Eigen::VectorXcd yPredsComplex, vec_EC_partial_lnEC;
     std::string save_mmap_dir = "./tempData";
-    std::string save_mmap_prefix = "mmap_files";\
+    std::string save_mmap_prefix = "mmap_files";
     int yObsSize,modelSize;
     Eigen::MatrixXcd matJacobiComplex;/*计算场值*/
     Eigen::MatrixXcd matJacobi_FEM, matJacobi_IE;
