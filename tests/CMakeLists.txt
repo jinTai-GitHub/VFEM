@@ -48,8 +48,8 @@ set(SOURCE_FILES
     # "./modern_WFEM_validity.cpp"     # 替换为实际源文件名
     # "./modern_AEM_validity.cpp"     # 替换为实际源文件名
     # "./modern_AEM_inversion01.cpp"     # 替换为实际源文件名
-    # "./modern_AEM_inversion_biggerArea.cpp"     # 替换为实际源文件名
-    "./modern_AEM_oocTest.cpp"    # 检查ooc模式下是否正常运行
+    "./modern_AEM_inversion_biggerArea.cpp"     # 替换为实际源文件名
+    # "./modern_AEM_oocTest.cpp"    # 检查ooc模式下是否正常运行
     # "./test_matrix_io.cpp"     # 替换为实际源文件名
     #  "./testMPI.cpp" 
     # 添加更多源文件...
