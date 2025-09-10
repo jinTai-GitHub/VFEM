@@ -1013,7 +1013,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
     MPI_Comm_size(comm, &size);
     MPI_Comm_rank(comm, &rank);
     if (rank==0) evalTimeInfoChrono("simulation_AEM");
-    bool isOutPutLog = false, IsSymmetric=true, isEvalTwoPart = true;
+    bool isOutPutLog = true, IsSymmetric=true, isEvalTwoPart = true;
     /*MPI通信数据类型*/
     MPI_Datatype complex_type;
     MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
@@ -1096,15 +1096,15 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
             mumpsPPSolver.saveState(save_freq_dir.string(), save_prefix);
         }/*end if mpiroot*/
 
+
+#define VALIDITY_SIMULATION false
         /*各个节点组装右端项目，计算出 求解次数 */
+        if (rank==mpiRoot) this->logger->trace("simulation_AEM: freq:{}/{}, group_num:{}, start_loop_solve...", idFreq+1, this->multiFreqNum, LOOP);
         for( int loop = 0; loop < LOOP; loop++){/*计算所有的源位置*/
             int idPt = loop*size + rank;/*计算本节点应该执行的任务*/
             int remain_Pts = this->multiSourceNum - loop*size;
             /*计算本次循环的右端项目列数*/
             int rhs_cols = (remain_Pts < size) ? remain_Pts : size;
-
-            if (rank==mpiRoot) this->logger->trace("simulation_AEM: freq:{}/{}, group:{}/{}, cols:{}...", idFreq+1, this->multiFreqNum, loop+1, LOOP, rhs_cols);
-
             if ( idPt < this->multiSourceNum ) {
                 // if (idPt >= this->multiSourceNum) idPt = 0; 
                 // 本节点已经计算完，重复计算一个测点0占位吧
@@ -1119,13 +1119,14 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 this->computeSingleSource(singleSourceInfo, isEvalAdjoint);
                 if (rank==mpiRoot && isOutPutLog) this->logger->trace("eval matrix L single col...");
                 Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
-                
+
+#if VALIDITY_SIMULATION
                 /*use pure FEM matL*/
-                Eigen::VectorXd outVecL_FEM_geom;
-                COMPLEX128_t coeff_freq = 1.0/(1.0i*2.0*M_PI*singleSourceInfo.frequency);
-                COMPLEX128_t coeff_magneticMetrial = 1.0/(4*M_PI*1e-7 * 1.0); /*1/(mu0*mur)*/
-                eval_Hs_FEM(outVecL_FEM_geom, singleSourceInfo.receiverLoc, singleSourceInfo.receiverDir);
-                Eigen::VectorXcd matL_SingleCol_FEM = coeff_freq*coeff_magneticMetrial*this->constrainMatrix.transpose()*outVecL_FEM_geom;
+                // Eigen::VectorXd outVecL_FEM_geom;
+                // COMPLEX128_t coeff_freq = 1.0/(1.0i*2.0*M_PI*singleSourceInfo.frequency);
+                // COMPLEX128_t coeff_magneticMetrial = 1.0/(4*M_PI*1e-7 * 1.0); /*1/(mu0*mur)*/
+                // eval_Hs_FEM(outVecL_FEM_geom, singleSourceInfo.receiverLoc, singleSourceInfo.receiverDir);
+                // Eigen::VectorXcd matL_SingleCol_FEM = coeff_freq*coeff_magneticMetrial*this->constrainMatrix.transpose()*outVecL_FEM_geom;
                 /*end use pure FEM matL*/
 
                 /*call WFEM func*/
@@ -1140,7 +1141,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 // Eigen::MatrixXcd coeff_freq_col_diagnal = coeff_freq_col.col(0).asDiagonal();
                 // Eigen::VectorXcd matL_SingleCol_FEM = this->constrainMatrix.transpose()*spMatL_singleCol.transpose()*coeff_freq_col_diagnal*singleSourceInfo.receiverDir;/*Nedges_unziped * 1*/
                 /*end call WFEM func*/
-
+#endif
                 /*gather rhs and set to solver*/
                 if (rank==mpiRoot) {
                     //计算每个节点上rhs数量和偏移量,基础矩阵，未放大
@@ -1155,34 +1156,48 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     int groupDataShift = loop*size*this->unZipSize;/*放大成棱边数量*/
                     MPI_Gatherv(singleSourceInfo.ElecFieldPrimary.data(), singleSourceInfo.ElecFieldPrimary.size(), complex_type, writeMatEpSingleFreq.data()+groupDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);
 
+                    
+#if false  
                     /*聚合rhs，用来设置到求解器并求解, 放弃这个聚合，因为需要全部节点持有matrix M*/
-                    recvcounts_displs = this->zipSize*recvcounts_displs_base;/*放大成棱边数量*/
-                    groupDataShift = loop*size*this->zipSize;
+
                     MPI_Gatherv(singleSourceInfo.rhs.data(), singleSourceInfo.rhs.size(), complex_type, gatherRHS_Freq.data()+groupDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);
                     writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols) = gatherRHS_Freq.block(0, loop*size, this->zipSize, rhs_cols);
-                    Eigen::MatrixXcd rhsmat_1 = writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols);
+#else
+                    /*不聚合rhs, 使用聚合得到的Ep， 计算出rhs*/
+                    recvcounts_displs = this->zipSize*recvcounts_displs_base;/*放大成棱边数量*/
+                    groupDataShift = loop*size*this->zipSize;
+                    singleSourceInfo.rhs.resize(this->zipSize);
+                    if (rank==mpiRoot && isOutPutLog) this->logger->trace("使用聚合得到的Ep,计算出rhs...");
+                    COMPLEX128_t coeff_rhsFreq = -1.0i*2.0*M_PI*singleSourceInfo.frequency;//非单元信息（源信息）
+                    writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols) = coeff_rhsFreq*(this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose()*writeMatEpSingleFreq.block(0, loop*size, this->unZipSize, rhs_cols);
+#endif
 
+#if false
+                    Eigen::MatrixXcd rhsmat_1 = writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols);
                     /*使用聚合得到的Ep， 计算出rhs*/
                     if (rank==mpiRoot && isOutPutLog) this->logger->trace("使用聚合得到的Ep,计算出rhs...");
                     COMPLEX128_t coeff_rhsFreq = -1.0i*2.0*M_PI*singleSourceInfo.frequency;//非单元信息（源信息）
                     writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols) = coeff_rhsFreq*(this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose()*writeMatEpSingleFreq.block(0, loop*size, this->unZipSize, rhs_cols);
                     Eigen::MatrixXcd rhsmat_2 = writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols);
-
                     /*检查两个rhs是否相等*/
                     bool isEqual = rhsmat_1.isApprox(rhsmat_2, 1e-6);
                     if (!isEqual) {
                         this->logger->error("rank {} has error in gather rhs, not equal between two methods.", rank);
                         this->logger->error("rhs_mat1.norm: {:.6e}, rhs_mat2.norm: {:.6e}", rhsmat_1.norm(), rhsmat_2.norm());
                     }else{
-                        if (rank==mpiRoot && isOutPutLog) this->logger->trace("gather rhs is equal.");
+                        if (rank==mpiRoot && isOutPutLog) this->logger->trace("gather rhs is equal., rhs.norm:{:.6e}, rhs2.norm:{:.6e}, ...", rhsmat_1.norm(), rhsmat_2.norm());
                     }
-
+#endif 
                     /*设置rhs 右端项并求解获得Es, 把RHS设置到Es，求解之后直接放在Es上*/
                     if (rank==mpiRoot && isOutPutLog) this->logger->trace("设置rhs 右端项并求解获得Es...");
                     mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>( writeMatEsSingleFreq.data() + groupDataShift, this->zipSize, rhs_cols));
                     if (rank==mpiRoot && isOutPutLog) this->logger->trace("ready to solve...");
-                    mumpsPPSolver.solve(); //求解器求解
                     
+                    evalTimeInfoChrono("simulation_AEM_solve_phase");
+                    mumpsPPSolver.solve(); //求解器求解
+                    double solveTime_in_seconds = evalTimeInfoChrono("simulation_AEM_solve_phase")/1e6;
+                    this->logger->trace("simulation_AEM: freq:{}/{}, group:{}/{}, cols:{}, solveCost:{:.3f} s...", idFreq+1, this->multiFreqNum, loop+1, LOOP, rhs_cols, solveTime_in_seconds);
+
                     /*聚合matL,以供后续计算雅可比 Jacobi_E*/
                     MPI_Gatherv(matL_SingleCol.data(), matL_SingleCol.size(), complex_type,
                     writeMatLSingleFreq.data() + groupDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);/*聚合matL*/
@@ -1205,6 +1220,8 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     /*聚合观测数据 观测数据应该是？Hs吧, 计算yObs = L.transpose()*(Ep+Es) */
                     Eigen::VectorXcd Ep_deDim = this->constrainMatrix.transpose()*singleSourceInfo.ElecFieldPrimary;
                     COMPLEX128_t yObs = matL_SingleCol.dot(Ep_deDim + singleSourceInfo.rhs);/* FE-IE method*/
+                    
+#if VALIDITY_SIMULATION
                     COMPLEX128_t yObsFEM = matL_SingleCol_FEM.dot(singleSourceInfo.rhs);/* FE method*/
                     /*两个值应该差不多*/
                     bool isEqual_yobs = std::abs(yObs-yObsFEM)/std::abs(yObsFEM)<0.2;
@@ -1213,7 +1230,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     }else{
                         if (isOutPutLog) this->logger->trace("rank {} equal between two yObs. yobsFEIE=({:.4e},{:.4e}), yobsFE=({:.4e},{:.4e}), ratio:{:.2f}", rank, yObs.real(), yObs.imag(), yObsFEM.real(), yObsFEM.imag(),std::abs(yObs-yObsFEM)/std::abs(yObsFEM));
                     }
-
+#endif
                     /*聚合观测数据 观测数据应该是？Hs吧, 聚合*/
                     recvcounts_displs = recvcounts_displs_base;/*放大成1数量*/
                     MPI_Gatherv(&yObs, 1, complex_type, 
@@ -1243,9 +1260,12 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 }else{
                     MPI_Gatherv(singleSourceInfo.ElecFieldPrimary.data(), singleSourceInfo.ElecFieldPrimary.size(), complex_type,
                     nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合Ep*/
+#if false
                     MPI_Gatherv(singleSourceInfo.rhs.data(), singleSourceInfo.rhs.size(), complex_type, 
                     nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合rhs*/
-                    
+#else
+                    singleSourceInfo.rhs.resize(this->zipSize);
+#endif
                     mumpsPPSolver.solve(); //求解器求解
 
                     /*聚合matL*/
@@ -1267,12 +1287,10 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     /*聚合观测数据 观测数据应该是？Hs吧, 计算*/
                     Eigen::VectorXcd Ep_deDim = this->constrainMatrix.transpose()*singleSourceInfo.ElecFieldPrimary;
                     COMPLEX128_t yObs = matL_SingleCol.dot(Ep_deDim + singleSourceInfo.rhs);/* FE-IE method*/
+
+#if VALIDITY_SIMULATION
                     COMPLEX128_t yObsFEM = matL_SingleCol_FEM.dot(singleSourceInfo.rhs);/* FE method*/
-                    // /*两个值应该差不多*/
-                    // bool isEqual_yobs = std::abs(yObs-yObsFEM)<1e-6;
-                    // if (!isEqual_yobs) {
-                    //     this->logger->error("rank {} not equal between two yObs. yobsFEIE=({:.4e},{:.4e}), yobsFE=({:.4e},{:.4e}).", rank, yObs.real(), yObs.imag(), yObsFEM.real(), yObsFEM.imag());
-                    // }
+#endif
 
                     /*聚合观测数据 观测数据应该是？Hs吧, 聚合*/
                     MPI_Gatherv(&yObs, 1, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);
@@ -1281,7 +1299,9 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 // this->logger->warn("rank {} has no data to process.", rank);
                 Eigen::VectorXcd null_rhs_L_EpEs(this->zipSize), yPred_null(this->modelSize);
                 MPI_Gatherv(null_rhs_L_EpEs.data(), 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合Ep*/
+#if false
                 MPI_Gatherv(null_rhs_L_EpEs.data(), 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合rhs*/
+#endif
                 mumpsPPSolver.solve();/*求解*/ 
                 MPI_Gatherv(null_rhs_L_EpEs.data(), 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合matL*/
                 MPI_Scatterv(nullptr, nullptr, nullptr, complex_type, null_rhs_L_EpEs.data(), 0, complex_type, mpiRoot, comm);/*分发Es*/
@@ -1639,13 +1659,28 @@ void OctreeVFEMmpi::assembleSystemMatrx_twoPart_Brhs(AEMSourceInfo &sourceInfo)
 
 void OctreeVFEMmpi::computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAdjoint)
 {
+    int rank, size, mpiRoot = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    /*统计一下时间*/
+    double time_evalEp, time_evalRHS, time_evalmatL;
+
+
+    evalTimeInfoChrono("evalSystemPrimaryField_MagSource");
     this->evalSystemPrimaryField_MagSource(sourceInfo, false);//第四耗时//优化空间少
+    time_evalEp = evalTimeInfoChrono("evalSystemPrimaryField_MagSource");
+    if(rank==mpiRoot) this->logger->trace("rank {:6d} finish to computeSingleSource evalSystemPrimaryField_MagSource, time {:.6f} s", rank, time_evalEp/1e6);
+
     /*不组装右端项了，统一组装*/
-    this->assembleSystemMatrx_twoPart_Brhs(sourceInfo);//rhs有一定的稀疏性但是不高50%左右
-    // int rank, size, mpiRoot = 0;
-    // MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    // MPI_Comm_size(MPI_COMM_WORLD, &size);
+    // evalTimeInfoChrono("assembleSystemMatrx_twoPart_Brhs");
+    // this->assembleSystemMatrx_twoPart_Brhs(sourceInfo);//rhs有一定的稀疏性但是不高50%左右
+    // time_evalRHS = evalTimeInfoChrono("assembleSystemMatrx_twoPart_Brhs");
+    // if(rank==mpiRoot) this->logger->trace("rank {:6d} finish to computeSingleSource assembleSystemMatrx_twoPart_Brhs, time {:.6f} s", rank, time_evalRHS/1e6);
+
+    evalTimeInfoChrono("eval_IntegralEquationMatrix");
     this->eval_IntegralEquationMatrix(sourceInfo);
+    time_evalmatL = evalTimeInfoChrono("eval_IntegralEquationMatrix");
+    if(rank==mpiRoot) this->logger->trace("rank {:6d} finish to computeSingleSource eval_IntegralEquationMatrix, time {:.6f} s", rank, time_evalmatL/1e6);
     // MPI_Barrier(MPI_COMM_WORLD);
     // this->logger->trace("rank {:6d} finish to computeSingleSource eval_IntegralEquationMatrix...", rank);
     return;

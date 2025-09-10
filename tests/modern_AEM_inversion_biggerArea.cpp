@@ -286,7 +286,8 @@ int main(int argc, char *argv[]){
         std::string saveJacobi_L1 = "./outs/AEM/jacobi_L_planB.bin";
         size_t rows, cols;
         physicsPtr->octreeVFEM.simulation_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix); //正演
-        // physicsPtr->octreeVFEM.genJacobi_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix); //正演
+        /* 额外的测试*/
+        physicsPtr->octreeVFEM.genJacobi_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix); //正演
         // rows = physicsPtr->octreeVFEM.matJacobi_E.rows();
         // cols = physicsPtr->octreeVFEM.matJacobi_E.cols();
         // writeMatrix(saveJacobi_E, physicsPtr->octreeVFEM.matJacobi_E.data(), rows, cols, true);
@@ -297,6 +298,7 @@ int main(int argc, char *argv[]){
         // writeMatrix(saveJacobi_E1, physicsPtr->octreeVFEM.matJacobi_E.data(), rows, cols, true);
         // writeMatrix(saveJacobi_L1, physicsPtr->octreeVFEM.matJacobi_L.data(), rows, cols, true);
         // physicsPtr->octreeVFEM.runPredictionParallel(IsSymmetric, true);
+        /* 额外的测试*/
         physicsPtr->octreeVFEM.saveObsData(saveObsDataPath);
     }else if (rank == 0 && runINV) {
         physicsPtr->octreeVFEM.logger->info("========================================");
@@ -368,6 +370,7 @@ int main(int argc, char *argv[]){
         configPtr->modelRefs.push_back(logXref);
         configPtr->lambdas = Eigen::Vector4d(1.0, 1.0, 1.0, 1.0);
         physicsPtr->octreeVFEM.genConstraintWm(configPtr->modelConstraints);//生成约束矩阵
+
         // physicsPtr->octreeVFEM.genConstraintWm();//弃用
         // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm);
         // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_x);
@@ -415,5 +418,6 @@ int main(int argc, char *argv[]){
     }
 
     MPI_Finalize();
+    Sleep(30000);//等30秒,等待全部节点连接到debugger
     return 0;
 }
