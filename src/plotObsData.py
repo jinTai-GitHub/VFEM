@@ -47,7 +47,7 @@ if __name__ == "__main__":
     src_dir = os.path.dirname(os.path.abspath(__file__))
     proj_dir = os.path.dirname(src_dir)
     obsData_default = os.path.join(proj_dir, "tests", "outs", "AEM", "obj002_multi_obsData.csv")
-    obsData_recon = os.path.join(proj_dir, "tests", "outs", "AEM", "reConstructedData", "reconData_002.csv")
+    obsData_recon = os.path.join(proj_dir, "tests", "outs", "AEM", "reConstructedData", "reconData_009.csv")
     saveFile_default = os.path.join(proj_dir, "tests", "outs", "AEM", "obj002_multi_obsData.png")
     parser = ArgumentParser(description="Plot the observation data")
     parser.add_argument('--plot', action='store_true', help='plot the data')

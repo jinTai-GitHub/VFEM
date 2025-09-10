@@ -39,8 +39,12 @@ find_package(METIS REQUIRED COMPONENTS ParMETIS)
 
 # 设置编译选项（对应原批处理中的编译参数）
 set(COMMON_FLAGS "/Zi /O2 /EHsc -w -DAdd_ /DWIN32 /D_WINDOWS -inline-forceinline -MD")
-set(CMAKE_CXX_FLAGS "${COMMON_FLAGS} -Qstd=c++20")
+set(CMAKE_CXX_FLAGS "${COMMON_FLAGS} -Qstd=c++20 ")
 set(CMAKE_Fortran_FLAGS "/Zi")
+# 设置Eigen3 加速
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DEIGEN_USE_MKL_ALL -DEIGEN_USE_THREADS -DEIGEN_USE_OPENMP -march=native -fopenmp")
+set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} -DEIGEN_USE_MKL_ALL -DEIGEN_USE_THREADS -DEIGEN_USE_OPENMP -march=native -fopenmp")
+
 
 # 定义要编译的源文件列表（添加您的实际源文件）
 set(SOURCE_FILES
@@ -49,6 +53,7 @@ set(SOURCE_FILES
     # "./modern_AEM_validity.cpp"     # 替换为实际源文件名
     # "./modern_AEM_inversion01.cpp"     # 替换为实际源文件名
     "./modern_AEM_inversion_biggerArea.cpp"     # 替换为实际源文件名
+    # "./testEigen_pall.cpp"
     # "./modern_AEM_oocTest.cpp"    # 检查ooc模式下是否正常运行
     # "./test_matrix_io.cpp"     # 替换为实际源文件名
     #  "./testMPI.cpp" 
