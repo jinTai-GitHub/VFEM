@@ -27,6 +27,8 @@ inline size_t getFileSize(const std::string& filename) {
     return file_size;
 }
 
+template<class T>
+struct type_print;   // 只有声明，无定义
 
 int main() {
     Eigen::MatrixXcd crushed_matL;
@@ -64,5 +66,8 @@ int main() {
     spdlog::info("spMat.valuePtr() = {}", spmat.valuePtr()[0]);
     spdlog::info("spmat_map.valuePtr() = {}", spmat_map.valuePtr()[0]);
 
+    mmapSparseMatrix<double> mmapSpMat;
+    mmapSpMat.write(spmat_map, "./tempData/freqIndice_0/mmap_files_spMat_example.mtx");
+    spdlog::info("finished runing program!!!");
     return 0;
 }
