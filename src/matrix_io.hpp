@@ -15,6 +15,7 @@
 #include <fileapi.h>//CreateFileA
 #include <Eigen/Dense>
 #include <Eigen/Core>
+#include <Eigen/SparseCore>
 #include <string.h>//strcmp
 #include <filesystem> /*文件库*/
 
@@ -69,6 +70,20 @@ struct MatrixHeader {
 };
 #pragma pack(pop)
 static_assert(sizeof(MatrixHeader) == 128, "MatrixHeader size must be 128 bytes");
+
+#pragma pack(push, 1)
+struct SPMatrixHeader {
+    char magic[] = "SPMATRIX";                  // 自动包含空终止符，大小为9
+    uint8_t version = 2;                        // 格式版本
+    uint8_t data_type;                          // 0=bool, 1=int, 2=float, 3=double, 4=complex<float>, 5=complex<double>
+    uint8_t endian_flag;                        // 0=小端, 1=大端
+    uint64_t rows;                              // 矩阵行数,大于1字节，如果endian不一致需要转换
+    uint64_t cols;                              // 矩阵列数,大于1字节，如果endian不一致需要转换
+    uint64_t nnz;                               // 非零元素个数,大于1字节，如果endian不一致需要转换
+    char reserved[92] = {};                     // 预留空间
+};
+#pragma pack(pop)
+static_assert(sizeof(MatrixHeader) == 128, "SPMatrixHeader size must be 128 bytes");
 
 
 template <supportScalar Scalar>
@@ -176,7 +191,6 @@ bool writeMatrix(const std::string& filename, const Scalar* data, size_t rows, s
 
 template <supportScalar Scalar>
 bool readMatrix(const std::string& filename, Eigen::MatrixX<Scalar>& data, bool use_mmap = true) {
-
     if (use_mmap) {
         /*打开文件*/
         HANDLE hFile = CreateFileA(
@@ -308,6 +322,42 @@ bool readMatrix(const std::string& filename, Eigen::MatrixX<Scalar>& data, bool 
         file.close();
     }
     return true;
+}
+
+
+
+template<typename Scalar>
+class mmapSparseMatrix{
+    public:
+        SPMatrixHeader header;
+        Eigen::Map<Eigen::SparseMatrix<Scalar>> sparse_mtx_mmap; /*映射到磁盘中的矩阵*/
+        Eigen::Map<Eigen::SparseMatrix<Scalar>> sparse_mtx_rmap; /*映射到内存中的矩阵*/
+        std::string filename;
+
+        mmapSparseMatrix() {};
+
+        /// @brief 将稀疏矩阵写入指定的文件，如果文件不存在则创建新文件，存在则覆盖
+        /// @param sparse_mtx Eigen::Map<Eigen::SparseMatrix<Scalar>>类型的稀疏矩阵
+        /// @param filename std::string类型的文件名
+        /// @return bool类型，表示是否成功写入文件
+        bool write(Eigen::Map<Eigen::SparseMatrix<Scalar>> sparse_mtx, const std::string& filename) {
+
+            /*生成 SPMatrixHeader */
+            SPMatrixHeader spHeader;
+            spHeader.data_type = data_type_mapper<Scalar>::value;
+            spHeader.endian_flag = bit_is_little() ? 0 : 1;/*字节序是否是小端还是大端*/
+            spHeader.rows = sparse_mtx.rows();
+            heaspHeaderder.cols = sparse_mtx.cols();
+            spHeader.nnz = sparse_mtx.nonZeros();
+
+            /*检查文件路径文件夹是否存在, 路径不存在则创建*/
+            std::filesystem::path file_path(filename);
+            std::filesystem::path save_dir_path = file_path.parent_path();
+            if (!std::filesystem::exists(save_dir_path)) std::filesystem::create_directories(save_dir_path);
+
+            /*打开文件*/
+        }
+
 }
 
 
