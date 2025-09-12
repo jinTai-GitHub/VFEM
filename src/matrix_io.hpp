@@ -18,6 +18,9 @@
 #include <Eigen/SparseCore>
 #include <string.h>//strcmp
 #include <filesystem> /*文件库*/
+#include <mutex> /*互斥锁*/
+#include <variant>
+
 
 /*设置支持的数据类型*/
 template <typename Scaler>
@@ -85,6 +88,7 @@ struct SPMatrixHeader {
     uint8_t version = 2;           // 格式版本
     uint8_t data_type;             // 标量数据类型0=bool, 1=int, 2=float, 3=double, 4=complex<float>, 5=complex<double>
     uint8_t index_type;            // 标量数据类型0=int32_t, 1=uint32_t, 2=int64_t, 3=uint64_t
+    uint8_t index_type_size;      // 索引数据类型大小, 
     uint8_t endian_flag;           // 字节序标志 0=小端, 1=大端
     uint64_t rows;                 // 矩阵行数, 8字节，如果endian不一致需要转换
     uint64_t cols;                 // 矩阵列数, 8字节，如果endian不一致需要转换
@@ -92,7 +96,7 @@ struct SPMatrixHeader {
     uint64_t outer_size;           // 外层索引数组大小, 8字节，如果endian不一致需要转换
     uint64_t inner_size;           // 内层索引数组大小, 8字节，如果endian不一致需要转换
     uint64_t value_size;           // 值数组大小, 8字节，如果endian不一致需要转换
-    char reserved[67] = {};        // 预留空间
+    char reserved[66] = {};        // 预留空间
 };
 #pragma pack(pop)
 static_assert(sizeof(MatrixHeader) == 128, "SPMatrixHeader size must be 128 bytes");
@@ -338,14 +342,51 @@ bool readMatrix(const std::string& filename, Eigen::MatrixX<Scalar>& data, bool 
 
 
 #if true
+
+
+class MMapRAII {
+private:
+    // 存储所有活动的映射和它们的无效化回调
+    std::vector<std::function<void()>> invalidation_callbacks_;
+    mutable std::mutex mutex_;
+public:
+    // 创建映射并注册无效化回调
+    template<typename MatrixFunc>
+    auto createMapping(MatrixFunc matrix_creator) {
+        // 创建矩阵
+        auto matrix = matrix_creator();
+        // 创建无效化标志的共享指针
+        auto valid_flag = std::make_shared<bool>(true);
+        {/*注册无效化回调*/
+            std::lock_guard<std::mutex> lock(mutex_);
+            invalidation_callbacks_.push_back([valid_flag]() {*valid_flag = false;});
+        }
+        // 返回包装的矩阵和有效性检查
+        return std::make_pair(matrix, [valid_flag]() { return *valid_flag; });
+    };
+    
+    MMapRAII() = default;
+    // 销毁时调用所有无效化回调
+    ~MMapRAII() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (auto& callback : invalidation_callbacks_) {
+            callback();
+        }
+    };
+    
+    // 禁止复制
+    MMapRAII(const MMapRAII&) = delete;
+    MMapRAII& operator=(const MMapRAII&) = delete;
+};
+
 template<typename Scalar>
 class mmapSparseMatrix{
-    protected:
+    private:
+        MMapRAII raii_manager_;/*RAII管理器*/
         HANDLE hFile=NULL, hMapping=NULL;/*文件句柄, 文件映射句柄*/
         void* pData=NULL;/*映射文件视图 (MapViewOfFile)*/
         uint64_t file_size; /*文件大小*/
-    
-    private:
+
         inline bool openFile_write(const std::string& filename, HANDLE& hFile, DWORD dwDesiredAccess = GENERIC_READ | GENERIC_WRITE, DWORD dwShareMode = FILE_SHARE_READ, DWORD dwCreationDisposition = CREATE_ALWAYS) {
             hFile = CreateFileA(filename.c_str(),
                 GENERIC_READ | GENERIC_WRITE, // 读写权限
@@ -411,8 +452,6 @@ class mmapSparseMatrix{
 
     public:
         SPMatrixHeader spHeader;
-        // Eigen::Map<Eigen::SparseMatrix<Scalar>> sparse_mtx_mmap; /*映射到磁盘中的矩阵*/
-        // Eigen::Map<Eigen::SparseMatrix<Scalar>> sparse_mtx_rmap; /*映射到内存中的矩阵*/
         std::string filename;
         Eigen::Index rows, cols, nnz;
 
@@ -427,10 +466,13 @@ class mmapSparseMatrix{
         /// @param filename std::string类型的文件名
         /// @return bool类型，表示是否成功写入文件
         inline bool write(Eigen::Map<Eigen::SparseMatrix<Scalar>> sparse_mtx, const std::string& filename) {
+            /*如果本对象已经映射了一个矩阵了，释放重新处理*/
+            this->~mmapSparseMatrix();
             /*生成 SPMatrixHeader */
             using eigen_index_type = decltype(sparse_mtx.outerIndexPtr()[0]);/*获取索引的数据类型*/
             this->spHeader.data_type = data_type_mapper<Scalar>::value;
             this->spHeader.index_type = index_type_mapper<eigen_index_type>::value;
+            this->spHeader.index_type_size = sizeof(eigen_index_type);
             this->spHeader.endian_flag = bit_is_little() ? 0 : 1;/*字节序是否是小端还是大端*/
             this->spHeader.rows = sparse_mtx.rows();
             this->spHeader.cols = sparse_mtx.cols();
@@ -484,7 +526,7 @@ class mmapSparseMatrix{
             /*获取文件大小*/
             LARGE_INTEGER fileSize_li;
             if (!GetFileSizeEx(hFile, &fileSize_li)) {
-                std::cerr << "GetFileSizeEx failed: " << GetLastError() << std::endl;
+                std::cerr << "read: GetFileSizeEx failed: " << GetLastError() << std::endl;
                 CloseHandle(hFile);
                 return false;
             }
@@ -521,7 +563,37 @@ class mmapSparseMatrix{
             return true;
         };
 
+        template<typename index_type>
+        inline auto _create_mapping(){
+            char* outerIndexPtr_char = (char*)this->pData + sizeof(SPMatrixHeader);
+            char* innerIndexPtr_char = outerIndexPtr_char + this->spHeader.outer_size * sizeof(index_type);
+            char* valuePtr_char = innerIndexPtr_char + this->spHeader.inner_size * sizeof(index_type);
+            return Eigen::Map<Eigen::SparseMatrix<Scalar, Eigen::ColMajor, index_type>>(
+                this->spHeader.rows, this->spHeader.cols, this->spHeader.nnz,
+                reinterpret_cast<index_type*>(outerIndexPtr_char),
+                reinterpret_cast<index_type*>(innerIndexPtr_char),
+                reinterpret_cast<Scalar*>(valuePtr_char));
+        };
 
+        // 返回安全映射的函数
+        inline auto getSafeMatrixMapping() {
+            return raii_manager_.createMapping([this]() {return _create_mapping<int32_t>();});
+        };
+
+        inline auto mmapMatrix() {return this->getSafeMatrixMapping();};
+
+        inline mmapSparseMatrix(std::string filename) {this->read(filename);};
+
+        /// @brief 释放资源
+        inline void reset() {
+            if (this->pData) UnmapViewOfFile(this->pData);
+            if (this->hMapping) CloseHandle(this->hMapping);
+            if (this->hFile) CloseHandle(this->hFile);
+            this->pData = NULL;
+            this->hMapping = NULL;
+            this->hFile = NULL;
+            this->raii_manager_.reset();
+        };
 };
 #endif
 

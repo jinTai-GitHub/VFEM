@@ -14,14 +14,17 @@ inline size_t getFileSize(const std::string& filename) {
         FILE_ATTRIBUTE_NORMAL,     // 文件属性
         NULL                       // 模板文件句柄
     );
-    if (hFile == INVALID_HANDLE_VALUE) 
-        std::cerr << "CreateFileA: open file failed: " << GetLastError() << std::endl;
+    if (hFile == INVALID_HANDLE_VALUE){
+        std::cerr << "getFileSize CreateFileA: open file failed: " << GetLastError() << std::endl;
+        return 0;
+    }
+       
     /*获取文件大小*/
     LARGE_INTEGER fileSize;
     if (!GetFileSizeEx(hFile, &fileSize)) {
-        std::cerr << "GetFileSizeEx failed: " << GetLastError() << std::endl;
+        std::cerr << "getFileSize GetFileSizeEx failed: " << GetLastError() << std::endl;
         CloseHandle(hFile);
-        return false;
+        return 0;
     }
     size_t file_size = static_cast<size_t>(fileSize.QuadPart);
     return file_size;
@@ -53,21 +56,37 @@ int main() {
     spmat.insert(3, 3) = 4;
     spmat.insert(4, 5) = 5;
     spmat.makeCompressed();
-    std::cout<<"spmat:\n"<<spmat<<std::endl;
-
-    Eigen::Map<Eigen::SparseMatrix<double>> spmat_map(spmat.rows(), spmat.cols(), spmat.nonZeros(), spmat.outerIndexPtr(), spmat.innerIndexPtr(), spmat.valuePtr());
-
-    spdlog::info("spMat.valuePtr() = {}", spmat.valuePtr()[0]);
-    spdlog::info("spmat_map.valuePtr() = {}", spmat_map.valuePtr()[0]);
-    spmat.valuePtr()[0] = 10;
-    spdlog::info("spMat.valuePtr() = {}", spmat.valuePtr()[0]);
-    spdlog::info("spmat_map.valuePtr() = {}", spmat_map.valuePtr()[0]);
-    spmat_map.valuePtr()[0] = 20;
-    spdlog::info("spMat.valuePtr() = {}", spmat.valuePtr()[0]);
-    spdlog::info("spmat_map.valuePtr() = {}", spmat_map.valuePtr()[0]);
+    spdlog::info("spMat_write.Norm = {}", spmat.norm());
 
     mmapSparseMatrix<double> mmapSpMat;
-    mmapSpMat.write(spmat_map, "./tempData/freqIndice_0/mmap_files_spMat_example.mtx");
+    std::string spmat_map_file = "./tempData/freqIndice_0/mmap_files_spMat_example.mtx";
+
+    // /*写matrix*/
+    start = std::chrono::system_clock::now();
+        mmapSpMat.write(Eigen::Map<Eigen::SparseMatrix<double>>(spmat.rows(), spmat.cols(),spmat.nonZeros(), spmat.outerIndexPtr(), spmat.innerIndexPtr(), spmat.valuePtr()), spmat_map_file);
+    end = std::chrono::system_clock::now();
+    elapsed_seconds = end-start;
+    file_size = getFileSize(spmat_map_file);
+    spdlog::info("finished write matrix!!!,nnz:{}, fileSize:{}, timeCost: {:.3f} s, speed:{:.3f} MB/s", spmat.nonZeros(), file_size, elapsed_seconds.count(), file_size / elapsed_seconds.count() / 1024 / 1024);
+
+    
+    // start = std::chrono::system_clock::now();
+    //     /*创建 MMap 对象*/
+    //     auto mmapSPmatrix = std::make_shared<mmapSparseMatrix<double>>(spmat_map_file);
+    //     /*获取安全映射*/
+    //     auto [spMatrix, spMatrix_isValid] = mmapSPmatrix->mmapMatrix();
+    // end = std::chrono::system_clock::now();
+    // elapsed_seconds = end-start;
+    // spdlog::info("finished read  spmatrix!!!, nnz:{}, fileSize:{}, timeCost: {:.3f} s, speed:{:.3f} MB/s", spMatrix.nonZeros(), file_size, elapsed_seconds.count(), file_size / elapsed_seconds.count() / 1024 / 1024);
+
+    // /*调用*/
+    // if (spMatrix_isValid()) {
+    //     double spMatNorm = spMatrix.norm();
+    //     spdlog::info("spMat_read.Norm = {}", spMatNorm);
+    // }else{
+    //     spdlog::error("spMatrix_isValid() = false");
+    // }
+
     spdlog::info("finished runing program!!!");
     return 0;
 }
