@@ -93,8 +93,8 @@ struct SPMatrixHeader {
     uint64_t rows;                 // 矩阵行数, 8字节，如果endian不一致需要转换
     uint64_t cols;                 // 矩阵列数, 8字节，如果endian不一致需要转换
     uint64_t nnz;                  // 非零元素数量, 8字节，如果endian不一致需要转换
-    uint64_t outer_size;           // 外层索引数组大小, 8字节，如果endian不一致需要转换
-    uint64_t inner_size;           // 内层索引数组大小, 8字节，如果endian不一致需要转换
+    uint64_t outerIndex_size;           // 外层索引数组大小, 8字节，如果endian不一致需要转换
+    uint64_t innerIndex_size;           // 内层索引数组大小, 8字节，如果endian不一致需要转换
     uint64_t value_size;           // 值数组大小, 8字节，如果endian不一致需要转换
     char reserved[66] = {};        // 预留空间
 };
@@ -477,8 +477,8 @@ class mmapSparseMatrix{
             this->spHeader.rows = sparse_mtx.rows();
             this->spHeader.cols = sparse_mtx.cols();
             this->spHeader.nnz  = sparse_mtx.nonZeros();
-            this->spHeader.outer_size = sparse_mtx.outerSize();
-            this->spHeader.inner_size = sparse_mtx.innerSize();
+            this->spHeader.outerIndex_size = sparse_mtx.outerSize()+1; /* outerIndex 数组的大小,是矩阵总列数+1, 应该是 outerSize+1 */
+            this->spHeader.innerIndex_size = sparse_mtx.nonZeros(); /* innerIndex 数组的大小,是矩阵非零元素个数 */
             this->spHeader.value_size = sparse_mtx.nonZeros();
 
             /*检查文件路径文件夹是否存在, 路径不存在则创建*/
@@ -490,7 +490,7 @@ class mmapSparseMatrix{
             if (!openFile_write(filename, this->hFile)) return false;
             
             /*计算文件大小*/
-            file_size = sizeof(SPMatrixHeader) + this->spHeader.outer_size*sizeof(eigen_index_type) + this->spHeader.inner_size*sizeof(eigen_index_type) + this->spHeader.nnz*sizeof(Scalar);
+            file_size = sizeof(SPMatrixHeader) + this->spHeader.outerIndex_size*sizeof(eigen_index_type) + this->spHeader.innerIndex_size*sizeof(eigen_index_type) + this->spHeader.nnz*sizeof(Scalar);
             
             /*设置文件大小*/
             LARGE_INTEGER file_size_li;
@@ -510,9 +510,9 @@ class mmapSparseMatrix{
             memcpy(this->pData, &this->spHeader, sizeof(SPMatrixHeader));
             
             /*分块存储*/
-            memcpy((char*)this->pData + sizeof(SPMatrixHeader), sparse_mtx.outerIndexPtr(), this->spHeader.outer_size*sizeof(eigen_index_type));
-            memcpy((char*)this->pData + sizeof(SPMatrixHeader)+ this->spHeader.outer_size*sizeof(eigen_index_type), sparse_mtx.innerIndexPtr(), this->spHeader.inner_size*sizeof(eigen_index_type));
-            memcpy((char*)this->pData + sizeof(SPMatrixHeader)+ this->spHeader.outer_size*sizeof(eigen_index_type) + this->spHeader.inner_size*sizeof(eigen_index_type), sparse_mtx.valuePtr(), this->spHeader.nnz*sizeof(Scalar));
+            memcpy((char*)this->pData + sizeof(SPMatrixHeader), sparse_mtx.outerIndexPtr(), this->spHeader.outerIndex_size*sizeof(eigen_index_type));
+            memcpy((char*)this->pData + sizeof(SPMatrixHeader)+ this->spHeader.outerIndex_size*sizeof(eigen_index_type), sparse_mtx.innerIndexPtr(), this->spHeader.innerIndex_size*sizeof(eigen_index_type));
+            memcpy((char*)this->pData + sizeof(SPMatrixHeader)+ this->spHeader.outerIndex_size*sizeof(eigen_index_type) + this->spHeader.innerIndex_size*sizeof(eigen_index_type), sparse_mtx.valuePtr(), this->spHeader.nnz*sizeof(Scalar));
 
             return true;
         };
@@ -551,23 +551,34 @@ class mmapSparseMatrix{
             /*index_type 需要自己推算数据类型*/
             /*是否需要转换字节序*/
             const bool need_swap = (this->spHeader.endian_flag != (bit_is_little() ? 0 : 1));
-            if (need_swap) {
-                swap_bytes(this->spHeader.rows);
-                swap_bytes(this->spHeader.cols);
-                swap_bytes(this->spHeader.nnz);
-                swap_bytes(this->spHeader.outer_size);
-                swap_bytes(this->spHeader.inner_size);
-                swap_bytes(this->spHeader.value_size);
-            }
-            /*不在这里映射了*/
+            if (need_swap) {/*需要文件权限*/
+                /*把文件改写了*/
+                SPMatrixHeader* spHeader_ptr = reinterpret_cast<SPMatrixHeader*>(this->pData);
+                /*header 中有6个大于一字节的数据，需要修改*/
+                spHeader_ptr->endian_flag = bit_is_little() ? 0 : 1;
+                swap_bytes(spHeader_ptr->rows);
+                swap_bytes(spHeader_ptr->cols);
+                swap_bytes(spHeader_ptr->nnz);
+                swap_bytes(spHeader_ptr->outerIndex_size);
+                swap_bytes(spHeader_ptr->innerIndex_size);
+                swap_bytes(spHeader_ptr->value_size);
+                memcpy(&this->spHeader, this->pData, sizeof(SPMatrixHeader));/*更新一下读取到的文件头*/
+                /*数据中都是需要修改的*/
+                char* outerIndexPtr_char = (char*)this->pData + sizeof(SPMatrixHeader);
+                char* innerIndexPtr_char = outerIndexPtr_char + this->spHeader.outerIndex_size * sizeof(int32_t);
+                char* valuePtr_char = innerIndexPtr_char + this->spHeader.innerIndex_size * sizeof(int32_t);
+                convert_if_needed<int32_t>(reinterpret_cast<int32_t*>(outerIndexPtr_char), this->spHeader.outerIndex_size, true);
+                convert_if_needed<int32_t>(reinterpret_cast<int32_t*>(innerIndexPtr_char), this->spHeader.innerIndex_size, true);
+                convert_if_needed<Scalar>(reinterpret_cast<Scalar*>(valuePtr_char), this->spHeader.nnz, true);
+            }            
             return true;
         };
 
         template<typename index_type>
         inline auto _create_mapping(){
             char* outerIndexPtr_char = (char*)this->pData + sizeof(SPMatrixHeader);
-            char* innerIndexPtr_char = outerIndexPtr_char + this->spHeader.outer_size * sizeof(index_type);
-            char* valuePtr_char = innerIndexPtr_char + this->spHeader.inner_size * sizeof(index_type);
+            char* innerIndexPtr_char = outerIndexPtr_char + this->spHeader.outerIndex_size * sizeof(index_type);
+            char* valuePtr_char = innerIndexPtr_char + this->spHeader.innerIndex_size * sizeof(index_type);
             return Eigen::Map<Eigen::SparseMatrix<Scalar, Eigen::ColMajor, index_type>>(
                 this->spHeader.rows, this->spHeader.cols, this->spHeader.nnz,
                 reinterpret_cast<index_type*>(outerIndexPtr_char),
@@ -592,7 +603,8 @@ class mmapSparseMatrix{
             this->pData = NULL;
             this->hMapping = NULL;
             this->hFile = NULL;
-            this->raii_manager_.reset();
+            /*raii的资源释放*/
+            raii_manager_.~MMapRAII();
         };
 };
 #endif
