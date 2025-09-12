@@ -346,7 +346,7 @@ class mmapSparseMatrix{
         uint64_t file_size; /*文件大小*/
     
     private:
-        inline bool openFile_write(const std::string& filename, HANDLE& hFile) {
+        inline bool openFile_write(const std::string& filename, HANDLE& hFile, DWORD dwDesiredAccess = GENERIC_READ | GENERIC_WRITE, DWORD dwShareMode = FILE_SHARE_READ, DWORD dwCreationDisposition = CREATE_ALWAYS) {
             hFile = CreateFileA(filename.c_str(),
                 GENERIC_READ | GENERIC_WRITE, // 读写权限
                 FILE_SHARE_READ,           // 共享模式
@@ -362,15 +362,16 @@ class mmapSparseMatrix{
             return true;
         };
 
-        inline bool openFile_read(const std::string& filename, HANDLE& hFile) {
+        inline bool openFile_read(const std::string& filename, HANDLE& hFile, DWORD dwDesiredAccess = GENERIC_READ | GENERIC_WRITE, DWORD dwShareMode = FILE_SHARE_READ, DWORD dwCreationDisposition = OPEN_EXISTING) {
+            //只读权限 PAGE_READONLY
             hFile = CreateFileA(filename.c_str(),
-                GENERIC_READ, // 只读权限
-                FILE_SHARE_READ,           // 共享模式
-                NULL,                      // 安全属性
-                OPEN_EXISTING,             // 打开现有文件
-                FILE_ATTRIBUTE_NORMAL,     // 文件属性
-                NULL                       // 模板文件句柄
-            );
+                    dwDesiredAccess,            // 读写权限,
+                    dwShareMode,                // 共享模式
+                    NULL,                      // 安全属性
+                    dwCreationDisposition,     // 打开现有文件
+                    FILE_ATTRIBUTE_NORMAL,     // 文件属性
+                    NULL                       // 模板文件句柄
+                    );
             if (hFile == INVALID_HANDLE_VALUE) {
                 std::cerr << "openFile_read: CreateFile failed: " << GetLastError() << std::endl;
                 return false;
@@ -378,15 +379,15 @@ class mmapSparseMatrix{
             return true;
         };
 
-        inline bool createFileMapping_RW(HANDLE& hFile_in, HANDLE& hMapping, const uint64_t& file_size) {
+        inline bool createFileMapping_RW(HANDLE& hFile_in, HANDLE& hMapping, const uint64_t& file_size, DWORD flProtect = PAGE_READWRITE) {
             DWORD high = (DWORD)(file_size >> 32);
             DWORD low = (DWORD)(file_size & 0xFFFFFFFF);
             hMapping = CreateFileMappingA(
-                        hFile_in,    // 使用系统分页文件
-                        NULL,                    // 安全属性
-                        PAGE_READWRITE,          // 可读可写
-                        high,                    // 高32位大小
-                        low,                     // 低32位大小
+                        hFile_in,                   // 使用系统分页文件
+                        NULL,                       // 安全属性
+                        flProtect,                  // 可读可写
+                        high,                       // 高32位大小
+                        low,                        // 低32位大小
                         NULL);  // 映射对象名称
             if (hMapping == NULL) {
                 std::cerr << "createFileMapping_RW failed: " << GetLastError() << std::endl;
@@ -395,11 +396,11 @@ class mmapSparseMatrix{
             return true;
         };
 
-        inline bool mapFileView_RW(HANDLE& hMapping, void*& pData, const uint64_t& file_size, uint64_t file_offset = 0) {
+        inline bool mapFileView_RW(HANDLE& hMapping, void*& pData, const uint64_t& file_size, DWORD dwDesiredAccess= FILE_MAP_READ | FILE_MAP_WRITE, uint64_t file_offset = 0) {
             DWORD high = static_cast<DWORD>(file_offset >> 32);
             DWORD low = static_cast<DWORD>(file_offset & 0xFFFFFFFF);
-            pData = MapViewOfFile(hMapping,                       // 映射对象句柄
-                                FILE_MAP_READ | FILE_MAP_WRITE, // 访问权限
+            pData = MapViewOfFile(hMapping,                     // 映射对象句柄
+                                dwDesiredAccess,                // 访问权限
                                 high, low,                      // 文件偏移 (高32位和低32位)
                                 file_size);                     // 映射大小
             if (pData== NULL) {
@@ -409,7 +410,7 @@ class mmapSparseMatrix{
         };
 
     public:
-        SPMatrixHeader header;
+        SPMatrixHeader spHeader;
         // Eigen::Map<Eigen::SparseMatrix<Scalar>> sparse_mtx_mmap; /*映射到磁盘中的矩阵*/
         // Eigen::Map<Eigen::SparseMatrix<Scalar>> sparse_mtx_rmap; /*映射到内存中的矩阵*/
         std::string filename;
@@ -427,17 +428,16 @@ class mmapSparseMatrix{
         /// @return bool类型，表示是否成功写入文件
         inline bool write(Eigen::Map<Eigen::SparseMatrix<Scalar>> sparse_mtx, const std::string& filename) {
             /*生成 SPMatrixHeader */
-            SPMatrixHeader spHeader;
             using eigen_index_type = decltype(sparse_mtx.outerIndexPtr()[0]);/*获取索引的数据类型*/
-            spHeader.data_type = data_type_mapper<Scalar>::value;
-            spHeader.index_type = index_type_mapper<eigen_index_type>::value;
-            spHeader.endian_flag = bit_is_little() ? 0 : 1;/*字节序是否是小端还是大端*/
-            spHeader.rows = sparse_mtx.rows();
-            spHeader.cols = sparse_mtx.cols();
-            spHeader.nnz  = sparse_mtx.nonZeros();
-            spHeader.outer_size = sparse_mtx.outerSize();
-            spHeader.inner_size = sparse_mtx.innerSize();
-            spHeader.value_size = sparse_mtx.nonZeros();
+            this->spHeader.data_type = data_type_mapper<Scalar>::value;
+            this->spHeader.index_type = index_type_mapper<eigen_index_type>::value;
+            this->spHeader.endian_flag = bit_is_little() ? 0 : 1;/*字节序是否是小端还是大端*/
+            this->spHeader.rows = sparse_mtx.rows();
+            this->spHeader.cols = sparse_mtx.cols();
+            this->spHeader.nnz  = sparse_mtx.nonZeros();
+            this->spHeader.outer_size = sparse_mtx.outerSize();
+            this->spHeader.inner_size = sparse_mtx.innerSize();
+            this->spHeader.value_size = sparse_mtx.nonZeros();
 
             /*检查文件路径文件夹是否存在, 路径不存在则创建*/
             std::filesystem::path file_path(filename);
@@ -448,7 +448,7 @@ class mmapSparseMatrix{
             if (!openFile_write(filename, this->hFile)) return false;
             
             /*计算文件大小*/
-            file_size = sizeof(SPMatrixHeader) + spHeader.outer_size*sizeof(eigen_index_type) + spHeader.inner_size*sizeof(eigen_index_type) + spHeader.nnz*sizeof(Scalar);
+            file_size = sizeof(SPMatrixHeader) + this->spHeader.outer_size*sizeof(eigen_index_type) + this->spHeader.inner_size*sizeof(eigen_index_type) + this->spHeader.nnz*sizeof(Scalar);
             
             /*设置文件大小*/
             LARGE_INTEGER file_size_li;
@@ -458,24 +458,70 @@ class mmapSparseMatrix{
             return false;}
             SetEndOfFile(this->hFile);
             
-            /*创建文件映射*/
-            DWORD high = (DWORD)(file_size >> 32);
-            DWORD low = (DWORD)(file_size & 0xFFFFFFFF);
+            /*创建文件映射, default 读写模式*/
             if (!createFileMapping_RW(this->hFile, this->hMapping, file_size)) return false;
 
-            /*将文件映射到内存*/
+            /*将文件映射到内存, default 读写模式*/
             if (!mapFileView_RW(this->hMapping, this->pData, file_size)) return false;
 
             /*将稀疏矩阵写入文件*/
-            memcpy(this->pData, &spHeader, sizeof(SPMatrixHeader));
+            memcpy(this->pData, &this->spHeader, sizeof(SPMatrixHeader));
             
             /*分块存储*/
-            memcpy((char*)this->pData + sizeof(SPMatrixHeader), sparse_mtx.outerIndexPtr(), spHeader.outer_size*sizeof(eigen_index_type));
-            memcpy((char*)this->pData + sizeof(SPMatrixHeader)+ spHeader.outer_size*sizeof(eigen_index_type), sparse_mtx.innerIndexPtr(), spHeader.inner_size*sizeof(eigen_index_type));
-            memcpy((char*)this->pData + sizeof(SPMatrixHeader)+ spHeader.outer_size*sizeof(eigen_index_type) + spHeader.inner_size*sizeof(eigen_index_type), sparse_mtx.valuePtr(), spHeader.nnz*sizeof(Scalar));
+            memcpy((char*)this->pData + sizeof(SPMatrixHeader), sparse_mtx.outerIndexPtr(), this->spHeader.outer_size*sizeof(eigen_index_type));
+            memcpy((char*)this->pData + sizeof(SPMatrixHeader)+ this->spHeader.outer_size*sizeof(eigen_index_type), sparse_mtx.innerIndexPtr(), this->spHeader.inner_size*sizeof(eigen_index_type));
+            memcpy((char*)this->pData + sizeof(SPMatrixHeader)+ this->spHeader.outer_size*sizeof(eigen_index_type) + this->spHeader.inner_size*sizeof(eigen_index_type), sparse_mtx.valuePtr(), this->spHeader.nnz*sizeof(Scalar));
 
             return true;
         };
+
+        /// @brief 从指定的文件中读取稀疏矩阵
+        /// @param filename std::string类型的文件名
+        inline bool read(const std::string& filename) {
+            /*打开文件*/
+            if (!openFile_read(filename, this->hFile)) return false; /*默认是读写*/
+
+            /*获取文件大小*/
+            LARGE_INTEGER fileSize_li;
+            if (!GetFileSizeEx(hFile, &fileSize_li)) {
+                std::cerr << "GetFileSizeEx failed: " << GetLastError() << std::endl;
+                CloseHandle(hFile);
+                return false;
+            }
+            this->file_size = static_cast<uint64_t>(fileSize_li.QuadPart);
+        
+            /*创建文件映射*/
+            if (!createFileMapping_RW(this->hFile, this->hMapping, this->file_size)) return false;
+
+            /*将文件映射到内存*/
+            if (!mapFileView_RW(this->hMapping, this->pData, this->file_size)) return false;
+
+            /*读取稀疏矩阵*/
+            memcpy(&this->spHeader, this->pData, sizeof(SPMatrixHeader));
+
+            /*可以检查一下*/
+            if(strcmp(this->spHeader.magic, "SPMATRIX") != 0) {
+                std::cerr << "Invalid matrix file format: not SPMATRIX!" << std::endl;
+                return false;}
+            if (this->spHeader.data_type != data_type_mapper<Scalar>::value) {
+                std::cerr << "Invalid SPMATRIX data type!!" << std::endl;
+                return false;}
+            /*index_type 需要自己推算数据类型*/
+            /*是否需要转换字节序*/
+            const bool need_swap = (this->spHeader.endian_flag != (bit_is_little() ? 0 : 1));
+            if (need_swap) {
+                swap_bytes(this->spHeader.rows);
+                swap_bytes(this->spHeader.cols);
+                swap_bytes(this->spHeader.nnz);
+                swap_bytes(this->spHeader.outer_size);
+                swap_bytes(this->spHeader.inner_size);
+                swap_bytes(this->spHeader.value_size);
+            }
+            /*不在这里映射了*/
+            return true;
+        };
+
+
 };
 #endif
 
