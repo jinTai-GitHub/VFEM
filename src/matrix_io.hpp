@@ -591,7 +591,14 @@ class mmapSparseMatrix{
             return raii_manager_.createMapping([this]() {return _create_mapping<int32_t>();});
         };
 
-        inline auto mmapMatrix() {return this->getSafeMatrixMapping();};
+        /// @brief         /*创建 MMap 对象*/
+        /// @brief auto mmapSPmatrix = std::make_shared<mmapSparseMatrix<double>>(stdString_filename); /*创建 MMap 对象*/
+        /// @brief auto [spMatrix, spMatrix_isValid] = mmapSPmatrix->mmapMatrix(); /*获取安全引用*/
+        /// @brief if (spMatrix_isValid) do something with spMatrix; /*使用安全引用*/
+        /// @return std::tuple<Eigen::SparseMatrix<Scalar, Eigen::ColMajor, int32_t>, bool> 返回一个 tuple，第一个元素是稀疏矩阵，第二个元素是是否成功创建映射
+        inline auto mmapMatrix() {
+            return this->getSafeMatrixMapping();
+        };
 
         inline mmapSparseMatrix(std::string filename) {this->read(filename);};
 

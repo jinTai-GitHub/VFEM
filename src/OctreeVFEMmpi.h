@@ -128,6 +128,7 @@ class OctreeVFEMmpi: public Octree{
     void pushBackTriplet(OcTreeCell *cellPtr, std::vector<Eigen::Triplet<COMPLEX128_t>> &triplet_matK, std::vector<Eigen::Triplet<COMPLEX128_t>> &triplet_matM,std::vector<Eigen::Triplet<COMPLEX128_t>> &triplet_matM_RHS, bool isEvalTwoComponents);
 
     void computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAdjoint);
+
     void evalSystemPrimaryField_MagSource(AEMSourceInfo &sourceInfo, bool evalMagneticField); //计算单源场
     void assembleSystemMatrx_twoPart_Brhs(AEMSourceInfo &sourceInfo);
     void assembleSystemMatrx_twoPart_Amat(MUMPSEigenSolver &solver, double Frequency);
@@ -135,6 +136,7 @@ class OctreeVFEMmpi: public Octree{
     
     void collectCells(std::vector<OcTreeCell*>& cellsVec, std::vector<int64_t> &cellModIndex, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max);
     void eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo);
+    
     void solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver);
     void solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver);
     void evalAdjoint_Row(AEMSourceInfo &sourceInfo, Eigen::Map<Eigen::MatrixXcd> solvedvT);
@@ -212,5 +214,7 @@ class OctreeVFEMmpi: public Octree{
     int IECells_index_version =20250807, recoded_IECells_index_version=-20250806;
     void genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut_IECellsTotalIndex, Eigen::MatrixXd& obsPoints_3rows, Eigen::VectorXd& IE_Range6d);
 
+    auto getEp_AEM_RW(const MPI_Comm& comm, AEMSourceInfo& sourceInfo, const std::string &save_dir = "./getEp_AEM_RW", const std::string &save_prefix = "AEM_Ep_MTX");
+    auto getIE_AEM_RW(const MPI_Comm& comm, AEMSourceInfo& sourceInfo, const std::string &save_dir = "./getIE_AEM_RW", const std::string &save_prefix = "AEM_IE_SPMTX");
 };
 #endif

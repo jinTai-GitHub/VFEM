@@ -1,4 +1,5 @@
 #include "OctreeVFEMmpi.h"
+#include "OctreeVFEMmpi_auto.cpp"
 OctreeVFEMmpi::OctreeVFEMmpi(vec3 center, COMPLEX128_t metrial, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth):Octree(center, metrial, halfSize, maxDepth, minDepth){
     this->ElecFieldPrimary= nullptr;
     this->ElecFieldSecondary= nullptr;
@@ -1119,7 +1120,9 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                                     this->integralRangeForMultiPoint);
                 /*计算rhs, matL_SingleCol, pLpx*/
                 if (rank==mpiRoot && isOutPutLog) this->logger->trace("computeSingleSource...");
-                this->computeSingleSource(singleSourceInfo, isEvalAdjoint);
+                // this->computeSingleSource(singleSourceInfo, isEvalAdjoint);
+                this->getEp_AEM_RW(comm, singleSourceInfo);
+                this->getIE_AEM_RW(comm, singleSourceInfo);
                 if (rank==mpiRoot && isOutPutLog) this->logger->trace("eval matrix L single col...");
                 Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
 
@@ -1626,8 +1629,6 @@ void OctreeVFEMmpi::computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAd
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     /*统计一下时间*/
     double time_evalEp, time_evalRHS, time_evalmatL;
-
-
     evalTimeInfoChrono("evalSystemPrimaryField_MagSource");
     this->evalSystemPrimaryField_MagSource(sourceInfo, false);//第四耗时//优化空间少
     time_evalEp = evalTimeInfoChrono("evalSystemPrimaryField_MagSource");
@@ -1648,11 +1649,9 @@ void OctreeVFEMmpi::computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAd
         this->logger->trace("mt_IE.shape:({},{}), mt_IE_px.shape({},{})", sourceInfo.matIntgralEquationOfEs.rows(), sourceInfo.matIntgralEquationOfEs.cols(), sourceInfo.matIE_partical_x.rows(), sourceInfo.matIE_partical_x.cols());
         this->logger->trace("mt_IE.NNZ/TOTLE:{}/{}, mt_IE_px.NNZ/TOTLE:{}/{}", sourceInfo.matIntgralEquationOfEs.nonZeros(), sourceInfo.matIntgralEquationOfEs.rows()*sourceInfo.matIntgralEquationOfEs.cols(), sourceInfo.matIE_partical_x.nonZeros(), sourceInfo.matIE_partical_x.rows()*sourceInfo.matIE_partical_x.cols());
     }
-
-    // MPI_Barrier(MPI_COMM_WORLD);
-    // this->logger->trace("rank {:6d} finish to computeSingleSource eval_IntegralEquationMatrix...", rank);
     return;
 }
+
 
 void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
     std::vector<OcTreeCell*> cells;
@@ -3165,4 +3164,5 @@ void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut
     outPut_IECellsTotalIndex = this->recored_ECellsTotalIndex;
     return;
 }
+
 // end simulation_WFEM
