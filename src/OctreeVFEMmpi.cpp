@@ -1135,7 +1135,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 evalTimeInfoChrono("getEpAndIE_AEM_RW");
                 /*plan A*/
                 this->computeSingleSource(singleSourceInfo, isEvalAdjoint);
-                Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
+                Eigen::VectorXcd matL_SingleCol_gen = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
 
                 Eigen::VectorXcd eval_Ep = singleSourceInfo.ElecFieldPrimary;
                 Eigen::SparseMatrix<COMPLEX128_t> eval_IE = singleSourceInfo.matIntgralEquationOfEs;
@@ -1146,13 +1146,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 Eigen::VectorXcd read_Ep = singleSourceInfo.ElecFieldPrimary;
                 Eigen::SparseMatrix<COMPLEX128_t> read_IE = singleSourceInfo.matIntgralEquationOfEs;
                 Eigen::SparseMatrix<COMPLEX128_t> read_IEpx = singleSourceInfo.matIE_partical_x;
-                Eigen::Map<Eigen::VectorXcd> vecModSigma(this->materials[this->MODEL], this->modelSize);
-                Eigen::VectorXcd vecMod_delta = vecModSigma - Eigen::VectorXcd::Constant(this->modelSize, this->backgroundEC_Green);
-                Eigen::VectorXcd vecMod_tripleLen(this->modelSize*3);
-                vecMod_tripleLen << singleSourceInfo.receiverDir(0)*vecMod_delta, 
-                                    singleSourceInfo.receiverDir(1)*vecMod_delta, 
-                                    singleSourceInfo.receiverDir(2)*vecMod_delta;
-                Eigen::VectorXcd matL_SingleCol_gen = vecMod_tripleLen.transpose()*singleSourceInfo.matIE_partical_x*this->constrainMatrix;
+                Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
                 /*检查两种方式哪个不对*/
                 if (rank==mpiRoot){
                     this->logger->trace("检查两种方式哪个不对...");
@@ -1230,10 +1224,6 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     Eigen::VectorXcd Ep_deDim = this->constrainMatrix.transpose()*singleSourceInfo.ElecFieldPrimary;
                     COMPLEX128_t yObs = matL_SingleCol.dot(Ep_deDim + singleSourceInfo.rhs);/* FE-IE method*/
                     time_eval_yObs_phase = evalTimeInfoChrono("eval_yObs_phase");
-
-                    COMPLEX128_t yObs2 = singleSourceInfo.receiverDir.transpose()*matIE_jacobi.transpose()*vecMod_delta;
-                    this->logger->trace("yObs: {:.6e},{:.6e}, yObs2: {:.6e},{:.6e}", yObs.real(), yObs.imag(), yObs2.real(), yObs2.imag());
-                    
 
                     /*聚合观测数据 观测数据应该是？Hs吧, 聚合*/
                     evalTimeInfoChrono("gather_yObs_phase");
@@ -1751,7 +1741,7 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
     triplet_IEmat.reserve(cells.size()*maxGaussNum*maxGaussNum*maxGaussNum*3*12);
     triplet_IEmat_partical_x.reserve(cells.size()*maxGaussNum*maxGaussNum*maxGaussNum*3*12);
     size_t modifiedMatColsNum;
-    int64_t modIndex, loopIndex=0;
+    int64_t modIndex, curCellIndex_inIECells=0;/*单元在模型中的编号以及在积分方程单元中的编号*/
     COMPLEX128_t deltaSigma,cellEC, cellEC_bg, greenTensor[3][3];
     double detJ,distance,distanceRT;//detJ= dx*dy*dz/8
     Eigen::Vector3d globalCoord;
@@ -1760,7 +1750,7 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
     distanceRT = (sourceInfo.receiverLoc -sourceInfo.sourceLoc).norm();
     int gaussNum;
     for(auto cellPtr : cells){
-        modIndex = cellModIndex[loopIndex++];
+        modIndex = cellModIndex[curCellIndex_inIECells];
         cellEC  = this->materials[this->TOTAL][cellPtr->totalIndex];
         cellEC_bg = this->backgroundEC_vec[cellPtr->totalIndex];
         deltaSigma = cellEC-cellEC_bg;
@@ -1802,8 +1792,10 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
                     //赋值到三元组
                     for (int idRow=0; idRow<3; idRow++){
                         for(int idCol=0; idCol<modifiedMatColsNum; idCol++){
-                            triplet_IEmat.push_back(Eigen::Triplet<COMPLEX128_t>(idRow, cellEdgePtr[idCol]->index, deltaSigma*IE_EsMatCell.coeff(idRow, idCol)));
-                            /*如果modIndex >=0. 是模型单元，则有偏导数*/
+                            /*IEmat, 与积分区域内全部的单元有关，航空电磁法非模型区域电导率差异不一定为0，所以这样设置*/
+                            uint64_t idRowIEmat = idRow*cells.size()+curCellIndex_inIECells;
+                            triplet_IEmat.push_back(Eigen::Triplet<COMPLEX128_t>(idRowIEmat, cellEdgePtr[idCol]->index, IE_EsMatCell.coeff(idRow, idCol)));
+                            /*IEpx, 与积分区域内全部的模型单元有关。如果modIndex >=0. 是模型单元，则有偏导数*/
                             if (modIndex>=0) triplet_IEmat_partical_x.push_back(Eigen::Triplet<COMPLEX128_t>(idRow*this->modelSize+modIndex, cellEdgePtr[idCol]->index, IE_EsMatCell.coeff(idRow, idCol)));
                         }//endfor idCol
                     }//endfor idRow
@@ -1811,9 +1803,10 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
             }//end idy
         }//end idx
         cellEdgePtr.clear();
+        curCellIndex_inIECells++;
     }//endfor auto
     //赋值两个矩阵
-    sourceInfo.matIntgralEquationOfEs.resize(3, this->unZipSize);
+    sourceInfo.matIntgralEquationOfEs.resize(3*cells.size(), this->unZipSize);
     sourceInfo.matIntgralEquationOfEs.setZero();
     sourceInfo.matIntgralEquationOfEs.setFromTriplets(triplet_IEmat.begin(), triplet_IEmat.end());
     sourceInfo.matIntgralEquationOfEs.makeCompressed();
