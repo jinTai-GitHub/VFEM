@@ -1061,6 +1061,15 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
         this->genIECellsInfo(comm, outPut_IECellsTotalIndex, obsPoints_3rows, IE_Range6d);
     }
 
+    /*获取积分区域单元的电导率差异*/
+    Eigen::VectorXcd deltaMod_inIECells(outPut_IECellsTotalIndex.size());
+    for (int i = 0; i < this->recored_ECellsTotalIndex.size(); i++) {
+        uint64_t cell_totalIndex = this->recored_ECellsTotalIndex[i];
+        COMPLEX128_t cellEC = this->materials[this->TOTAL][cell_totalIndex];
+        COMPLEX128_t cellEC_bg = this->backgroundEC_vec[cell_totalIndex];
+        deltaMod_inIECells(i) = cellEC - cellEC_bg;
+    }
+
     for (uint64_t idFreq = 0; idFreq < this->multiFreqNum; idFreq++){
         evalTimeInfoChrono("time_all_thisFreq");
         /*统计各类操作耗时*/
@@ -1135,7 +1144,14 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 evalTimeInfoChrono("getEpAndIE_AEM_RW");
                 /*plan A*/
                 this->computeSingleSource(singleSourceInfo, isEvalAdjoint);
-                Eigen::VectorXcd matL_SingleCol_gen = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
+                Eigen::VectorXcd deltaMod_inIECells_triple(3*deltaMod_inIECells.size());
+                deltaMod_inIECells_triple << 
+                    singleSourceInfo.receiverDir(0)*deltaMod_inIECells,
+                    singleSourceInfo.receiverDir(1)*deltaMod_inIECells,
+                    singleSourceInfo.receiverDir(2)*deltaMod_inIECells;
+                if(rank==mpiRoot)
+                    this->logger->trace("matC:({},{}), matIE:({},{}), deltaIEMod:{}", this->constrainMatrix.rows(), this->constrainMatrix.cols(), singleSourceInfo.matIntgralEquationOfEs.rows(), singleSourceInfo.matIntgralEquationOfEs.cols(), deltaMod_inIECells_triple.size());
+                Eigen::VectorXcd matL_SingleCol_gen = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*deltaMod_inIECells_triple;
 
                 Eigen::VectorXcd eval_Ep = singleSourceInfo.ElecFieldPrimary;
                 Eigen::SparseMatrix<COMPLEX128_t> eval_IE = singleSourceInfo.matIntgralEquationOfEs;
@@ -1146,7 +1162,8 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 Eigen::VectorXcd read_Ep = singleSourceInfo.ElecFieldPrimary;
                 Eigen::SparseMatrix<COMPLEX128_t> read_IE = singleSourceInfo.matIntgralEquationOfEs;
                 Eigen::SparseMatrix<COMPLEX128_t> read_IEpx = singleSourceInfo.matIE_partical_x;
-                Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
+                Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*deltaMod_inIECells_triple;
+
                 /*检查两种方式哪个不对*/
                 if (rank==mpiRoot){
                     this->logger->trace("检查两种方式哪个不对...");
@@ -1706,7 +1723,6 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
         cells.push_back(this->totalLeafCellPtr[totalIndex]);
         cellModIndex.push_back(this->totalLeafCellPtr[totalIndex]->modIndex);
     }
-
     static double xpts[] = {0.0, -1.0/sqrt(3.0),1.0/sqrt(3.0), -sqrt(3.0/5.0), 0.0, sqrt(3.0/5.0)};
     static double wpts[] = {2.0, 1.0, 1.0, 5.0/9.0, 8.0/9.0, 5.0/9.0};
     static int sts[] = {0, 1, 3};
@@ -3172,7 +3188,7 @@ void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut
         isInIE_of_pts.setZero();
         Eigen::Vector3d cellCenter = Eigen::Vector3d(cellPtr->center.x, cellPtr->center.y, cellPtr->center.z);
         for (int idpt = 0; idpt < ptSize; idpt++) {
-            if ( cellCenter[0]-obsPoints_3rows(0, idpt) >= IE_Range6d[0] && 
+            if (cellCenter[0]-obsPoints_3rows(0, idpt) >= IE_Range6d[0] && 
                 cellCenter[0]-obsPoints_3rows(0, idpt) <= IE_Range6d[1] &&
                 cellCenter[1]-obsPoints_3rows(1, idpt) >= IE_Range6d[2] && 
                 cellCenter[1]-obsPoints_3rows(1, idpt) <= IE_Range6d[3] &&
