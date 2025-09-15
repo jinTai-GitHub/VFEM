@@ -130,7 +130,8 @@
         "filesystem": "c",
         "codecvt": "cpp",
         "fileapi.h": "c",
-        "minwinbase.h": "c"
+        "minwinbase.h": "c",
+        "octree.h": "c"
     },
     "cmake.configureOnOpen": true,
     "cmake.ignoreCMakeListsMissing": true,

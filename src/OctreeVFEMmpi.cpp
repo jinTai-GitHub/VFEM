@@ -1130,14 +1130,40 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                                     this->integralRangeForMultiPoint);
                 /*计算rhs, matL_SingleCol, pLpx*/
                 if (rank==mpiRoot && isOutPutLog) this->logger->trace("computeSingleSource...");
-                // this->computeSingleSource(singleSourceInfo, isEvalAdjoint);
                 std::string savePrefixEp = "AEMEP_Fq" + std::format("{:0>3}", idFreq) +"_Pt"+ std::format("{:0>6}", idPt);
                 std::string savePrefixIE = "AEMIE_Fq" + std::format("{:0>3}", idFreq) +"_Pt"+std::format("{:0>6}", idPt);
                 evalTimeInfoChrono("getEpAndIE_AEM_RW");
+                /*plan A*/
+                this->computeSingleSource(singleSourceInfo, isEvalAdjoint);
+                Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;
+
+                Eigen::VectorXcd eval_Ep = singleSourceInfo.ElecFieldPrimary;
+                Eigen::SparseMatrix<COMPLEX128_t> eval_IE = singleSourceInfo.matIntgralEquationOfEs;
+                Eigen::SparseMatrix<COMPLEX128_t> eval_IEpx = singleSourceInfo.matIE_partical_x;
+                /*plan B*/
                 this->getEp_AEM_RW(comm, singleSourceInfo, savePrefixEp);
                 this->getIE_AEM_RW(comm, singleSourceInfo, savePrefixIE);
+                Eigen::VectorXcd read_Ep = singleSourceInfo.ElecFieldPrimary;
+                Eigen::SparseMatrix<COMPLEX128_t> read_IE = singleSourceInfo.matIntgralEquationOfEs;
+                Eigen::SparseMatrix<COMPLEX128_t> read_IEpx = singleSourceInfo.matIE_partical_x;
+                Eigen::Map<Eigen::VectorXcd> vecModSigma(this->materials[this->MODEL], this->modelSize);
+                Eigen::VectorXcd vecMod_delta = vecModSigma - Eigen::VectorXcd::Constant(this->modelSize, this->backgroundEC_Green);
+                Eigen::VectorXcd vecMod_tripleLen(this->modelSize*3);
+                vecMod_tripleLen << singleSourceInfo.receiverDir(0)*vecMod_delta, 
+                                    singleSourceInfo.receiverDir(1)*vecMod_delta, 
+                                    singleSourceInfo.receiverDir(2)*vecMod_delta;
+                Eigen::VectorXcd matL_SingleCol_gen = vecMod_tripleLen.transpose()*singleSourceInfo.matIE_partical_x*this->constrainMatrix;
+                /*检查两种方式哪个不对*/
+                if (rank==mpiRoot){
+                    this->logger->trace("检查两种方式哪个不对...");
+                    this->logger->trace("eval_Ep.norm:{:.6e}, read_Ep.norm:{:.6e}", eval_Ep.norm(), read_Ep.norm());
+                    this->logger->trace("eval_IE.norm:{:.6e}, read_IE.norm:{:.6e}", eval_IE.norm(), read_IE.norm());
+                    this->logger->trace("eval_IEpx.norm:{:.6e}, read_IEpx.norm:{:.6e}", eval_IEpx.norm(), read_IEpx.norm());
+                    this->logger->trace("matL_SingleCol_gen.norm:{:.6e}, matL_SingleCol.norm:{:.6e}", matL_SingleCol_gen.norm(), matL_SingleCol.norm());
+                }
                 time_getEpAndIE_AEM_RW =  evalTimeInfoChrono("getEpAndIE_AEM_RW");
-                Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*singleSourceInfo.receiverDir;/*eval matrix L single col*/
+
+                /*eval matrix L single col*/
                 /*gather rhs and set to solver*/
                 if (rank==mpiRoot) {
                     //计算每个节点上rhs数量和偏移量,基础矩阵，未放大
@@ -1204,7 +1230,11 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     Eigen::VectorXcd Ep_deDim = this->constrainMatrix.transpose()*singleSourceInfo.ElecFieldPrimary;
                     COMPLEX128_t yObs = matL_SingleCol.dot(Ep_deDim + singleSourceInfo.rhs);/* FE-IE method*/
                     time_eval_yObs_phase = evalTimeInfoChrono("eval_yObs_phase");
+
+                    COMPLEX128_t yObs2 = singleSourceInfo.receiverDir.transpose()*matIE_jacobi.transpose()*vecMod_delta;
+                    this->logger->trace("yObs: {:.6e},{:.6e}, yObs2: {:.6e},{:.6e}", yObs.real(), yObs.imag(), yObs2.real(), yObs2.imag());
                     
+
                     /*聚合观测数据 观测数据应该是？Hs吧, 聚合*/
                     evalTimeInfoChrono("gather_yObs_phase");
                     recvcounts_displs = recvcounts_displs_base;/*放大成1数量*/
@@ -1402,8 +1432,7 @@ void OctreeVFEMmpi::genJacobi_AEM(const MPI_Comm &comm, const std::string &save_
             if (rank==mpiRoot){
                 block_Vts = readMatLSingleFreq.block(0, colStart, ROWS, blockSize);
                 block_EsEp = matEsAndEpSingleFreq.block(0, colStart, ROWS, blockSize);
-                mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>(
-                    block_Vts.data(), block_Vts.rows(), block_Vts.cols()));
+                mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>(block_Vts.data(), block_Vts.rows(), block_Vts.cols()));
             }
             if( rank==mpiRoot && isOutPutLog) this->logger->trace("genJacobi_AEM: freq:{}/{}, loop:{}/{}, rhsSize:{}...",idFreq+1, this->multiFreqNum, idLoop+1, LOOP, blockSize);
             /*求解*/

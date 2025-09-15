@@ -363,7 +363,7 @@ int main(int argc, char *argv[]){
 
         configPtr->initialModel.resize(configModSize);
         configPtr->initialModel = logXinit;
-        configPtr->observationWeights = (100000.0/configPtr->observations.array().abs()).matrix().asDiagonal();
+        configPtr->observationWeights = (10000.0/configPtr->observations.array().abs()).matrix().asDiagonal();
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);

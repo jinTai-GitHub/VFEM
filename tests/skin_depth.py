@@ -14,3 +14,9 @@ if __name__ == "__main__":
     # 示例：电阻率为100 Ω·m，频率为1000 Hz时的趋肤深度
     depth = skin_depth(rho=100, freq=500)
     print(f"趋肤深度: {depth:.2f} 米")
+    car_cost = 295.9/2
+    plane_cost = 1449
+    room_cost = 477.92
+    rice_cost = 117/2
+    total  = car_cost + plane_cost + room_cost + rice_cost
+    print(f"总成本: {total} 元")
