@@ -1142,36 +1142,39 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 std::string savePrefixEp = "AEMEP_Fq" + std::format("{:0>3}", idFreq) +"_Pt"+ std::format("{:0>6}", idPt);
                 std::string savePrefixIE = "AEMIE_Fq" + std::format("{:0>3}", idFreq) +"_Pt"+std::format("{:0>6}", idPt);
                 evalTimeInfoChrono("getEpAndIE_AEM_RW");
-                /*plan A*/
-                this->computeSingleSource(singleSourceInfo, isEvalAdjoint);
+                
+                
                 Eigen::VectorXcd deltaMod_inIECells_triple(3*deltaMod_inIECells.size());
                 deltaMod_inIECells_triple << 
                     singleSourceInfo.receiverDir(0)*deltaMod_inIECells,
                     singleSourceInfo.receiverDir(1)*deltaMod_inIECells,
                     singleSourceInfo.receiverDir(2)*deltaMod_inIECells;
-                if(rank==mpiRoot)
-                    this->logger->trace("matC:({},{}), matIE:({},{}), deltaIEMod:{}", this->constrainMatrix.rows(), this->constrainMatrix.cols(), singleSourceInfo.matIntgralEquationOfEs.rows(), singleSourceInfo.matIntgralEquationOfEs.cols(), deltaMod_inIECells_triple.size());
-                Eigen::VectorXcd matL_SingleCol_gen = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*deltaMod_inIECells_triple;
-
-                Eigen::VectorXcd eval_Ep = singleSourceInfo.ElecFieldPrimary;
-                Eigen::SparseMatrix<COMPLEX128_t> eval_IE = singleSourceInfo.matIntgralEquationOfEs;
-                Eigen::SparseMatrix<COMPLEX128_t> eval_IEpx = singleSourceInfo.matIE_partical_x;
+                /*plan A*/
+                // this->computeSingleSource(singleSourceInfo, isEvalAdjoint);
+                // if(rank==mpiRoot)
+                //     this->logger->trace("matC:({},{}), matIE:({},{}), deltaIEMod:{}", this->constrainMatrix.rows(), this->constrainMatrix.cols(), singleSourceInfo.matIntgralEquationOfEs.rows(), singleSourceInfo.matIntgralEquationOfEs.cols(), deltaMod_inIECells_triple.size());
+                // Eigen::VectorXcd matL_SingleCol_gen = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*deltaMod_inIECells_triple;
+                // Eigen::VectorXcd eval_Ep = singleSourceInfo.ElecFieldPrimary;
+                // Eigen::SparseMatrix<COMPLEX128_t> eval_IE = singleSourceInfo.matIntgralEquationOfEs;
+                // Eigen::SparseMatrix<COMPLEX128_t> eval_IEpx = singleSourceInfo.matIE_partical_x;
+                
                 /*plan B*/
                 this->getEp_AEM_RW(comm, singleSourceInfo, savePrefixEp);
                 this->getIE_AEM_RW(comm, singleSourceInfo, savePrefixIE);
-                Eigen::VectorXcd read_Ep = singleSourceInfo.ElecFieldPrimary;
-                Eigen::SparseMatrix<COMPLEX128_t> read_IE = singleSourceInfo.matIntgralEquationOfEs;
-                Eigen::SparseMatrix<COMPLEX128_t> read_IEpx = singleSourceInfo.matIE_partical_x;
                 Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*deltaMod_inIECells_triple;
 
-                /*检查两种方式哪个不对*/
-                if (rank==mpiRoot){
-                    this->logger->trace("检查两种方式哪个不对...");
-                    this->logger->trace("eval_Ep.norm:{:.6e}, read_Ep.norm:{:.6e}", eval_Ep.norm(), read_Ep.norm());
-                    this->logger->trace("eval_IE.norm:{:.6e}, read_IE.norm:{:.6e}", eval_IE.norm(), read_IE.norm());
-                    this->logger->trace("eval_IEpx.norm:{:.6e}, read_IEpx.norm:{:.6e}", eval_IEpx.norm(), read_IEpx.norm());
-                    this->logger->trace("matL_SingleCol_gen.norm:{:.6e}, matL_SingleCol.norm:{:.6e}", matL_SingleCol_gen.norm(), matL_SingleCol.norm());
-                }
+                // Eigen::VectorXcd read_Ep = singleSourceInfo.ElecFieldPrimary;
+                // Eigen::SparseMatrix<COMPLEX128_t> read_IE = singleSourceInfo.matIntgralEquationOfEs;
+                // Eigen::SparseMatrix<COMPLEX128_t> read_IEpx = singleSourceInfo.matIE_partical_x;
+
+                // /*检查两种方式哪个不对*/
+                // if (rank==mpiRoot){
+                //     this->logger->trace("检查两种方式哪个不对...");
+                //     this->logger->trace("eval_Ep.norm:{:.6e}, read_Ep.norm:{:.6e}", eval_Ep.norm(), read_Ep.norm());
+                //     this->logger->trace("eval_IE.norm:{:.6e}, read_IE.norm:{:.6e}", eval_IE.norm(), read_IE.norm());
+                //     this->logger->trace("eval_IEpx.norm:{:.6e}, read_IEpx.norm:{:.6e}", eval_IEpx.norm(), read_IEpx.norm());
+                //     this->logger->trace("matL_SingleCol_gen.norm:{:.6e}, matL_SingleCol.norm:{:.6e}", matL_SingleCol_gen.norm(), matL_SingleCol.norm());
+                // }
                 time_getEpAndIE_AEM_RW =  evalTimeInfoChrono("getEpAndIE_AEM_RW");
 
                 /*eval matrix L single col*/
