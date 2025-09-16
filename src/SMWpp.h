@@ -156,10 +156,14 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     mumpsSolverPtr_.reset();//重置指针，重要，因为别的节点计算完成就退出删除了
     //eq03
     log(spdlog::level::info, "smwpp: 开始计算 eq03 invertAbleEq3MatA by Eigen...");
-    ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix invertAbleEq3MatA = ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix::Identity(matU_.cols(), matU_.cols())+matVt_*rhsAndU.block(0, rhs_.cols(), matU_.rows(), matU_.cols());
+    evalTimeInfoChrono("smwpp: solve eq03 by Eigen.");
+    /*matA_eq3 = I + Vt*RHS2*/
+    ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix invertAbleEq3MatA = ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix::Identity(matU_.cols(), matU_.cols())
+    +matVt_*rhsAndU.block(0, rhs_.cols(), matU_.rows(), matU_.cols());
     Eigen::PartialPivLU<ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix> lu(invertAbleEq3MatA);
     ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix rhsX3 = lu.solve(matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols()));
-    log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.");
+    log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.A.shape:({},{}), A.cond:{:.3e}, timeCost:{:.3f}", 
+        invertAbleEq3MatA.rows(), invertAbleEq3MatA.cols(), 1.0/lu.rcond(), evalTimeInfoChrono("smwpp: solve eq03 by Eigen.")/1e6);
     // solution = vecX1 - matX2*vecX3
     solution_ = rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols()) - rhsAndU.block(0, rhs_.cols(), matU_.rows(), matU_.cols())*rhsX3;
 }
