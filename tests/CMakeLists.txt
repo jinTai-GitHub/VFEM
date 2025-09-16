@@ -42,8 +42,8 @@ set(COMMON_FLAGS "/Zi /O2 /EHsc -w -DAdd_ /DWIN32 /D_WINDOWS -inline-forceinline
 set(CMAKE_CXX_FLAGS "${COMMON_FLAGS} -Qstd=c++20 ")
 set(CMAKE_Fortran_FLAGS "/Zi")
 # 设置Eigen3 加速
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DEIGEN_USE_MKL_ALL -DEIGEN_USE_THREADS -DEIGEN_USE_OPENMP -march=native -fopenmp")
-set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} -DEIGEN_USE_MKL_ALL -DEIGEN_USE_THREADS -DEIGEN_USE_OPENMP -march=native -fopenmp")
+# set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DEIGEN_USE_MKL_ALL -DEIGEN_USE_THREADS -DEIGEN_USE_OPENMP -march=native -fopenmp")
+# set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} -DEIGEN_USE_MKL_ALL -DEIGEN_USE_THREADS -DEIGEN_USE_OPENMP -march=native -fopenmp")
 
 
 # 定义要编译的源文件列表（添加您的实际源文件）
