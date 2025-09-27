@@ -1,5 +1,5 @@
 import numpy as np
-
+import empymod
 
 
 def get_time(time, r_time):
@@ -39,6 +39,7 @@ def get_time(time, r_time):
     """
     tmin = np.log10(max(time.min()-r_time.max(), 1e-10)) # 波形结束到第一个时间道之间的时间
     tmax = np.log10(time.max()-r_time.min()) # 波形开始到最后一个时间道之间的时间
+    print(f"tmin={np.power(10,tmin)}, tmax={np.power(10,tmax)}")
     return np.logspace(tmin, tmax, time.size+2)
 
 
@@ -64,5 +65,20 @@ if __name__ == "__main__":
     print(f"off_time_big{off_time_big.size}={off_time_big}")
     print(f"eval_time_big_{eval_time_big.size}={eval_time_big}")
 
+    print(f"empymod.filters.Hankel().available:{empymod.filters.Hankel().available}")
+    print(f"empymod.filters.Fourier().available:{empymod.filters.Fourier().available}")
 
+    time_eval_checked, freq_required, ft, ftarg = empymod.utils.check_time(
+        time=eval_time_big,          # Required times
+        signal=-1,           # Switch-off response
+        ft='dlf',           # Use DLF
+        ftarg={'dlf': 'key_101_2012'},
+        verb=3,)
+    print(f"time_eval_checked:{time_eval_checked.size}={time_eval_checked}")
+    print(f"freq_required:{freq_required.size}={freq_required[:5]}...\n{freq_required[-5:]}")
+    print(f"ft:{ft},ftarg:{ftarg}")
+
+
+    #simulation
+    # rhos = 
 
