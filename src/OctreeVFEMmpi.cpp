@@ -1096,7 +1096,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
             if (isOutPutLog) this->logger->trace("eval_sysMat_WFEM, though work is AEM...");
             this->eval_sysMat_WFEM(matSysWFEM_Upper, current_MPI_Frequency);
             time_evalSysMat = evalTimeInfoChrono("eval_sysMat_WFEM");
-
+            
             evalTimeInfoChrono("analyzeAndFactorize");
             if (isOutPutLog) this->logger->trace("analyzeAndFactorize...");
             mumpsPPSolver.setMatrix(matSysWFEM_Upper);
@@ -1200,6 +1200,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     singleSourceInfo.rhs.resize(this->zipSize);
                     writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols) = spMat_freq_MC_for_rhs_eval*writeMatEpSingleFreq.block(0, loop*size, this->unZipSize, rhs_cols);
                     time_eval_rhs_phase = evalTimeInfoChrono("simulation_AEM_eval_rhs_phase");
+                    
 
                     /*设置rhs 右端项并求解获得Es, 把RHS设置到Es，求解之后直接放在Es上*/
                     evalTimeInfoChrono("simulation_AEM_solve_phase");
@@ -1210,6 +1211,25 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
 
                     mumpsPPSolver.solve(); //求解器求解
                     time_solve_phase = evalTimeInfoChrono("simulation_AEM_solve_phase");
+                    
+                    /*没用的片段代码，将计算的系统矩阵和右端项存储到一个指定的路径，用来测试其他求解器，求解方法和策略*/
+#if false
+                    this->logger->trace("start useless, 没用的片段代码，将计算的系统矩阵和右端项存储到一个指定的路径，用来测试其他求解器，求解方法和策略");
+                    Eigen::MatrixXcd saveRHS = spMat_freq_MC_for_rhs_eval*writeMatEpSingleFreq.block(0, loop*size, this->unZipSize, rhs_cols);
+                    Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> save_SYSTEM_MAT_UPPER_map(
+                        matSysWFEM_Upper.rows(), matSysWFEM_Upper.cols(),matSysWFEM_Upper.nonZeros(),matSysWFEM_Upper.outerIndexPtr(),matSysWFEM_Upper.innerIndexPtr(),matSysWFEM_Upper.valuePtr());
+                    Eigen::MatrixXcd saveX = writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols);
+                    std::filesystem::path save_SOLVER_TEST("./SOLVER_TEST");
+                    if (rank==mpiRoot && !std::filesystem::exists(save_SOLVER_TEST)) std::filesystem::create_directory(save_SOLVER_TEST);
+                    std::filesystem::path save_rhs_full_name = save_SOLVER_TEST / "rhs_.mtx";
+                    std::filesystem::path save_system_full_name = save_SOLVER_TEST / "system_upper.spmtx";
+                    std::filesystem::path save_x_full_name = save_SOLVER_TEST / "x_.mtx";
+                    writeMatrix(save_rhs_full_name.string(), saveRHS.data(), saveRHS.rows(), saveRHS.cols());/*保存Ep*/
+                    writeMatrix(save_x_full_name.string(), saveX.data(), saveX.rows(), saveX.cols());/*保存Es*/
+                    auto mmapSPmatrix = std::make_shared<mmapSparseMatrix<COMPLEX128_t>>(); /*创建 MMap 对象*/
+                    mmapSPmatrix->write(save_SYSTEM_MAT_UPPER_map, save_system_full_name.string());
+                    this->logger->trace("end useless,没用的片段代码，将计算的系统矩阵和右端项存储到一个指定的路径，用来测试其他求解器，求解方法和策略");
+#endif
 
                     /*聚合matL,以供后续计算雅可比 Jacobi_E*/
                     evalTimeInfoChrono("gather_matL");

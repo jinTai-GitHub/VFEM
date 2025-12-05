@@ -341,8 +341,6 @@ bool readMatrix(const std::string& filename, Eigen::MatrixX<Scalar>& data, bool 
 }
 
 
-#if true
-
 
 class MMapRAII {
 private:
@@ -614,6 +612,5 @@ class mmapSparseMatrix{
             raii_manager_.~MMapRAII();
         };
 };
-#endif
 
 #endif

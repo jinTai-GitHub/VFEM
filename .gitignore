@@ -12,6 +12,7 @@ CMakeCache.txt
 # 保留 CMakeLists.txt 文件
 !CMakeLists.txt
 *.mtx
+*.spmtx
 *.info
 *.mumps
 *.bin
