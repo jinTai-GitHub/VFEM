@@ -75,7 +75,7 @@ $$\begin{align*}
     &= \mathbf{A}_1^{-1} (\mathbf{B}_1 - \mathbf{V} (\mathbf{A}_2 - \mathbf{V}^T \mathbf{A}_1^{-1} \mathbf{V})^{-1} \mathbf{V}^T \mathbf{A}_1^{-1} \mathbf{B}_1)
 \end{align*}$$
 
-
+### deepseek的回答
 核心方法：Schur Complement (舒尔补) 方法
 该方法的核心思想是 通过高斯消元法，从整个方程组中消去空气未知量 $\mathbf{E}_s^a$，得到一个只关于大地未知量 $\mathbf{E}_s^g$ 的、规模更小的等效方程组。
 
