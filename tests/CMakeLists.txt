@@ -48,11 +48,11 @@ set(CMAKE_Fortran_FLAGS "/Zi")
 
 # 定义要编译的源文件列表（添加您的实际源文件）
 set(SOURCE_FILES
-    # "./modern_WFEM_inversion01.cpp"     # 替换为实际源文件名
+    "./modern_WFEM_inversion01.cpp"     # 替换为实际源文件名
     # "./modern_WFEM_validity.cpp"     # 替换为实际源文件名
     # "./modern_AEM_validity.cpp"     # 替换为实际源文件名
     # "./modern_AEM_inversion01.cpp"     # 替换为实际源文件名
-    "./modern_AEM_inversion_biggerArea.cpp"     # 替换为实际源文件名
+    # "./modern_AEM_inversion_biggerArea.cpp"     # 替换为实际源文件名
     # "./modern_AEM_oocTest.cpp"    # 检查ooc模式下是否正常运行
     # "./test_matrix_io.cpp"     # 替换为实际源文件名
     #  "./testMPI.cpp" 

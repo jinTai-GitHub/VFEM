@@ -65,6 +65,8 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     double terrin[6] = {-8000, 8000, -8000, 8000, 0, 8000};
     double anomaly[6] = {-384, 384, -384, 384, 512, 512+256+1};
+    double anomalyB[6] = {-384, 0, -384, 384, 512, 512+256+1};
+
     auto funTerrin = [&terrin](double x,double y,double z) -> double {
         if (z>terrin[4] && z<terrin[5]) return -1.0;
         return 1.0;
@@ -73,9 +75,14 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
         if (x>anomaly[0] && x<anomaly[1] && y>anomaly[2] && y<anomaly[3] && z>anomaly[4] && z<anomaly[5]) return -1.0;
         return 1.0;
     };
+    auto funAnomalyB = [&anomalyB](double x,double y,double z) -> double {
+        if (x>anomalyB[0] && x<anomalyB[1] && y>anomalyB[2] && y<anomalyB[3] && z>anomalyB[4] && z<anomalyB[5]) return -1.0;
+        return 1.0;
+    };
 
     octree.subdivideWithMetralFunc((uint64_t)6, (uint64_t)6, 0.01, terrin, 6, funTerrin);
-    octree.subdivideWithMetralFunc((uint64_t)6, (uint64_t)6, 0.1, anomaly, 6, funAnomaly, 6);
+    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)6, 0.1, anomaly, 6, funAnomaly, 7);
+    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)6, 0.1, anomalyB, 6, funAnomalyB, 7);
 
     Eigen::MatrixXd locs;
     genReces(locs);
@@ -84,7 +91,8 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
-    auto layerModEC = [&terrin, &anomaly](double x,double y,double z) -> double {
+    auto layerModEC = [&terrin, &anomaly, &anomalyB](double x,double y,double z) -> double {
+        if (x>anomalyB[0] && x<anomalyB[1] && y>anomalyB[2] && y<anomalyB[3] && z>anomalyB[4] && z<anomalyB[5]) return 0.001;
         if (x>anomaly[0] && x<anomaly[1] && y>anomaly[2] && y<anomaly[3] && z>anomaly[4] && z<anomaly[5]) return 0.1;
         if (z>terrin[4] && z<terrin[5]) return 0.01;
         return 1e-6;
@@ -98,7 +106,7 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     int nFreqs = 3, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs <<  0.25, 0.75, 1.25;
+    freqs <<  1, 10, 100;
     // for (int i = 0; i < nFreqs; ++i) {
     //     freqs(i) = 1<<i;
     // }
@@ -125,7 +133,7 @@ int main(int argc, char *argv[]){
 
     //初始化log
     // 创建一个控制台输出目标 #include "spdlog/sinks/stdout_color_sinks.h"
-    auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>("logs/mpiOctree-log.log", true);
+    auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>("logs/mpiOctree_WFEM_inversion.log", true);
     // 创建一个控制台输出目标 #include "spdlog/sinks/stdout_color_sinks.h"
     auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
     // 创建一个日志记录器，将文件输出目标和控制台输出目标都传递给它
@@ -144,7 +152,7 @@ int main(int argc, char *argv[]){
         // 考虑更优雅的错误处理，如抛出异常或退出
         MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
     }
-
+    
     if (rank==0){
         my_logger->info("================================================================");
         my_logger->info("==========               NEW MPI RUN               =============");
@@ -176,6 +184,7 @@ int main(int argc, char *argv[]){
     auto physicsPtr = std::make_shared<PhysicsFDEM<double>>(center, 1e-6, halfSize, maxDepth, minDepth);
     physicsPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
     physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+    physicsPtr->setWorkType(1);//设置工作模式，0：AEM，1：WFEM
     //init_Grid
 
     double mayMods[6] = {-768, 768, -768, 768, 512-256, 512+512-1};
@@ -183,18 +192,18 @@ int main(int argc, char *argv[]){
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;
     };
-    std::string outPrimaryFieldFile = "./outs/WFEM/inversion/primaryFields.csv";
-    std::string readPrimaryFieldFile = "./outs/WFEM/inversion/primaryFields_read.csv";
+    std::string outPrimaryFieldFile = "./outs/WFEM2026/inversion/primaryFields.csv";
+    std::string readPrimaryFieldFile = "./outs/WFEM2026/inversion/primaryFields_read.csv";
 
-    std::string outEp_INV_File = "./outs/WFEM/inversion/primaryFieldsINV.csv";
-    std::string readEp_INV_File = "./outs/WFEM/inversion/primaryFieldsINV_read.csv";
+    std::string outEp_INV_File = "./outs/WFEM2026/inversion/primaryFieldsINV.csv";
+    std::string readEp_INV_File = "./outs/WFEM2026/inversion/primaryFieldsINV_read.csv";
 
-    std::string outObsDataFile = "./outs/WFEM/inversion/obsData.csv";
-    std::string outReConstructDataFile = "./outs/WFEM/inversion/reConstructData.csv";
-    std::string outFWDGridFile = "./outs/WFEM/inversion/fwdGrid_morden.vtk";
-    std::string outINVGridFile = "./outs/WFEM/inversion/invGrid_morden.vtk";
+    std::string outObsDataFile = "./outs/WFEM2026/inversion/obsData.csv";
+    std::string outReConstructDataFile = "./outs/WFEM2026/inversion/reConstructData.csv";
+    std::string outFWDGridFile = "./outs/WFEM2026/inversion/fwdGrid_morden.vtk";
+    std::string outINVGridFile = "./outs/WFEM2026/inversion/invGrid_morden.vtk";
 
-    std::string outINVModcsvFile = "./outs/WFEM/inversion/invMods.csv";
+    std::string outINVModcsvFile = "./outs/WFEM2026/inversion/invMods.csv";
 
     if (runINV){
         if (rank==0) physicsPtr->log(spdlog::level::info, "set_INV_Grid...");
@@ -246,7 +255,7 @@ int main(int argc, char *argv[]){
         physicsPtr->octreeVFEM.logger->info("========================================");
 
         //parameters
-        double xyFootPrint=300.0;
+        double xyFootPrint = 300.0;
         double background_airSigma = 1e-6;//设置背景电导率 空气
         double ECmax = 1.0, ECmin = 1e-3;
 
@@ -293,7 +302,7 @@ int main(int argc, char *argv[]){
         physicsPtr->octreeVFEM.setECrange(ECmax, ECmin);
         //根据参数调整（模型大小现在才有）
         XRef  = 0.01*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置参考模型,
-        XInit = 0.02*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
+        XInit = 0.011*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
         physicsPtr->octreeVFEM.getModel(XReal);
         
         // XInit.coeffRef(0) += 1e-5*XInit.coeff(0);
@@ -311,17 +320,9 @@ int main(int argc, char *argv[]){
         my_logger->info("设置反演参数...");
         logXinit = physicsPtr->octreeVFEM.EC2lnEC(XInit).real(); //这是反演中使用的模型
         logXref = physicsPtr->octreeVFEM.EC2lnEC(XRef).real(); //这是反演中使用的模型
-        Eigen::MatrixXd EcSers(physicsPtr->octreeVFEM.modelSize, 3);
-        EcSers.col(0) = XInit.real();
-        EcSers.col(1) = logXinit.real();
-        EcSers.col(2) = physicsPtr->octreeVFEM.EC_partial_lnEC(logXinit.cast<COMPLEX128_t>()).real();
-        std::ofstream file1("./outs/WFEM/inversion/jacobiTest/EcSers.txt", std::ios::out);
-        file1 << EcSers << std::endl;
-        file1.close();
 
-        my_logger->info("logXinit.size(): {}, logXinit[0]: {:.10e}, xInit[0]: {:.10e}", logXinit.size(), logXinit(0), XInit(0).real());
         //设置lambda
-        physicsPtr->octreeVFEM.setlambda(1.0, 1.0, 1.0, 1.0);
+        physicsPtr->octreeVFEM.setlambda(1, 1, 1, 1);
         
         //设置反演参数
         double configModSize = physicsPtr->octreeVFEM.modelSize;// 辅助变量
