@@ -1,0 +1,413 @@
+# state file generated using paraview version 5.13.1
+import paraview
+paraview.compatibility.major = 5
+paraview.compatibility.minor = 13
+
+#### import the simple module from the paraview
+from paraview.simple import *
+#### disable automatic camera reset on 'Show'
+paraview.simple._DisableFirstRenderCameraReset()
+
+# ----------------------------------------------------------------
+# setup views used in the visualization
+# ----------------------------------------------------------------
+
+# get the material library
+materialLibrary1 = GetMaterialLibrary()
+
+# Create a new 'Render View'
+renderView1 = CreateView('RenderView')
+renderView1.ViewSize = [1346, 1103]
+renderView1.AxesGrid = 'Grid Axes 3D Actor'
+renderView1.Size = 212
+renderView1.Location = 'Top Left'
+renderView1.OrientationAxesVisibility = 0
+renderView1.CenterOfRotation = [0.0, -1024.0, 774.0]
+renderView1.StereoType = 'Crystal Eyes'
+renderView1.CameraPosition = [1022.2534832121573, -1783.1815930424589, -918.3450347633083]
+renderView1.CameraFocalPoint = [-273.02041799356925, 413.4346817110812, 527.4037147680912]
+renderView1.CameraViewUp = [-0.26956936371333673, 0.41345750245137664, -0.8697041173950235]
+renderView1.CameraFocalDisk = 1.0
+renderView1.CameraParallelScale = 758.6995452746759
+renderView1.LegendGrid = 'Legend Grid Actor'
+renderView1.PolarGrid = 'Polar Grid Actor'
+renderView1.BackEnd = 'OSPRay raycaster'
+renderView1.OSPRayMaterialLibrary = materialLibrary1
+
+# init the 'Grid Axes 3D Actor' selected for 'AxesGrid'
+renderView1.AxesGrid.XTitle = '  X(m)  '
+renderView1.AxesGrid.YTitle = '  Y(m)  '
+renderView1.AxesGrid.ZTitle = '  Z(m)  '
+renderView1.AxesGrid.XTitleColor = [0.0, 0.0, 0.0]
+renderView1.AxesGrid.XTitleFontFamily = 'Times'
+renderView1.AxesGrid.XTitleFontSize = 40
+renderView1.AxesGrid.YTitleColor = [0.0, 0.0, 0.0]
+renderView1.AxesGrid.YTitleFontFamily = 'Times'
+renderView1.AxesGrid.YTitleFontSize = 40
+renderView1.AxesGrid.ZTitleColor = [0.0, 0.0, 0.0]
+renderView1.AxesGrid.ZTitleFontFamily = 'Times'
+renderView1.AxesGrid.ZTitleFontSize = 40
+renderView1.AxesGrid.ShowTicks = 0
+renderView1.AxesGrid.LabelUniqueEdgesOnly = 0
+renderView1.AxesGrid.XLabelColor = [0.0, 0.0, 0.0]
+renderView1.AxesGrid.XLabelFontFamily = 'Times'
+renderView1.AxesGrid.XLabelFontSize = 36
+renderView1.AxesGrid.YLabelColor = [0.0, 0.0, 0.0]
+renderView1.AxesGrid.YLabelFontFamily = 'Times'
+renderView1.AxesGrid.YLabelFontSize = 36
+renderView1.AxesGrid.ZLabelColor = [0.0, 0.0, 0.0]
+renderView1.AxesGrid.ZLabelFontFamily = 'Times'
+renderView1.AxesGrid.ZLabelFontSize = 36
+renderView1.AxesGrid.XAxisUseCustomLabels = 1
+renderView1.AxesGrid.XAxisLabels = [-2000.0, -1500.0, -1000.0, -500.0, 0.0, 500.0, 1000.0, 1500.0, 2000.0]
+renderView1.AxesGrid.ZAxisUseCustomLabels = 1
+renderView1.AxesGrid.ZAxisLabels = [-1000.0, -500.0, 0.0, 500.0, 1000.0, 1500.0]
+renderView1.AxesGrid.DataBoundsScaleFactor = 1.0
+
+SetActiveView(None)
+
+# ----------------------------------------------------------------
+# setup view layouts
+# ----------------------------------------------------------------
+
+# create new layout object 'Layout #1'
+layout1 = CreateLayout(name='Layout #1')
+layout1.AssignView(0, renderView1)
+layout1.SetSize(1421, 1103)
+
+# ----------------------------------------------------------------
+# restore active view
+SetActiveView(renderView1)
+# ----------------------------------------------------------------
+
+# ----------------------------------------------------------------
+# setup the data processing pipelines
+# ----------------------------------------------------------------
+
+# create a new 'Legacy VTK Reader'
+morden_invvtk = LegacyVTKReader(registrationName='morden_inv.vtk', FileNames=['E:\\code_jintai\\VFEM\\tests\\outs\\AEM\\morden_inv.vtk'])
+
+
+# 裁剪出[-500, 500, -500, 500, -500, 50] 的区域
+
+plane_1 = Clip(registrationName='plane_1', Input=morden_invvtk)
+plane_1.ClipType = 'Plane'
+plane_1.HyperTreeGridClipper = 'Plane'
+plane_1.Scalars = ['CELLS', 'cell_EC']
+plane_1.Value = 6.0
+plane_1.ClipType.Origin = [0.0, 0.0, 500.0]
+plane_1.ClipType.Normal = [0.0, 0.0, 1.0]
+
+
+plane_2 = Clip(registrationName='plane_2', Input=plane_1)
+plane_2.ClipType = 'Plane'
+plane_2.HyperTreeGridClipper = 'Plane'
+plane_2.Scalars = ['CELLS', 'cell_EC']
+plane_2.Value = 6.0
+plane_2.ClipType.Origin = [0.0, 0.0, 0.0]
+plane_2.ClipType.Normal = [0.0, 0.0, -1.0]
+
+plane_3 = Clip(registrationName='plane_3', Input=plane_2)
+plane_3.ClipType = 'Plane'
+plane_3.HyperTreeGridClipper = 'Plane'
+plane_3.Scalars = ['CELLS', 'cell_EC']
+plane_3.Value = 6.0
+plane_3.ClipType.Origin = [0.0, -500.0, 0.0]
+plane_3.ClipType.Normal = [0.0, -1.0, 0.0]
+
+plane_4 = Clip(registrationName='plane_4', Input=plane_3)
+plane_4.ClipType = 'Plane'
+plane_4.HyperTreeGridClipper = 'Plane'
+plane_4.Scalars = ['CELLS', 'cell_EC']
+plane_4.Value = 6.0
+plane_4.ClipType.Origin = [0.0, 500.0, 0.0]
+plane_4.ClipType.Normal = [0.0, 1.0, 0.0]
+
+plane_5 = Clip(registrationName='plane_5', Input=plane_4)
+plane_5.ClipType = 'Plane'
+plane_5.HyperTreeGridClipper = 'Plane'
+plane_5.Scalars = ['CELLS', 'cell_EC']
+plane_5.Value = 6.0
+plane_5.ClipType.Origin = [-500.0, 0.0, 0.0]
+plane_5.ClipType.Normal = [-1.0, 0.0, 0.0]
+
+plane_6 = Clip(registrationName='plane_6', Input=plane_5)
+plane_6.ClipType = 'Plane'
+plane_6.HyperTreeGridClipper = 'Plane'
+plane_6.Scalars = ['CELLS', 'cell_EC']
+plane_6.Value = 6.0
+plane_6.ClipType.Origin = [500.0, 0.0, 0.0]
+plane_6.ClipType.Normal = [1.0, 0.0, 0.0]
+
+#y方向平分
+plane_7_lb = Clip(registrationName='plane_7lb', Input=plane_6)
+plane_7_lb.ClipType = 'Plane'
+plane_7_lb.HyperTreeGridClipper = 'Plane'
+plane_7_lb.Scalars = ['CELLS', 'cell_EC']
+plane_7_lb.Value = 6.0
+plane_7_lb.ClipType.Origin = [0.0, 0.0, 0.0]
+plane_7_lb.ClipType.Normal = [0.0, -1.0, 0.0]
+
+#另外一半
+plane_7_ub = Clip(registrationName='plane_7ub', Input=plane_6)
+plane_7_ub.ClipType = 'Plane'
+plane_7_ub.HyperTreeGridClipper = 'Plane'
+plane_7_ub.Scalars = ['CELLS', 'cell_EC']
+plane_7_ub.Value = 6.0
+plane_7_ub.ClipType.Origin = [0.0, 0.0, 0.0]
+plane_7_ub.ClipType.Normal = [0.0, 1.0, 0.0]
+
+#第二半再平分
+plane_8_lb = Clip(registrationName='plane_8_lb', Input=plane_7_ub)
+plane_8_lb.ClipType = 'Plane'
+plane_8_lb.HyperTreeGridClipper = 'Plane'
+plane_8_lb.Scalars = ['CELLS', 'cell_EC']
+plane_8_lb.Value = 6.0
+plane_8_lb.ClipType.Origin = [0.0, -250.0, -250.0]
+plane_8_lb.ClipType.Normal = [-1.0, 0.0, 0.0]
+
+#plane_7_ub 保留 400-500m
+plane_7_ub_bot0 = Clip(registrationName='plane_7_ub_bot', Input=plane_7_ub)
+plane_7_ub_bot0.ClipType = 'Plane'
+plane_7_ub_bot0.HyperTreeGridClipper = 'Plane'
+plane_7_ub_bot0.Scalars = ['CELLS', 'cell_EC']
+plane_7_ub_bot0.Value = 6.0
+plane_7_ub_bot0.ClipType.Origin = [0.0, 0, 400.0]
+plane_7_ub_bot0.ClipType.Normal = [0.0, 0.0, -1.0]
+
+
+plane_7_ub_bot = Clip(registrationName='plane_7_ub_bot', Input=plane_7_ub_bot0)
+plane_7_ub_bot.ClipType = 'Plane'
+plane_7_ub_bot.HyperTreeGridClipper = 'Plane'
+plane_7_ub_bot.Scalars = ['CELLS', 'cell_EC']
+plane_7_ub_bot.Value = 6.0
+plane_7_ub_bot.ClipType.Origin = [0.0, -300, 0.]
+plane_7_ub_bot.ClipType.Normal = [0.0, -1.0, 0.]
+
+
+# 再剖分出来一个anmolies区域 [-300, 300, -100, 100, 250, 300]
+block_upper = Clip(registrationName='block_upper', Input=morden_invvtk)
+block_upper.ClipType = 'Plane'
+block_upper.HyperTreeGridClipper = 'Plane'
+block_upper.Scalars = ['CELLS', 'cell_EC']
+block_upper.Value = 6.0
+block_upper.ClipType.Origin = [0.0, 0, 260.0]
+block_upper.ClipType.Normal = [0.0, 0, -1.0]
+
+block_lower = Clip(registrationName='block_lower', Input=block_upper)
+block_lower.ClipType = 'Plane'
+block_lower.HyperTreeGridClipper = 'Plane'
+block_lower.Scalars = ['CELLS', 'cell_EC']
+block_lower.Value = 6.0
+block_lower.ClipType.Origin = [0.0, 0, 300.0]
+block_lower.ClipType.Normal = [0.0, 0, 1.0]
+
+block_left = Clip(registrationName='block_left', Input=block_lower)
+block_left.ClipType = 'Plane'
+block_left.HyperTreeGridClipper = 'Plane'
+block_left.Scalars = ['CELLS', 'cell_EC']
+block_left.Value = 6.0
+block_left.ClipType.Origin = [-300.0, 0, 0]
+block_left.ClipType.Normal = [-1.0, 0, 0]
+
+block_right = Clip(registrationName='block_right', Input=block_left)
+block_right.ClipType = 'Plane'
+block_right.HyperTreeGridClipper = 'Plane'
+block_right.Scalars = ['CELLS', 'cell_EC']
+block_right.Value = 6.0
+block_right.ClipType.Origin = [300.0, 0, 0]
+block_right.ClipType.Normal = [1.0, 0, 0]
+
+block_front = Clip(registrationName='block_front', Input=block_right)
+block_front.ClipType = 'Plane'
+block_front.HyperTreeGridClipper = 'Plane'
+block_front.Scalars = ['CELLS', 'cell_EC']
+block_front.Value = 6.0
+block_front.ClipType.Origin = [0.0, 100.0, 0]
+block_front.ClipType.Normal = [0.0, 1.0, 0]
+
+block_back = Clip(registrationName='block_back', Input=block_front)
+block_back.ClipType = 'Plane'
+block_back.HyperTreeGridClipper = 'Plane'
+block_back.Scalars = ['CELLS', 'cell_EC']
+block_back.Value = 6.0
+block_back.ClipType.Origin = [0.0, -90.0, 0]
+block_back.ClipType.Normal = [0.0, -1.0, 0]
+
+
+# create a new 'Calculator'
+anmaliesBlock_calculator = Calculator(registrationName='anmaliesBlock', Input=block_back)
+anmaliesBlock_calculator.AttributeType = 'Cell Data'
+anmaliesBlock_calculator.Function = 'log10(cell_EC)'
+
+background_Block_calculator = Calculator(registrationName='background_Block_calculator', Input=plane_7_lb)
+background_Block_calculator.AttributeType = 'Cell Data'
+background_Block_calculator.Function = 'log10(cell_EC)'
+
+bottom_Block_calculator = Calculator(registrationName='bottom_Block_calculator', Input=plane_7_ub_bot)
+bottom_Block_calculator.AttributeType = 'Cell Data'
+bottom_Block_calculator.Function = 'log10(cell_EC)'
+
+calInv_anomaliesBlock = Calculator(registrationName='cal_opt_anomaliesBlock_calculator', Input=block_back)
+calInv_anomaliesBlock.AttributeType = 'Cell Data'
+calInv_anomaliesBlock.Function = 'log10(cell_xInv_10)'
+
+calInv_backgroundBlock = Calculator(registrationName='cal_opt_backgroundBlock_calculator', Input=plane_7_lb)
+calInv_backgroundBlock.AttributeType = 'Cell Data'
+calInv_backgroundBlock.Function = 'log10(cell_xInv_10)'
+
+calInv_bottomBlock = Calculator(registrationName='cal_opt_bottomBlock_calculator', Input=plane_7_ub_bot)
+calInv_bottomBlock.AttributeType = 'Cell Data'
+calInv_bottomBlock.Function = 'log10(cell_xInv_10)'
+
+
+# ----------------------------------------------------------------
+# setup the visualization in view 'renderView1'
+# ----------------------------------------------------------------
+# show data from plane_2
+display2D_anomalies_back = Show(anmaliesBlock_calculator, renderView1, 'UnstructuredGridRepresentation')
+display2D_background_back = Show(background_Block_calculator, renderView1, 'UnstructuredGridRepresentation')
+display2D_bottom_back = Show(bottom_Block_calculator, renderView1, 'UnstructuredGridRepresentation')
+
+display2D_anomalies = Show(calInv_anomaliesBlock, renderView1, 'UnstructuredGridRepresentation')
+display2D_background = Show(calInv_backgroundBlock, renderView1, 'UnstructuredGridRepresentation')
+display2D_bottom = Show(calInv_bottomBlock, renderView1, 'UnstructuredGridRepresentation')
+
+
+# get 2D transfer function for 'Result'
+resultTF2D = GetTransferFunction2D('Result')
+
+# get color transfer function/color map for 'Result'
+resultLUT = GetColorTransferFunction('Result')
+resultLUT.TransferFunction2D = resultTF2D
+resultLUT.RGBPoints = [-2.3010299956639813, 0.231373, 0.298039, 0.752941, -2.0, 0.865003, 0.865003, 0.865003, -1.0, 0.705882, 0.0156863, 0.14902]
+resultLUT.ScalarRangeInitialized = 1.0
+
+# get opacity transfer function/opacity map for 'Result'
+resultPWF = GetOpacityTransferFunction('Result')
+resultPWF.Points = [-2.3010299956639813, 0.0, 0.5, 0.0, -1.0, 1.0, 0.5, 0.0]
+resultPWF.ScalarRangeInitialized = 1
+
+
+# trace defaults for the display properties.
+for calculator_Display in [display2D_anomalies, display2D_background, display2D_bottom, display2D_anomalies_back, display2D_background_back, display2D_bottom_back]:
+    # trace defaults for the display properties.
+    calculator_Display.Representation = 'Surface With Edges'
+    calculator_Display.ColorArrayName = ['CELLS', 'Result']
+    calculator_Display.LookupTable = resultLUT
+    calculator_Display.SelectNormalArray = 'None'
+    calculator_Display.SelectTangentArray = 'None'
+    calculator_Display.SelectTCoordArray = 'None'
+    calculator_Display.TextureTransform = 'Transform2'
+    calculator_Display.OSPRayScaleFunction = 'Piecewise Function'
+    calculator_Display.Assembly = ''
+    calculator_Display.SelectedBlockSelectors = ['']
+    calculator_Display.SelectOrientationVectors = 'None'
+    calculator_Display.ScaleFactor = 60.0
+    calculator_Display.SelectScaleArray = 'Result'
+    calculator_Display.GlyphType = 'Arrow'
+    calculator_Display.GlyphTableIndexArray = 'Result'
+    calculator_Display.GaussianRadius = 3.0
+    calculator_Display.SetScaleArray = [None, '']
+    calculator_Display.ScaleTransferFunction = 'Piecewise Function'
+    calculator_Display.OpacityArray = [None, '']
+    calculator_Display.OpacityTransferFunction = 'Piecewise Function'
+    calculator_Display.DataAxesGrid = 'Grid Axes Representation'
+    calculator_Display.PolarAxes = 'Polar Axes Representation'
+    calculator_Display.ScalarOpacityFunction = resultPWF
+    calculator_Display.ScalarOpacityUnitDistance = 55.31315034299775
+    calculator_Display.OpacityArrayName = ['CELLS', 'Result']
+    calculator_Display.SelectInputVectors = [None, '']
+    calculator_Display.WriteLog = ''
+    # show color legend
+    calculator_Display.SetScalarBarVisibility(renderView1, True)
+
+# setup the color legend parameters for each legend in this view
+
+# get color legend/bar for resultLUT in view renderView1
+resultLUTColorBar = GetScalarBar(resultLUT, renderView1)
+resultLUTColorBar.WindowLocation = 'Any Location'
+resultLUTColorBar.Position = [0.7912332838038633, 0.4904805077062556]
+resultLUTColorBar.Title = 'lg($\\sigma$)'
+resultLUTColorBar.ComponentTitle = ''
+resultLUTColorBar.HorizontalTitle = 1
+resultLUTColorBar.TitleColor = [0.0, 0.0, 0.0]
+resultLUTColorBar.TitleFontFamily = 'Times'
+resultLUTColorBar.TitleFontSize = 40
+resultLUTColorBar.LabelColor = [0.0, 0.0, 0.0]
+resultLUTColorBar.LabelFontFamily = 'Times'
+resultLUTColorBar.LabelFontSize = 40
+resultLUTColorBar.ScalarBarThickness = 30
+resultLUTColorBar.ScalarBarLength = 0.3300000000000006
+resultLUTColorBar.RangeLabelFormat = '%-#3.1f'
+
+# set color bar visibility
+resultLUTColorBar.Visibility = 1
+
+# show color legend
+
+    
+
+# ----------------------------------------------------------------
+# setup color maps and opacity maps used in the visualization
+# note: the Get..() functions create a new object, if needed
+# ----------------------------------------------------------------
+
+# ----------------------------------------------------------------
+# setup animation scene, tracks and keyframes
+# note: the Get..() functions create a new object, if needed
+# ----------------------------------------------------------------
+
+# get time animation track
+timeAnimationCue1 = GetTimeTrack()
+
+# initialize the animation scene
+
+# get the time-keeper
+timeKeeper1 = GetTimeKeeper()
+
+# initialize the timekeeper
+
+# initialize the animation track
+
+# get animation scene
+animationScene1 = GetAnimationScene()
+
+# initialize the animation scene
+animationScene1.ViewModules = renderView1
+animationScene1.Cues = timeAnimationCue1
+animationScene1.AnimationTime = 0.0
+
+# ----------------------------------------------------------------
+# restore active source
+SetActiveSource(plane_1)
+# ----------------------------------------------------------------
+
+
+
+
+## You may need to add some code at the end of this python script depending on your usage, eg:
+
+# RenderAllViews()# Render all views to see them appears
+
+# Interact() # Interact with the view, usefull when running from pvpython
+
+# import os
+# os.system('pause')
+
+#
+## Save a screenshot of the active view
+# SaveScreenshot("path/to/screenshot.png")
+#
+## Save a screenshot of a layout (multiple splitted view)
+# SaveScreenshot("path/to/screenshot.png", GetLayout())
+#
+## Save all "Extractors" from the pipeline browser
+# SaveExtracts()
+#
+## Save a animation of the current active view
+# SaveAnimation()
+#
+## Please refer to the documentation of paraview.simple
+## https://www.paraview.org/paraview-docs/latest/python/paraview.simple.html
+##--------------------------------------------
