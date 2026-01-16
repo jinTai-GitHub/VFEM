@@ -439,7 +439,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         }
         
         simpleA_upper = simpleA.template triangularView<Eigen::Upper>();
-        simpleA_upper += 0.001*simpleA.template triangularView<Eigen::Upper>().template triangularView<Eigen::Lower>();
+        simpleA_upper += 1e-10*simpleA.template triangularView<Eigen::Upper>().template triangularView<Eigen::Lower>();
         result_.currentNegaGradient = -result_.currentGradient;
         auto smwSolverPtr = std::make_shared<SMWpp::ShermanMorrisonWoodburySolver<Scalar>>(comm);
         smwSolverPtr->set_logger(this->get_logger());

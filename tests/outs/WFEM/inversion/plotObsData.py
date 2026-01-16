@@ -17,6 +17,8 @@ def readSimulationObsData(filename):
         baseInfo = lines[1].split(',')
 # freqNum,LocNum,isContainEx,isContainEy,isContainEz,isContainHx,isContainHy,isContainHz
 # 2,961,1,1,0,0,0,0
+        print(f"lines 1:{lines[1]}")
+        print(f"baseInfo:{baseInfo}")
         freqNum = int(baseInfo[0])
         LocNum = int(baseInfo[1])
         isContainField = [int(i) for i in baseInfo[2:]]
@@ -75,6 +77,7 @@ if __name__ == '__main__':
         print(f"constructfiles:{usedConstructfile}")
     config = [(obsDataFile, os.path.join(outPutDir,'obsDataFig')),
               (usedConstructfile, os.path.join(outPutDir, 'reConstructDataFig'))]
+    print(f"使用的原始数据文件： {config[0][0]}, \n使用的重构数据文件：{config[1][0]}")
     usedKey = 'imag' #['real','imag','abs','angle']
     if usedConstructfile is not None:
         analysisData(obsDataFile, usedConstructfile)

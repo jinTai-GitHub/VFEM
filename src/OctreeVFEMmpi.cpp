@@ -2124,7 +2124,7 @@ void OctreeVFEMmpi::eval_Hp(AEMSourceInfo &sourceInfo)
         sourceInfo.moments, evalMagneticField);
 }
 
-void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps)
+void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps, const int &methodType)
 {
     std::vector<Eigen::VectorXcd> xInvLogs_EC;
     assert(xInvLogs.size() ==(invStps+1) && "x0 to x_invStps");
@@ -2142,13 +2142,24 @@ void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, con
         std::filesystem::create_directories(obsPath.parent_path());
         this->logger->info("Created directory: {}", obsPath.parent_path().string());
     }
-    this->saveObsData(obsThisStep);
+    if (methodType==0){
+        this->logger->info("Saved inversion steps to: {}, method flag: AEM method", obsThisStep);
+        this->saveObsData(obsThisStep);
+    }else if (methodType==1){
+        this->logger->info("Saved inversion steps to: {}, method flag: WFEM method", obsThisStep);
+        this->write_yPreds_WFEM(obsThisStep);
+    }else{
+        this->logger->error("OctreeVFEMmpi::saveSteps, methodType error! input is {}, but should be 0 or 1", methodType);
+        return;
+    }
+    
     // this->write_yPreds_WFEM(obsThisStep);
-    this->logger->info("Saved inversion steps to: {}", obsThisStep);
+    
     // 把网格的信息输出到.vtk文件里
     FILE *file = fopen(this->invVtkFile, "w");//打开文件
     //检查是否成功打开
     if (file == NULL) {
+        this->logger->error("Error opening file!, 打不开.vtk文件:{}", this->invVtkFile);
         printf("Error opening file!\n");
         return;
     }

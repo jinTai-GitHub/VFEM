@@ -176,6 +176,7 @@ int main(int argc, char *argv[]){
     auto physicsPtr = std::make_shared<PhysicsFDEM<double>>(center, 1e-6, halfSize, maxDepth, minDepth);
     physicsPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
     physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+    physicsPtr->setWorkType(1); //0:AEM, 1:FDEM
     //init_Grid
 
     double mayMods[6] = {-768, 768, -768, 768, 512-256, 512+512-1};

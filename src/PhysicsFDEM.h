@@ -57,7 +57,7 @@ inline void PhysicsFDEM<Scalar>::saveModels(const std::vector<PhysicsFDEM<Scalar
     for (auto& model : model_History){
         model_History_complex.push_back(model.cast<COMPLEX128_t>());
     }
-    octreeVFEM.saveSteps(model_History_complex, invStep-1);
+    octreeVFEM.saveSteps(model_History_complex, invStep-1, this->workType);
     return;
 }
 
