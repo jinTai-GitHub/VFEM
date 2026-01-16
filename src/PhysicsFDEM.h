@@ -95,7 +95,7 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
             octreeVFEM.getYpredWFEM(yPredsComplex);
             break;
         default:
-            log(spdlog::level::err, "workType is not defined!");
+            log(spdlog::level::err, "workType is not defined! is {}, did you call PhysicsFDEM.setWorkType() before call a simulation?", workType);
             break;
     }
     yObsSize = yPredsComplex.size();
