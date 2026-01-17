@@ -81,8 +81,8 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     };
 
     octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)6, 0.01, terrin, 6, funTerrin);
-    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)7, 0.1, anomaly, 6, funAnomaly, 8);
-    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)7, 0.1, anomalyB, 6, funAnomalyB, 8);
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)6, 0.1, anomaly, 6, funAnomaly, 7);
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)6, 0.1, anomalyB, 6, funAnomalyB, 7);
 
     Eigen::MatrixXd locs;
     genReces(locs);

@@ -335,7 +335,8 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         log(spdlog::level::info, "这个block 开始, 准备采用差分法检验一下当前的雅可比矩阵的计算是否有问题...,若处于正式的反演过程中,请注释掉这个block!!!");
         int tID = 0;
         log(spdlog::level::info, "model(tID)={:.4e},grad(tID):{:.4e}, phiD={:.4e}, phiM={:.4e}, Fx={:.8e}, ", result_.currentModel(tID), result_.currentGradient(tID), result_.current_phi_d, result_.current_phi_m, result_.currentObjective);
-        double Fx1 = result_.currentObjective;
+        double Fx1 = result_.current_phi_d;
+        double grad1 = (result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*result_.currentResidual)(tID);
         Scalar dx0 = 1e-3*result_.currentModel(tID);
         std::vector<Scalar> logger_group_5;
         logger_group_5.push_back(result_.currentModel(tID));
@@ -362,7 +363,8 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         logger_group_5.push_back(result_.current_phi_m);
         logger_group_5.push_back(result_.currentObjective);
         /*差分法计算梯度*/
-        double Fx2 = result_.currentObjective;
+        double Fx2 = result_.current_phi_d;
+        double grad2 = (result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*result_.currentResidual)(tID);
         double grad_diff1 = (Fx2-Fx1)/(dx0);
         log(spdlog::level::info, "grad_diff:{:.4e}", grad_diff1);
 
@@ -384,14 +386,17 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         logger_group_5.push_back(result_.currentObjective);
 
 
-        double Fx0 = result_.currentObjective;
+        double Fx0 = result_.current_phi_d;
+        double grad0 = (result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*result_.currentResidual)(tID);
         // 计算差分法计算出的梯度：
-        log(spdlog::level::info, "差分法梯度 V.S. 雅可比矩阵计算的梯度; 下面的输出应该与后续grad(tID)一致", (Fx1-Fx0)/(dx0));
+        log(spdlog::level::info, "差分法(数据拟合项)梯度 V.S. 雅可比矩阵计算的(数据拟合项)梯度; 下面的输出应该与后续grad(tID)一致");
         log(spdlog::level::info, "dx:{:.4e}, 目标函数值FX(-dx):{:.8e}, FX(0)={:.8e}, FX(dx)={:.8e}", dx0, Fx0, Fx1, Fx2);
         log(spdlog::level::info, "差分法梯度: Pt1-Pt0: grad_diff:{:.4e}", (Fx1-Fx0)/(dx0));
         log(spdlog::level::info, "差分法梯度: Pt2-Pt1: grad_diff:{:.4e}", (Fx2-Fx1)/(dx0));
         log(spdlog::level::info, "差分法梯度: Pt2-Pt0: grad_diff:{:.4e}", (Fx2-Fx0)/(2*dx0));
+        log(spdlog::level::info, "差分法梯度: grad0:{:.4e}, grad1:{:.4e}, grad2:{:.4e}", grad0, grad1, grad2);
         log(spdlog::level::info, "数值梯度检查: model(tID), grad(tID), phiD, phiM, Fx");
+        log(spdlog::level::info, "下面是目标函数的梯度(数据拟合项+模型约束项目)");
         for(int idIter = 0; idIter < 3; idIter++){
             log(spdlog::level::info, "{:.4e}, {:.4e},{:.8e},{:.4e},{:.8e}",
                 logger_group_5[idIter*5], logger_group_5[idIter*5+1],
