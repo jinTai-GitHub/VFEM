@@ -64,8 +64,8 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     int64_t maxDepth=20; int64_t minDepth=4;
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     double terrin[6] = {-8000, 8000, -8000, 8000, 0, 8000};
-    double anomaly[6] = {-384, 384, -384, 384, 512, 512+256+1};
-    double anomalyB[6] = {-384, 0, -384, 384, 512, 512+256+1};
+    double anomaly[6] = {-512, 512, -512, 512, 512-256, 512+256};
+    double anomalyB[6] = {-512, 0, -512, 512, 512-256, 512+256};
 
     auto funTerrin = [&terrin](double x,double y,double z) -> double {
         if (z>terrin[4] && z<terrin[5]) return -1.0;
@@ -80,9 +80,9 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
         return 1.0;
     };
 
-    octree.subdivideWithMetralFunc((uint64_t)6, (uint64_t)6, 0.01, terrin, 6, funTerrin);
-    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)6, 0.1, anomaly, 6, funAnomaly, 7);
-    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)6, 0.1, anomalyB, 6, funAnomalyB, 7);
+    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)6, 0.01, terrin, 6, funTerrin);
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)7, 0.1, anomaly, 6, funAnomaly, 8);
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)7, 0.1, anomalyB, 6, funAnomalyB, 8);
 
     Eigen::MatrixXd locs;
     genReces(locs);
@@ -104,9 +104,9 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 template <GeophysicsInversion::InversionScalar Scalar>
 void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    int nFreqs = 1, nPts;/*改了频率要改这里*/
+    int nFreqs = 3, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs <<  0.25;
+    freqs <<  1.0, 10.0, 100.0;
     // for (int i = 0; i < nFreqs; ++i) {
     //     freqs(i) = 1<<i;
     // }
@@ -115,7 +115,7 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     nPts = locs.cols();
     Eigen::MatrixXi receFieldsInd(6, nPts);
     receFieldsInd.setZero();
-    receFieldsInd(Eigen::seqN(0,2), Eigen::all).setOnes(); /*Ex,Ey*/
+    receFieldsInd(Eigen::seqN(0,4), Eigen::all).setOnes(); /*Ex,Ey, Hx, Hy*/
 
     octree.setReceLocsWFEM(locs, receFieldsInd);
     octree.setFreqsWFEM(freqs);
