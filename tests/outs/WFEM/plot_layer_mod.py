@@ -111,4 +111,5 @@ if __name__ == '__main__':
         ax.set_ylabel(yLabel)
         ax.legend(frameon=False)
         plt.savefig(saveFigName, dpi=600, bbox_inches='tight')
+        print(f"save {saveFigName}")
         plotCol += 1

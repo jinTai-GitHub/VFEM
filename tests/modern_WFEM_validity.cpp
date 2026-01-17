@@ -265,6 +265,8 @@ int main(int argc, char *argv[]){
     auto physicsPtr = std::make_shared<PhysicsFDEM<double>>(center, 1e-6, halfSize, maxDepth, minDepth);
     physicsPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
     physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
+    physicsPtr->setWorkType(1);//设置工作模式，0：AEM，1：WFEM
+
     //init_Grid
     char* outGrid = "./outs/WFEM/fwdGrid_morden.vtk";
     auto isCellModel = [](double x, double y, double z) -> bool {
@@ -432,3 +434,6 @@ int main(int argc, char *argv[]){
 // mpiexec.exe -n 63 .\modern_WFEM_validity.exe
 // python E:\code_jintai\VFEM\src\evalWFEM_primaryField.py -locFile E:\code_jintai\VFEM\tests\outs\WFEM\primaryFields_LayerMod01_write.csv -freq 0.5 -depth 0 1024 1408 1536 -res 1e6 0.30303 1.0 1.0 1.0 -src -0.5 0.5 0 0 950 950 100
 // mpiexec.exe -n 63 .\modern_WFEM_validity.exe
+
+// 另外一个方向的源 Ey, 
+// python E:\code_jintai\VFEM\src\evalWFEM_primaryField.py -locFile E:\code_jintai\VFEM\tests\outs\WFEM\primaryFields_LayerMod01_write.csv -freq 0.5 -depth 0 1024 1408 1536 -res 1e6 0.30303 1.0 1.0 1.0 -src 0 0 -0.5 0.5 950 950 100

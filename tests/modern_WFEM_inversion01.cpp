@@ -92,7 +92,7 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
     auto layerModEC = [&terrin, &anomaly, &anomalyB](double x,double y,double z) -> double {
-        if (x>anomalyB[0] && x<anomalyB[1] && y>anomalyB[2] && y<anomalyB[3] && z>anomalyB[4] && z<anomalyB[5]) return 0.001;
+        if (x>anomalyB[0] && x<anomalyB[1] && y>anomalyB[2] && y<anomalyB[3] && z>anomalyB[4] && z<anomalyB[5]) return 0.1;
         if (x>anomaly[0] && x<anomaly[1] && y>anomaly[2] && y<anomaly[3] && z>anomaly[4] && z<anomaly[5]) return 0.1;
         if (z>terrin[4] && z<terrin[5]) return 0.01;
         return 1e-6;
