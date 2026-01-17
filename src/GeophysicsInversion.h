@@ -331,7 +331,8 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         
         result_.currentRMS = std::sqrt((config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size());
 
-#if false
+#if true
+        log(spdlog::level::info, "这个block 开始, 准备采用差分法检验一下当前的雅可比矩阵的计算是否有问题...,若处于正式的反演过程中,请注释掉这个block!!!");
         int tID = 0;
         log(spdlog::level::info, "model(tID)={:.4e},grad(tID):{:.4e}, phiD={:.4e}, phiM={:.4e}, Fx={:.8e}, ", result_.currentModel(tID), result_.currentGradient(tID), result_.current_phi_d, result_.current_phi_m, result_.currentObjective);
         double Fx1 = result_.currentObjective;
@@ -375,7 +376,6 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*result_.currentResidual;
         result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
         result_.currentRMS = std::sqrt((config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size());
-
         log(spdlog::level::info, "model(tID)={:.4e},grad(tID):{:.4e}, phiD={:.4e}, phiM={:.4e}, Fx={:.8e}, ", result_.currentModel(tID), result_.currentGradient(tID), result_.current_phi_d, result_.current_phi_m, result_.currentObjective);
         logger_group_5.push_back(result_.currentModel(tID));
         logger_group_5.push_back(result_.currentGradient(tID));
@@ -383,8 +383,13 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         logger_group_5.push_back(result_.current_phi_m);
         logger_group_5.push_back(result_.currentObjective);
 
+
         double Fx0 = result_.currentObjective;
-        log(spdlog::level::info, "grad_0:{:.4e}, grad_1:{:.4e}, grad_2:{:.4e}", (Fx1-Fx0)/dx0, (Fx2-Fx1)/dx0, 0.5*(Fx2-Fx0)/dx0);
+        // 计算差分法计算出的梯度：
+        log(spdlog::level::info, "差分法梯度 V.S. 雅可比矩阵计算的梯度; 下面的输出应该与后续grad(tID)一致", (Fx1-Fx0)/(dx0));
+        log(spdlog::level::info, "差分法梯度: Pt1-Pt0: grad_diff:{:.4e}", (Fx1-Fx0)/(dx0));
+        log(spdlog::level::info, "差分法梯度: Pt2-Pt1: grad_diff:{:.4e}", (Fx2-Fx1)/(dx0));
+        log(spdlog::level::info, "差分法梯度: Pt2-Pt0: grad_diff:{:.4e}", (Fx2-Fx0)/(2*dx0));
         log(spdlog::level::info, "数值梯度检查: model(tID), grad(tID), phiD, phiM, Fx");
         for(int idIter = 0; idIter < 3; idIter++){
             log(spdlog::level::info, "{:.4e}, {:.4e},{:.8e},{:.4e},{:.8e}",
@@ -397,7 +402,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
 // [2025-08-30 16:52:44.899] [ info] [ 18528]  -3.9431e+00, -1.5804e+01,1.0276e+05,0.0000e+00,1.0276e+05
 // [2025-08-30 16:52:44.899] [ info] [ 18528]  -3.9435e+00, -1.5800e+01,1.0276e+05,0.0000e+00,1.0276e+05
 // [2025-08-30 16:52:44.899] [ info] [ 18528]  -3.9427e+00, -1.5809e+01,1.0276e+05,0.0000e+00,1.0276e+05
-
+        log(spdlog::level::info, "这个block 结束. 准备采用差分法检验一下当前的雅可比矩阵的计算是否有问题...,若处于正式的反演过程中,请注释掉这个block!!!");
 #endif 
 
 
