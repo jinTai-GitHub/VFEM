@@ -81,7 +81,7 @@ if __name__ == '__main__':
     usedKey = 'imag' #['real','imag','abs','angle']
     if usedConstructfile is not None:
         analysisData(obsDataFile, usedConstructfile)
-        plotFile, outFigPrefix = config[0]
+        plotFile, outFigPrefix = config[1]
         oriFile, oriFigPrefix = config[0]
     else:
         plotFile, outFigPrefix = config[0]
@@ -103,18 +103,23 @@ if __name__ == '__main__':
     oriData = obsDataFrame.iloc[:, 4::2].values+1j*obsDataFrame.iloc[:, 5::2].values
     oriData = oriData.reshape(freqNum, LocNum, len(containFields_indices))
     sigmaData = 100.0/oriData
-
+    
     # 绘制数据
+    dataGroup = [oriData, obsDatas]
+    infos=[f"data from {oriFile}...", f"data from {plotFile}..."]
+    outPrefixs=[oriFigPrefix,outFigPrefix]
     plt.style.use('_mpl-gallery-nogrid')
-    with tqdm.tqdm(total=len(freqs)*len(containFields_indices)) as pbar:
+    for idData, plotData in enumerate(dataGroup):
+        print(f"{infos[idData]}")
+        used_outPrefix = outPrefixs[idData]
         for i, freq in enumerate(freqs):
             for idfield, field in enumerate(containFields_indices):
                 x = obsLocs[:,0]
                 y = obsLocs[:,1]
-                vDict= {'real': obsDatas[i, :, idfield].real,#*np.abs(sigmaData[i, :, idfield].real),
-                        'imag': obsDatas[i, :, idfield].imag,#*np.abs(sigmaData[i,:, idfield].imag),
-                        'abs': np.abs(obsDatas[i, :, idfield]),#*np.abs(sigmaData[i,:, idfield]),
-                        'angle': np.angle(obsDatas[i, :, idfield])}
+                vDict= {'real': plotData[i, :, idfield].real,#*np.abs(sigmaData[i, :, idfield].real),
+                        'imag': plotData[i, :, idfield].imag,#*np.abs(sigmaData[i,:, idfield].imag),
+                        'abs': np.abs(plotData[i, :, idfield]),#*np.abs(sigmaData[i,:, idfield]),
+                        'angle': np.angle(plotData[i, :, idfield])}
                 fig, ax = plt.subplots(figsize=(8, 6))
                 ax.plot(x, y, 'o', markersize=1, color='grey')
                 clb = ax.tripcolor(x, y, vDict[usedKey], cmap='jet')
@@ -124,5 +129,5 @@ if __name__ == '__main__':
                 ax.set_ylabel("y (m)")
                 ax.set_xlim((np.min(x), np.max(x)))
                 ax.set_ylim((np.min(y), np.max(y)))
-                fig.savefig(f"{outFigPrefix}_{usedKey}_{totalFieldName[field]}_{freq}Hz.png", dpi=300, bbox_inches='tight')
-                pbar.update(1)
+                fig.savefig(f"{used_outPrefix}_{usedKey}_{totalFieldName[field]}_{freq}Hz.png", dpi=300, bbox_inches='tight')
+                print(f"save to {used_outPrefix}_{usedKey}_{totalFieldName[field]}_{freq}Hz.png")
