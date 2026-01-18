@@ -201,7 +201,7 @@ class OctreeVFEMmpi: public Octree{
     void genJacobi_WFEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = "");/*从指定路径获取mumps状态，进行伴随正演获取jacobi矩阵*/
     /*将模型单元分组，在各个节点上生成mats_CMCt*/
     void genDistributedMats_CMCt(const MPI_Comm& comm);
-    void evalDistributedJacobian(Eigen::MatrixXcd& jacobian_Hostout, const Eigen::MatrixXcd& matVt_cols, const MPI_Comm& comm, const double& frequency, const Eigen::VectorXcd& Ep_plus_Es);
+    void evalDistributedJacobian(Eigen::MatrixXcd& jacobian_Hostout, const Eigen::MatrixXcd& matVt_cols, const MPI_Comm& comm, const double& frequency, const Eigen::MatrixXcd &Ep_plus_Es, const int& workType=0);/*workType=0,AEM, EpEs.cols=Vt.cols; workType=1, EpEs.cols=1, WFEM*/
     
 
     /// @brief 生成模型约束矩阵 Wmx,Wmy,Wmz,Wm

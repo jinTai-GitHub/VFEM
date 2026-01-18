@@ -187,7 +187,7 @@ int main(int argc, char *argv[]){
     physicsPtr->setWorkType(1);//设置工作模式，0：AEM，1：WFEM
     //init_Grid
 
-    double mayMods[6] = {-768, 768, -768, 768, 512-256, 512+512-1};
+    double mayMods[6] = {-768, 768, -768, 768, 512-400, 512+400-1};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;

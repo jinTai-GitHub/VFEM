@@ -331,7 +331,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         
         result_.currentRMS = std::sqrt((config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size());
 
-#if true
+#if false
         log(spdlog::level::info, "这个block 开始, 准备采用差分法检验一下当前的雅可比矩阵的计算是否有问题...,若处于正式的反演过程中,请注释掉这个block!!!");
         int tID = 0;
         log(spdlog::level::info, "model(tID)={:.4e},grad(tID):{:.4e}, phiD={:.4e}, phiM={:.4e}, Fx={:.8e}, ", result_.currentModel(tID), result_.currentGradient(tID), result_.current_phi_d, result_.current_phi_m, result_.currentObjective);

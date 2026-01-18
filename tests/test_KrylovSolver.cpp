@@ -381,19 +381,20 @@ int main(int argc, char** argv)
     for (auto freq : frequencys) {
         omegas.push_back(COMPLEX128_t{0.0, 2*piHere * freq});
     }
-
+    COMPLEX128_t s =omegas[0];
+    if (rank == root) my_logger->info("s = {} + {}i", s.real(), s.imag());
     std::chrono::time_point<std::chrono::system_clock> start, end;
     std::chrono::duration<double> elapsed_seconds;
     /*读取矩阵*/
     if (rank == root) {
         start = std::chrono::system_clock::now();
             if(!readMatrix(x100Path_mmap, xAtFreq100, true)) std::cerr << "Read failed!" << std::endl;
-            if(!readMatrix(x500Path_mmap, xAtFreq500, true)) std::cerr << "Read failed!" << std::endl;
+            // if(!readMatrix(x500Path_mmap, xAtFreq500, true)) std::cerr << "Read failed!" << std::endl;
             if(!readMatrix(matBPath_mmap, matB, true)) std::cerr << "Read failed!" << std::endl;
         end = std::chrono::system_clock::now();
         elapsed_seconds = end-start;
         my_logger->info("读取完成稠密矩阵 rhs 和 x, 耗时: {:.3f} s", elapsed_seconds.count());
-        my_logger->info("x.shape:({},{}), rhs.shape:({},{})", xAtFreq500.rows(), xAtFreq500.cols(), matB.rows(), matB.cols());
+        my_logger->info("x.shape:({},{}), rhs.shape:({},{})", xAtFreq100.rows(), xAtFreq100.cols(), matB.rows(), matB.cols());
 
         start = std::chrono::system_clock::now();
             size_t file_size = getFileSize(A_supperPath_mmap);
@@ -418,14 +419,15 @@ int main(int argc, char** argv)
         my_logger->info("finished read  spmatrix!!!, nnz:{}, fileSize:{}, timeCost: {:.3f} s, speed:{:.3f} MB/s", Aupper.nonZeros(), file_size, elapsed_seconds.count(), file_size / elapsed_seconds.count() / 1024 / 1024);
 
         /*验证 A@x = rhs*/
-        rhs = -omegas[1]*matB;
+        
+        rhs = -s*matB;
         Alower = Aupper.transpose();
         Adiag = Aupper.diagonal().asDiagonal();
-        Afull = Adiag + Alower + Aupper;
+        Afull =  Alower + Aupper-Adiag;
         
-        my_logger->info("验证 A@x = rhs, (第一种AFull)相对误差: {:.6e}", (rhs - Afull * xAtFreq500).norm() / rhs.norm()); 
-        Afull = matK + omegas[1]*matM;
-        my_logger->info("验证 A@x = rhs, (第二种AFull)相对误差: {:.6e}", (rhs - Afull * xAtFreq500).norm() / rhs.norm());
+        my_logger->info("验证 A@x = rhs, (第一种AFull)相对误差: {:.6e}", (rhs - Afull * xAtFreq100).norm() / rhs.norm()); 
+        Afull = matK + s*matM;
+        my_logger->info("验证 A@x = rhs, (第二种AFull)相对误差: {:.6e}", (rhs - Afull * xAtFreq100).norm() / rhs.norm());
     }    
     /*使用 MUMPSpp 求解线性方程组*/
 #if false
@@ -451,11 +453,11 @@ int main(int argc, char** argv)
     if (rank == root) {
         my_logger->info("开始使用M_orthogonalize 对 B(不带-iw) 进行正交化");
         M_orthogonalize(RHS_MGS, matB, matM, my_logger);
-        Eigen::MatrixXcd V0MV0 = RHS_MGS.transpose() * matM * RHS_MGS;
+        Eigen::MatrixXcd V0MV0 = RHS_MGS.adjoint() * matM * RHS_MGS;
         my_logger->info("验证 M_orthogonalize 正确性, 相对误差: {:.6e}", (V0MV0 - Eigen::MatrixXd::Identity(V0MV0.cols(), V0MV0.cols())).norm());
     }
     int m=5;
-    block_lanczos(matK, matM, RHS_MGS, outSP_Vs, outTAs, outTBs, m, std::complex<double>(0, 2.0*3.14159265358979323846*500.0), comm, root,  my_logger);
+    block_lanczos(matK, matM, RHS_MGS, outSP_Vs, outTAs, outTBs, m, s, comm, root,  my_logger);
     
     
     if (rank == root) {
@@ -465,9 +467,8 @@ int main(int argc, char** argv)
         for (int i = 0; i < outSP_Vs.size(); i++) {
             matV.col(i) = outSP_Vs[i];
         }
-        COMPLEX128_t s = std::complex<double>(0, 2.0*3.14159265358979323846*500.0);
         int mp = matV.cols(), p = matB.cols(),n = matB.rows();
-        Eigen::MatrixXcd Im= matV.transpose()*matM*matV;
+        Eigen::MatrixXcd Im= matV.adjoint()*matM*matV;
         Eigen::MatrixXcd ZeroM= Eigen::MatrixXcd::Zero(p, p);
         std::vector<Eigen::MatrixXcd> outTBs_adjoint, RHSs;
         for (auto &tb : outTBs) outTBs_adjoint.push_back(tb.adjoint());
