@@ -1223,11 +1223,30 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     if (rank==mpiRoot && !std::filesystem::exists(save_SOLVER_TEST)) std::filesystem::create_directory(save_SOLVER_TEST);
                     std::filesystem::path save_rhs_full_name = save_SOLVER_TEST / "rhs_.mtx";
                     std::filesystem::path save_system_full_name = save_SOLVER_TEST / "system_upper.spmtx";
-                    std::filesystem::path save_x_full_name = save_SOLVER_TEST / "x_.mtx";
+                    std::string savexName = "x_atFreq_"+std::to_string(int(current_MPI_Frequency))+".mtx";
+                    std::filesystem::path save_x_full_name = save_SOLVER_TEST / savexName;
                     writeMatrix(save_rhs_full_name.string(), saveRHS.data(), saveRHS.rows(), saveRHS.cols());/*保存Ep*/
                     writeMatrix(save_x_full_name.string(), saveX.data(), saveX.rows(), saveX.cols());/*保存Es*/
                     auto mmapSPmatrix = std::make_shared<mmapSparseMatrix<COMPLEX128_t>>(); /*创建 MMap 对象*/
                     mmapSPmatrix->write(save_SYSTEM_MAT_UPPER_map, save_system_full_name.string());
+                    /*第二种格式, 把频率去掉
+                    B = M*Ep, K 刚度矩阵, M 质量矩阵中的几何部分,
+                    (K + j*omega*M)*X = -j*omega*B
+                    */
+                    Eigen::MatrixXcd saveB = (this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose()*writeMatEpSingleFreq.block(0, loop*size, this->unZipSize, rhs_cols);
+                    Eigen::SparseMatrix<COMPLEX128_t> save_spMatK = this->matSystem_K;
+                    Eigen::SparseMatrix<COMPLEX128_t> save_spMatM = this->matSystem_M_Model + this->matSystem_M_NotModel;
+                    std::filesystem::path save_K_full_name = save_SOLVER_TEST / "matK.spmtx";
+                    std::filesystem::path save_M_full_name = save_SOLVER_TEST / "matM.spmtx";
+                    std::filesystem::path save_B_full_name = save_SOLVER_TEST / "matB.mtx";
+                    Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> save_spMatK_map = Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(save_spMatK.rows(), save_spMatK.cols(), save_spMatK.nonZeros(), save_spMatK.outerIndexPtr(), save_spMatK.innerIndexPtr(), save_spMatK.valuePtr());
+                    Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> save_spMatM_map = Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>>(save_spMatM.rows(), save_spMatM.cols(), save_spMatM.nonZeros(), save_spMatM.outerIndexPtr(), save_spMatM.innerIndexPtr(), save_spMatM.valuePtr());
+
+                    writeMatrix(save_B_full_name.string(), saveB.data(), saveB.rows(), saveB.cols());/*保存B*/
+                    auto mmapSPmatrix_K = std::make_shared<mmapSparseMatrix<COMPLEX128_t>>(); /*创建 MMap 对象*/
+                    mmapSPmatrix_K->write(save_spMatK_map, save_K_full_name.string());
+                    auto mmapSPmatrix_M = std::make_shared<mmapSparseMatrix<COMPLEX128_t>>(); /*创建 MMap 对象*/
+                    mmapSPmatrix_M->write(save_spMatM_map, save_M_full_name.string());
                     this->logger->trace("end useless,没用的片段代码，将计算的系统矩阵和右端项存储到一个指定的路径，用来测试其他求解器，求解方法和策略");
 #endif
 

@@ -8,7 +8,7 @@ int main(int argc, char *argv[]){
     MPI_Init(&argc,&argv);
     MPI_Comm_rank(MPI_COMM_WORLD,&rank);
     MPI_Comm_size(MPI_COMM_WORLD,&size);
-    MPI_Comm_set_errhandler(MPI_COMM_WORLD, MPI::ERRORS_THROW_EXCEPTIONS);
+    // MPI_Comm_set_errhandler(MPI_COMM_WORLD, MPI::ERRORS_THROW_EXCEPTIONS);
 
     std::string GLOBAL_LOGGER_JINTAI = "testSolver_cpp";
     auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
@@ -70,5 +70,6 @@ int main(int argc, char *argv[]){
             // mumpsPPSolver.removeState();
         }//end if i==0
     }//end i
+    MPI_Finalize();
     return 0;
 }

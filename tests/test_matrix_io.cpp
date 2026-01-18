@@ -84,8 +84,11 @@ int main() {
 
     mmapSparseMatrix<double> mmapSpMat;
     std::string spmat_map_file = "./tempData/freqIndice_0/mmap_files_spMat_example.mtx";
-
-    // /*写matrix*/
+/*
+[2026-01-17 21:29:38.098] [ info] [11160]  ================================================================
+[2026-01-17 21:29:38.099] [ info] [11160]  写稀疏矩阵
+[2026-01-17 21:29:38.099] [ info] [11160]  ================================================================
+*/
     start = std::chrono::system_clock::now();
         mmapSpMat.write(Eigen::Map<Eigen::SparseMatrix<double>>(spmat.rows(), spmat.cols(),spmat.nonZeros(), spmat.outerIndexPtr(), spmat.innerIndexPtr(), spmat.valuePtr()), spmat_map_file);
     end = std::chrono::system_clock::now();
@@ -93,7 +96,11 @@ int main() {
     mmapSpMat.~mmapSparseMatrix();
     file_size = getFileSize(spmat_map_file);
     spdlog::info("finished write spmatrix!!!,nnz:{}, fileSize:{}, timeCost: {:.3f} s, speed:{:.3f} MB/s", spmat.nonZeros(), file_size, elapsed_seconds.count(), file_size / elapsed_seconds.count() / 1024 / 1024);
-
+/*
+[2026-01-17 21:29:38.098] [ info] [11160]  ================================================================
+[2026-01-17 21:29:38.099] [ info] [11160]  读取稀疏矩阵
+[2026-01-17 21:29:38.099] [ info] [11160]  ================================================================
+*/
     start = std::chrono::system_clock::now();
         /*创建 MMap 对象*/
         auto mmapSPmatrix = std::make_shared<mmapSparseMatrix<double>>(spmat_map_file);
@@ -102,8 +109,11 @@ int main() {
     end = std::chrono::system_clock::now();
     elapsed_seconds = end-start;
     spdlog::info("finished read  spmatrix!!!, nnz:{}, fileSize:{}, timeCost: {:.3f} s, speed:{:.3f} MB/s", spMatrix.nonZeros(), file_size, elapsed_seconds.count(), file_size / elapsed_seconds.count() / 1024 / 1024);
-
-    /*调用*/
+/*
+[2026-01-17 21:29:38.098] [ info] [11160]  ================================================================
+[2026-01-17 21:29:38.099] [ info] [11160]  调用
+[2026-01-17 21:29:38.099] [ info] [11160]  ================================================================
+*/
     if (spMatrix_isValid()) {
         double spMatNorm = spMatrix.norm();
         Eigen::MatrixXd denseSpMat = spMatrix*1.0;
