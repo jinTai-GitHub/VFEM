@@ -2374,8 +2374,11 @@ bool OctreeVFEMmpi::read_PrimaryField_WFEM(Eigen::MatrixXcd& FieldPri,Eigen::Mat
         items.push_back(item);
     }//读取列
     int shouldBeHowMany = 6+ this->freqsWFEM.size()*2;
-    assert(items.size()==shouldBeHowMany && "Error: the number of columns in the file is not correct");
-    this->logger->info("Read WFEM edges from file: {}, eddeNum: {}, freqNum: {}", filename, this->totalIndexEdgeNum, this->freqsWFEM.size());
+    if (items.size()!=shouldBeHowMany){
+        this->logger->error("Error: the number of columns in the file is not correct");
+        assert(items.size()==shouldBeHowMany && "Error: the number of columns in the file is not correct");
+    }
+    this->logger->info("读取背景场, 从该文件: {}, edge: {}, freqNum: {}", filename, this->totalIndexEdgeNum, this->freqsWFEM.size());
     // EdgeCenterX,EdgeCenterY,EdgeCenterZ,EdgeDirX,EdgeDirY,EdgeDirZ, PrimaryFieldReal,PrimaryFieldImag
     for(uint64_t ide=0; ide<this->totalIndexEdgeNum;ide++){
         std::getline(file, line);
@@ -2389,6 +2392,7 @@ bool OctreeVFEMmpi::read_PrimaryField_WFEM(Eigen::MatrixXcd& FieldPri,Eigen::Mat
             FieldPri.coeffRef(ide, idFreq) = std::stod(items[6+2*idFreq])+1.0i*std::stod(items[6+1+2*idFreq]); 
         }
     }
+    this->logger->info("读取完成: {}, eddeNum: {}, freqNum: {}", filename, this->totalIndexEdgeNum, this->freqsWFEM.size());
     return true;
 }
 
@@ -2772,7 +2776,7 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm &comm, const std::string &sav
     int rank, size;
     MPI_Comm_rank(comm, &rank);
     MPI_Comm_size(comm, &size);
-    bool isOutPutLog = false;
+    bool isOutPutLog = true;
     if (rank==0) evalTimeInfoChrono("simulation_WFEM");
     //MPI通信类型
     MPI_Datatype complex_type;

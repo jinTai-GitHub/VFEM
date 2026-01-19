@@ -243,7 +243,10 @@ int main(int argc, char *argv[]){
         if (!ifsuccess) {
             physicsPtr->octreeVFEM.logger->error("read_PrimaryField_WFEM failed :{}! please check the file path.", readPrimaryFieldFile);
         }else{
-            physicsPtr->octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, false);
+            std::string save_mmap_dir = "./tempData";
+            std::string save_mmap_prefix = "mmap_files";
+            physicsPtr->octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix);
+            // physicsPtr->octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, false);
             physicsPtr->octreeVFEM.logger->info("write_yPreds_WFEM...");
             physicsPtr->octreeVFEM.write_yPreds_WFEM(outObsDataFile);
             physicsPtr->octreeVFEM.logger->info("read_yPreds_WFEM...");
