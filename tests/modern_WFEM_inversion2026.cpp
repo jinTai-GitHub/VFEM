@@ -302,7 +302,7 @@ int main(int argc, char *argv[]){
         physicsPtr->octreeVFEM.setECrange(ECmax, ECmin);
         //根据参数调整（模型大小现在才有）
         XRef  = 0.01*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置参考模型,
-        XInit = 0.011*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
+        XInit = 0.015*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
         physicsPtr->octreeVFEM.getModel(XReal);
         
         // XInit.coeffRef(0) += 1e-5*XInit.coeff(0);
@@ -322,7 +322,7 @@ int main(int argc, char *argv[]){
         logXref = physicsPtr->octreeVFEM.EC2lnEC(XRef).real(); //这是反演中使用的模型
 
         //设置lambda
-        physicsPtr->octreeVFEM.setlambda(1, 1, 1, 1);
+        physicsPtr->octreeVFEM.setlambda(10, 10, 10, 10);
         
         //设置反演参数
         double configModSize = physicsPtr->octreeVFEM.modelSize;// 辅助变量
