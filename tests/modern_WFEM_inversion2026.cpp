@@ -14,8 +14,8 @@
 
 void genReces(Eigen::MatrixXd& locs){
     // 生成接收点位置
-    int nPtx = 21, nPty = 21;
-    double dx = 150.0, dy=150.0;
+    int nPtx = 11, nPty = 11;
+    double dx = 300.0, dy=300.0;
     locs.resize(3, nPtx*nPty);
     locs.setZero();
     for (int i = 0; i < nPtx; ++i) {
@@ -82,7 +82,7 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
         return 1.0;
     };
 
-    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)6, 0.01, terrin, 6, funTerrin);
+    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.01, terrin, 7, funTerrin);
     octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)6, 0.1, anomaly, 6, funAnomaly, 6);
     octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)6, 0.1, anomalyB, 6, funAnomalyB, 6);
 
@@ -108,7 +108,7 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     int nFreqs = 3, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs <<  1, 10, 100;
+    freqs <<  10, 100, 1000;
     // for (int i = 0; i < nFreqs; ++i) {
     //     freqs(i) = 1<<i;
     // }
