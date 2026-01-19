@@ -57,6 +57,7 @@ public:
     virtual void operator()(const EigenDenseVector<Scalar>& xIn, EigenDenseVector<Scalar>& yPredOut) = 0;
     /*根据上次的模型，计算雅可比矩阵*/
     virtual void computeJacobian(EigenDenseMatrix<Scalar>& jacobianOut) = 0;
+    virtual void computeGradient(const EigenDenseVector<Scalar>& residual, EigenDenseVector<Scalar>& gradientOut) = 0;
     virtual void saveModels(const std::vector<EigenDenseVector<Scalar>>& model_History) = 0;
 };
 
@@ -167,6 +168,41 @@ public:
     // std::function<void(std::function<void()>)> parallelExecutor_;
 };
 
+
+template <InversionScalar Scalar = double>
+class LBFGS: public logsNS::Logger {
+public:
+    explicit LBFGS(
+        std::shared_ptr<PhysicsStrategy<Scalar>> forwardModel,
+        std::shared_ptr<IRegularizationStrategy<Scalar>> regStrategy = nullptr
+    ): forwardModel_(forwardModel), reguStrategy_(regStrategy) {};
+    // void setConfigure(const InversionConfig<Scalar>& config);
+    void setConfigure(std::shared_ptr<InversionConfig<Scalar>> config):config_(config) {};
+    void addCallback(std::shared_ptr<InversionCallback<Scalar>> callback){callbacks_.push_back(callback);};
+    void clearCallbacks():{callbacks_.clear();};
+    void update_memory(EigenDenseVector<Scalar>& s, EigenDenseVector<Scalar>& y);
+    void LBFGS_dx(std::vector<EigenDenseVector<Scalar>>& s_list, std::vector<EigenDenseVector<Scalar>>& y_list, EigenDenseVector<Scalar>& q, EigenDenseVector<Scalar>& dx);
+    void iterationLoop();
+    /*计算目标函数值*/
+    Scalar operator()(const EigenDenseVector<Scalar>& evalModel);
+    /*根据operator() 计算时使用的模型，计算目标函数对他的梯度*/
+    void computeGradient(EigenDenseVector<Scalar>& gradient);
+    Scalar fLBFGS(EigenDenseVector<Scalar>& evalModel, EigenDenseVector<Scalar>& gradient);
+
+// private:
+    std::shared_ptr<InversionConfig<Scalar>> config_;
+    InversionResult<Scalar> result_;
+    std::shared_ptr<PhysicsStrategy<Scalar>> forwardModel_;//物理场计算策略
+    std::shared_ptr<IRegularizationStrategy<Scalar>> reguStrategy_;//正则化策略
+    //回调函数，在反演中触发，包括输出，检查，异常处理，参数调整等
+    std::vector<std::shared_ptr<InversionCallback<Scalar>>> callbacks_;
+    int memorySize = 6; // L-BFGS 记忆长度
+    std::vector<EigenDenseVector<Scalar>>& _sList,
+    std::vector<EigenDenseVector<Scalar>>& _yList,
+    // std::function<void(std::function<void()>)> parallelExecutor_;
+};
+
+
 namespace Utils {
     template <InversionScalar Scalar>
     bool isDescentDirection(
@@ -183,8 +219,6 @@ namespace Utils {
     auto calculateAngleCos(const EigenDenseVector<Scalar>& a, const EigenDenseVector<Scalar>& b
     );
 } // namespace Utils
-
-
 
 // 实现细节...
 //--------------------------
@@ -550,6 +584,268 @@ inline void GaussNewtonInverter<Scalar>::computeGradient(EigenDenseVector<Scalar
     return;
 }
 
+
+
+template <InversionScalar Scalar>
+inline Scalar LBFGS<Scalar>::operator()(const EigenDenseVector<Scalar> &evalModel)
+{
+    log(spdlog::level::info, "计算目标函数对模型的预测值...");
+    /*( 同时记录下临时的模型、预测值)*/
+    result_.linSearch_try_model = evalModel;/*给computeGradient()函数用*/
+    (*forwardModel_)(evalModel, result_.tempPreds_forLinearSearch);//计算初始预测值
+    result_.tempResidual_forLinearSearch = result_.tempPreds_forLinearSearch - config_->observations;
+    return Scalar(
+        0.5*(config_->observationWeights*result_.tempResidual_forLinearSearch).squaredNorm() 
+        + reguStrategy_->computeObjective(config_, evalModel)
+    );/*||Wy*残差||二范数 + 正则化项*/
+}
+
+template <InversionScalar Scalar>
+inline void LBFGS<Scalar>::computeGradient(EigenDenseVector<Scalar> &gradient)
+{
+    //计算上次operator()计算模型，的雅可比矩阵，伴随正演
+    /*不需要计算雅可比矩阵, 同时记录下临时的梯度(只包含数据拟合项,因为模型拟合项梯度会随着正则化参数变)，
+    用在下次迭代起始,减少一次计算*/
+    log(spdlog::level::info, "计算目标函数对模型的梯度_outPut...");
+    (*forwardModel_).computeGradient(config_->observationWeights.adjoint()*config_->observationWeights*result_.tempResidual_forLinearSearch, result_.tempGradient_forLinearSearch);
+    //计算目标函数对模型的梯度 J^T*W^T*W*R + 正则化项的梯度
+    gradient = result_.tempGradient_forLinearSearch + reguStrategy_->computeGradient(config_, result_.linSearch_try_model);/*给LBFGS_dx()函数用*/
+    return;
+}
+
+template <InversionScalar Scalar>
+inline void LBFGS<Scalar>::reset(int modelSize)
+{
+}
+
+template <InversionScalar Scalar>
+inline Scalar LBFGS<Scalar>::fLBFGS(EigenDenseVector<Scalar> &evalModel, EigenDenseVector<Scalar> &gradient)
+{
+    Scalar Fx = this->operator()(evalModel);
+    computeGradient(gradient);
+    return Fx;
+}
+template <InversionScalar Scalar>
+inline void LBFGS<Scalar>::LBFGS_dx(std::vector<EigenDenseVector<Scalar>> &s_list, std::vector<EigenDenseVector<Scalar>> &y_list, EigenDenseVector<Scalar> &q, EigenDenseVector<Scalar> &dx)
+{
+/*
+L-BFGS递归计算 - 双循环递归算法
+    
+    这个函数实现了L-BFGS算法的双循环递归，用于计算搜索方向：
+    d_k = -H_k * g_k  (近似海森矩阵逆乘以负梯度)
+    
+    参数说明：
+    ----------
+    S : list of numpy arrays
+        存储最近的m个"s向量"的列表，s_i = x_{i+1} - x_i
+        (每次迭代中的参数变化量)
+    
+    Y : list of numpy arrays  
+        存储最近的m个"y向量"的列表，y_i = g_{i+1} - g_i
+        (每次迭代中的梯度变化量，g是梯度)
+    
+    q : numpy array
+        当前迭代的梯度向量 g_k (或负梯度，取决于调用方式)
+        在本算法中，通常传入的是负梯度: q = -g_k
+    
+    返回值：
+    -------
+    dx : numpy array
+        计算出的搜索方向: dx ≈ H_k^{-1} * q
+*/
+
+    int N = s_list.size(); // 获取存储的对数 (memory size)
+
+    // # 初始化alpha数组，用于存储内积系数
+    // # alpha_i = ρ_i * s_i^T * q_{i+1}
+    EigenDenseVector<Scalar> alpha(N);
+    // # --- 第一步：反向循环 (从最新到最旧) ---
+    // # 这个循环计算中间变量并更新q
+    for (int i = N - 1; i >= 0; i--){
+        // # ρ_i = 1 / (y_i^T * s_i) 
+        // # 这是曲率条件的分母，确保正定性
+        Scalar rho = 1.0 / (y_list[i].adjoint()*s_list[i]);
+        // # α_i = ρ_i * s_i^T * q
+        // # 存储当前内积系数
+        alpha(i) = rho * s_list[i].adjoint()*q;
+        // # 更新q: q = q - α_i * y_i
+        // # 这是递归更新，为下一步做准备
+        q -= alpha(i)*y_list[i];
+    }
+    // # --- 第二步：应用初始海森矩阵近似 ---
+    // # 计算缩放因子γ_k (初始海森矩阵的近似)
+    // # γ_k = (s_{k-1}^T * y_{k-1}) / (y_{k-1}^T * y_{k-1})
+    // # 这个缩放因子帮助数值稳定性
+    Scalar gamma = 1.0;
+    if (N > 0){
+        gamma = s_list[N - 1].adjoint()*y_list[N - 1] / (y_list[N - 1].adjoint()*y_list[N - 1]);
+    }
+    // # 应用初始海森近似：z = γ_k * q
+    // # 注意：此时的q已经经过反向循环更新
+    dx = gamma * q;
+
+    // # --- 第三步：正向循环 (从最旧到最新) ---
+    // # 这个循环使用反向循环中计算的α来恢复搜索方向
+    for (int i = 0; i < N; i++){
+        // # 重新计算ρ_i (与反向循环中相同)
+        Scalar rho = 1.0 / (y_list[i].adjoint()*s_list[i]);
+        // # β_i = ρ_i * y_i^T * z
+        // # 计算当前内积系数
+        Scalar beta = rho * y_list[i].adjoint()*dx;
+        // # 更新z: z = z + s_i * (α_i - β_i)
+        // # 这是递归更新，恢复最终的搜索方向
+        dx += (alpha(i) - beta)*s_list[i];
+    }
+    return;
+}
+
+template <InversionScalar Scalar>
+inline void LBFGS<Scalar>::update_memory(EigenDenseVector<Scalar> &s, EigenDenseVector<Scalar> &y)
+{
+    // # 更新存储的s和y
+    //# s = x_new - x_old, 是模型参数的变化
+    //# y = g_new - g_old, 是梯度的变化
+    this->_sList.push_back(s);
+    this->_yList.push_back(y);
+    // # 如果存储满了，删除最旧的一对
+    if (this->_sList.size() > this->memorySize){
+        this->_sList.erase(this->_sList.begin());
+        this->_yList.erase(this->_yList.begin());
+    }
+}
+
+template <InversionScalar Scalar>
+inline void LBFGS<Scalar>::iterationLoop()
+{
+    result_.currentModel = config_->initialModel; //装填初始模型
+    /*用于计算s=x_{i+1}-x_i, y=g_{i+1}-g_i*/
+    EigenDenseVector<Scalar> prev_Dx= EigenDenseVector<Scalar>::Zero(config_->initialModel.size());
+    EigenDenseVector<Scalar> prev_gradient= EigenDenseVector<Scalar>::Zero(config_->initialModel.size());
+    int modelSize = result_.currentModel.size();
+    int dataSize = config_->observations.size();
+    int semiDataSize = dataSize / 2;
+    this->_sList.clear();
+    this->_yList.clear();
+
+    EigenDenseVector<Scalar> real_imag_transform(dataSize);/*把这个乘在残差和雅可比矩阵上*/
+    real_imag_transform.head(semiDataSize).setOnes();
+    // real_imag_transform.tail(semiDataSize).setConstant(-1.0);
+    real_imag_transform.tail(semiDataSize).setOnes();
+
+    /*线性搜索参数设置*/
+    GSpp::lsParam<double> linearSearchParam = GSpp::lsParam();// 默认 LINESEARCH_BACKTRACKING_STRONG_WOLFE
+    linearSearchParam.max_linesearch = 10;
+    linearSearchParam.ftol = 1e-6;
+    linearSearchParam.wolfe = 0.90;
+    double stepInit=1.0; //一般来说。初始步长为1总是好的.
+
+    /*调整正则因子，暂时没有，从外面手动设置*/
+    for(int iter = 0; iter < config_->maxIterations; ++iter){
+        log(spdlog::level::info, "Iteration: {}", iter+1);
+
+        //adjust lambdas
+        if (iter > 0) {
+            log(spdlog::level::info, "调整正则化参数");
+            //可以修正为回调函数  callBack_不进行收敛测试，直接进入下一次迭代
+            if(result_.linearSearchSuccess){//default 
+                for (int i=0; i<config_->lambdas.size(); i++){
+                    log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*0.2);
+                    config_->lambdas[i] *= 0.2;
+                }// end for lambda
+            }else{
+                for(int i=0; i<config_->lambdas.size(); i++){
+                    log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*10.0);
+                    config_->lambdas[i] *= 10.0;
+                }
+            }//endif
+        }
+
+        /*计算预测值,计算总梯度*/
+        if (iter == 0){
+            /*初始迭代，计算预测值和梯度*/
+            (*forwardModel_)(result_.currentModel, result_.currentPreds);
+            (*forwardModel_).computeGradient(result_.currentGradient);
+        }else{
+            /*非初始迭代，应该已经计算过了, 获取目标函数值和预测值, 
+            这里tempGradient_forLinearSearch 只保存了数据拟合项的梯度，模型拟合项的梯度会随着正则化参数变化而变化，
+            需要补全*/
+            result_.currentPreds = result_.tempPreds_forLinearSearch;
+            result_.currentGradient = result_.tempGradient_forLinearSearch;
+            result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);
+        }
+
+        /*计算残差*/
+        result_.currentResidual = result_.currentPreds - config_->observations; 
+        /*计算目标函数值各个拟合项*/
+        result_.current_phi_d = 0.5*(config_->observationWeights*result_.currentResidual).squaredNorm();
+        result_.current_phi_m = reguStrategy_->computeObjective(config_, result_.currentModel);
+        /*综合目标函数值*/
+        result_.currentObjective = result_.current_phi_d + result_.current_phi_m; 
+        /*计算RMS*/
+        result_.currentRMS = std::sqrt((config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size());
+        
+        /*更新历史记录*/
+        result_.model_History.push_back(result_.currentModel);
+        result_.preds_History.push_back(result_.currentPreds);
+        result_.phi_d_History.push_back(result_.current_phi_d);
+        result_.phi_m_History.push_back(result_.current_phi_m);
+        result_.objective_History.push_back(result_.currentObjective);
+        result_.RMS_History.push_back(result_.currentRMS);
+        forwardModel_->saveModels(result_.model_History);//可以保存模型
+
+        //收敛输出检查 callBack_logs
+        for(int idIter = 0; idIter < result_.RMS_History.size(); idIter++){
+            log(spdlog::level::info, "iter:{:2d}, Fx:{:4e}, phiD:{:.4e}, phiM:{:.4e}, RMS: {:.4e}",
+                idIter,
+                result_.objective_History[idIter],
+                result_.phi_d_History[idIter],
+                result_.phi_m_History[idIter],
+                result_.RMS_History[idIter]);
+        }
+
+        /*判断当前新的点是否已经收敛了*/
+        if (std::abs(result_.currentRMS ) < 1.0+config_->RMS_threshold ) {
+            log(spdlog::level::info, "Convergence reached at iteration {}, RMS={:.6e}, RMS_threshold={:.3e}", iter, result_.currentRMS, 1.0+config_->RMS_threshold);
+            break; /*收敛测试通过，跳出循环*/
+        }else{
+            log(spdlog::level::info, "Convergence not reached at iteration {}, RMS={:.6e}, RMS_threshold={:.3e}", iter, result_.currentRMS, 1.0+config_->RMS_threshold );
+        }//end if 收敛测试
+
+        /*获取更新方向*/
+        log(spdlog::level::info, "计算更新方向 LBFGS_dx...");
+        LBFGS_dx(this->_sList, this->_yList, -result_.currentGradient, result_.currentDx);
+
+        log(spdlog::level::info, "下降方向检查， chechk if the update direction is a descent direction");
+        if (!Utils::isDescentDirection(result_.currentGradient, result_.currentDx)) {
+            log(spdlog::level::err, "The update direction is not a descent direction");
+        }else{
+            auto angle = 180.0/std::numbers::pi*Utils::calculateAngleCos(result_.currentGradient, result_.currentDx);
+            result_.gradient_step = result_.currentGradient.dot(result_.currentDx);//应该小于0
+            log(spdlog::level::info, "gradient_step : {:.5e}, ang:{:.3e}, DxNorm:{:.5e}, gradNorm:{:.5e}, ", result_.gradient_step, angle, result_.currentDx.norm(), result_.currentGradient.norm());
+        }
+
+        /*线搜索计算步长*/
+        log(spdlog::level::info, "计算更新步长 by GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch...");
+        stepInit=1.0; //初始步长为1.0
+        result_.linearSearchSuccess = GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch(*this, linearSearchParam, result_.currentModel, result_.currentDx, config_->linearSearchStepMax, stepInit, config_->linearSearchStepExpand, result_.currentObjective, result_.currentGradient, result_.gradient_step, result_.nextModel, this->get_logger());
+
+        /*移动到新点*/
+        log(spdlog::level::info, "move to new point ...");
+        if (result_.linearSearchSuccess){
+            result_.currentModel = result_.nextModel;
+        }else{
+            log(spdlog::level::warn, "Line search failed in iteration {}", iter+1);
+            result_.currentModel = result_.model_History.back();
+        }
+
+        /*更新记忆*/
+        update_memory(/*s=dX1-dX0*/result_.currentDx-prev_Dx, /*y=gx1-gx0*/result_.currentGradient-prev_gradient);
+        prev_Dx = result_.currentDx;
+        prev_gradient = result_.currentGradient;
+    }
+
+    return ;
+}
 
 } // namespace GeophysicsInversion
 #pragma optimize("", on) //恢复优化选项

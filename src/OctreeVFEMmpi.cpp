@@ -2879,13 +2879,118 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm &comm, const std::string &sav
     return;
 }
 
+void OctreeVFEMmpi::genGradient_WFEM(Eigen::VectorXcd &residualError, Eigen::VectorXcd &outGradient, const MPI_Comm &comm, const std::string &save_dir, const std::string &save_prefix){
+    int this_mpi_task_call = 20260119; //任务类型
+    int rank, size;
+    MPI_Comm_rank(comm, &rank);
+    MPI_Comm_size(comm, &size);
+    bool isOutPutLog = false;
+    if (rank==0) 
+        evalTimeInfoChrono("genGradient_WFEM_related to residualError");
+    //MPI通信类型
+    MPI_Datatype complex_type;
+    MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
+    MPI_Type_commit(&complex_type);
+    bool IsSymmetric = true, isEvalTwoPart = true;
+    int mpiBcastRoot=0, freqsSize;//定义需要同步的信息
+    Eigen::MatrixXcd residualErrorMatrix;
+    /*--------------初始化基本信息 -------------- */
+    if (rank==0){
+        MPI_Bcast(&this_mpi_task_call, 1, MPI_INT, mpiBcastRoot, comm);//广播任务类型，让本通信子的其他节点来这个函数。
+        /*初始化数据*/
+        freqsSize = this->freqsWFEM.size();
+        if (residualError.size() != this->yPredWFEM_matFormat.rows()*this->yPredWFEM_matFormat.cols()){
+            this->logger->error("genGradient_WFEM error: 残差尺寸 与上次正演获得的响应尺寸不匹配");
+            assert(residualError.size() == this->yPredWFEM_matFormat.rows()*this->yPredWFEM_matFormat.cols() && "genGradient_WFEM error: 残差尺寸 与上次正演获得的响应尺寸不匹配");
+        }
+        residualErrorMatrix = Eigen::Map<const Eigen::MatrixXcd>(residualError.data(), this->yPredWFEM_matFormat.rows(), this->yPredWFEM_matFormat.cols());
+        outGradient.resize(this->modelSize);/*初始化梯度*/
+        outGradient.setZero();/*必须设置0，后面是+=加进来的*/
+    }
+
+    /*广播频率数量,确定后续计算量*/
+    MPI_Bcast(&freqsSize, 1, MPI_INT, mpiBcastRoot, comm);
+
+    /*并行计算组装后的各个单元的质量矩阵的位置  CMCt */
+    if (rank==0 && isOutPutLog) this->logger->info("genDistributedMats_CMCt...");
+    this->genDistributedMats_CMCt(comm);
+
+    /*并行计算伴随正演*/
+    int LOOPS, LtROWS, LtCOLS, COLS_THIS_LOOP, once_eval_cols=size;
+    double frequency;
+    Eigen::MatrixXcd matVt_cols,matLWFEM_transpose; /*每次mpi求解出来的多列Vt_cols  A @ Vt = Lt */
+    Eigen::MatrixXcd EsEp_sum(this->zipSize,1), LtR(this->zipSize,1); /* EpEs 的和 */
+    Eigen::SparseMatrix<COMPLEX128_t> matLWFEM;
+    for (int idFreq = 0; idFreq < freqsSize; idFreq++){
+        /*  获取插值矩阵L，以及一些相关信息  */
+        if (rank==0) {
+            this->logger->trace("eval adjoint for freq_indice:{}...", idFreq);
+            if(isOutPutLog) this->logger->trace("evalMatrixL_WFEM...");
+            /*不在之前保存 matLWFEM ，重新算一下吧，应该计算量不大的*/
+            this->evalMatrixL_WFEM(matLWFEM, this->matLLocWFEM, this->matLfreqWFEM.col(idFreq));
+            /*统计计算列数量， WFEM_L.t.cols()*/
+            matLWFEM_transpose = (matLWFEM*this->constrainMatrix).transpose();
+            EsEp_sum = this->matRhsWFEM.col(idFreq)+ this->constrainMatrix.transpose()*this->matPrimaryFieldWFEM.col(idFreq);
+        }
+
+        /*初始化mumps求解器*/
+        if (rank==0&& isOutPutLog) this->logger->info("并行初始化mumps求解器...");
+        MUMPSpp::ParallelMumpsSolver<COMPLEX128_t> mumpsPPSolver(comm); 
+        mumpsPPSolver.set_logger(this->logger);
+
+        /*根据当前的频率id,计算出路径， load state from save_dir and prefix*/
+        std::filesystem::path save_root_dir(save_dir);
+        std::filesystem::path save_freq_dir = save_root_dir / ("freqIndice_" + std::to_string(idFreq));
+        if (rank==0&& isOutPutLog) this->logger->trace("从路径恢复MUMPS 的 LU 信息: {}", save_freq_dir.string());
+        mumpsPPSolver.restoreState(save_freq_dir.string(), save_prefix);
+
+        /*求解右端项 L.T, 子节点简单，摆在前面*/
+        if (rank!=0){
+            /*每个频率只需要求解一次右端项*/
+            bool isSolveSuccess = mumpsPPSolver.solve(); //mpi并行求解
+            MPI_Bcast(EsEp_sum.data(), EsEp_sum.size(), complex_type, mpiBcastRoot, comm);
+            MPI_Bcast(LtR.data(), LtR.size(), complex_type, mpiBcastRoot, comm);
+        }else{    
+            /*每个频率只需要求解一次右端项, 有段项是插值矩阵和残差(观测二次场)的乘积*/
+            if(isOutPutLog) this->logger->info("伴随正演: frequency:{:.2f}", frequency);
+            LtR = matLWFEM_transpose * residualErrorMatrix.col(idFreq);/*shape: (Ne, Nd), (Nd, 1)=> (Ne, 1)*/
+            
+            /*稠密输入输出*/
+            mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>(LtR.data(), LtR.rows(), 1)); 
+            bool isSolveSuccess = mumpsPPSolver.solve();//mpi并行求解
+            if (!isSolveSuccess) this->logger->error("WFEM solve failed");
+            assert(isSolveSuccess && "WFEM solve failed");
+
+            /*把EpEs 和 LtR 发广播*/
+            MPI_Bcast(EsEp_sum.data(), EsEp_sum.size(), complex_type, mpiBcastRoot, comm);
+            MPI_Bcast(LtR.data(), LtR.size(), complex_type, mpiBcastRoot, comm);
+        }
+
+        /*计算梯度
+        重新利用evalDistributedJacobian, 它的本质是计算  Vt @ CMCt @ EpEs,
+        我们现在的目的是计算 EpEs.T @ CMCt.T @ V, 也就是 (Vt @ CMCt @ EpEs).T,
+        这里, 把 LtR 当作 Vt 传入, EsEp 正常传入即可. 返回的 gradient_row_onHost 就是 gradient.T.是一个行向量
+        */
+        Eigen::MatrixXcd gradient_row_onHost;
+        evalDistributedJacobian(gradient_row_onHost, LtR, comm, frequency, EsEp_sum, 1);
+        outGradient += gradient_row_onHost.transpose();
+        /*本频率，正演,伴随应该都求过了，可以把文件删除了应该*/
+        mumpsPPSolver.removeState();
+    }//endfor freqs
+    if (rank==0) this->logger->info("getJacobi_WFEM done in {:6.3f} s", evalTimeInfoChrono("getJacobi_WFEM")/1e6);
+    return;
+}
+
 void OctreeVFEMmpi::genJacobi_WFEM(const MPI_Comm &comm, const std::string &save_dir, const std::string &save_prefix){
     int this_mpi_task_call = 2025061602; //任务类型
     int rank, size;
     MPI_Comm_rank(comm, &rank);
     MPI_Comm_size(comm, &size);
     bool isOutPutLog = false;
-    if (rank==0) evalTimeInfoChrono("getJacobi_WFEM");
+    if (rank==0){
+        this->logger->info("你确定你需要计算雅可比矩阵,而不是直接计算梯度...");
+        evalTimeInfoChrono("getJacobi_WFEM");
+    }
     //MPI通信类型
     MPI_Datatype complex_type;
     MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
@@ -3000,8 +3105,6 @@ void OctreeVFEMmpi::genJacobi_WFEM(const MPI_Comm &comm, const std::string &save
 
             }//end for Loop eval adjoint
         }
-
-        /*本频率，正演,伴随应该都求过了，可以把文件删除了应该*/
         mumpsPPSolver.removeState();
     }//endfor freqs
     if (rank==0) this->logger->info("getJacobi_WFEM done in {:6.3f} s", evalTimeInfoChrono("getJacobi_WFEM")/1e6);

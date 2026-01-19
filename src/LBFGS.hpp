@@ -61,4 +61,9 @@ int LBFGSBmin(Foo& f, Eigen::VectorXd& x, Scalar& fx,  const Eigen::VectorXd &lb
     return niter;
 }
 
+
+template 
+
+
+
 #endif

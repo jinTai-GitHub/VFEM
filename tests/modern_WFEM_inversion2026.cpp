@@ -335,8 +335,6 @@ int main(int argc, char *argv[]){
         logXinit = physicsPtr->octreeVFEM.EC2lnEC(XInit).real(); //这是反演中使用的模型
         logXref = physicsPtr->octreeVFEM.EC2lnEC(XRef).real(); //这是反演中使用的模型
 
-        //设置lambda
-        physicsPtr->octreeVFEM.setlambda(10, 10, 10, 10);
         
         //设置反演参数
         double configModSize = physicsPtr->octreeVFEM.modelSize;// 辅助变量
@@ -362,7 +360,7 @@ int main(int argc, char *argv[]){
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
-        configPtr->lambdas = Eigen::Vector4d(1.0, 1.0, 1.0, 1.0);
+        configPtr->lambdas = Eigen::Vector4d(1e-4, 1e-4, 1e-4, 1e-4);
         // physicsPtr->octreeVFEM.genConstraintWm();
         // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm);
         // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_x);

@@ -18,6 +18,7 @@ public:
     void operator()(const EigenDenseVector& xIn, EigenDenseVector& yPredOut) override; 
     /*根据上次的模型，计算雅可比矩阵*/
     void computeJacobian(EigenDenseMatrix& jacobianOut) override;
+    void computeGradient(const EigenDenseVector& residual, EigenDenseVector& gradientOut) override;
     void setWorkType(int workType) {this->workType = workType;}
 private:
     EigenDenseVector xInModel;
@@ -156,6 +157,47 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
 }
 
 template <GeophysicsInversion::InversionScalar Scalar>
+inline void PhysicsFDEM<Scalar>::computeGradient(const EigenDenseVector &residual, EigenDenseVector &gradientOut)
+{
+    Eigen::VectorXcd yPredsComplex, vec_EC_partial_lnEC;
+    std::string save_mmap_dir = "./tempData";
+    std::string save_mmap_prefix = "mmap_files";
+    int yObsSize,modelSize;
+    Eigen::MatrixXcd matJacobiComplex;/*计算场值*/
+    Eigen::MatrixXcd matJacobi_FEM, matJacobi_IE;
+    switch (workType){
+        case 0:/*AEM*/
+            /*航空电磁法要求解的右端项太多了,和计算雅可比矩阵差不了多少*/
+            PhysicsFDEM<Scalar>::EigenDenseMatrix jacobiAEM;
+            computeJacobian(jacobiAEM);
+            /*计算梯度*/
+            gradientOut = jacobiAEM.adjoint() * residual;/*adjoint()为转置共轭*/
+            break;
+        case 1:/*WFEM*/
+            /*如果是广域电磁法，通常只有一两个源，那么求解雅可比矩阵就很划不来了,直接把残差带进去算梯度更好*/
+            Eigen::VectorXcd residualErrorComplex(residual.size()/2);
+            residualErrorComplex.real() = residual.segment(0, residual.size()/2);
+            residualErrorComplex.imag() = residual.segment(residual.size()/2, residual.size()/2);
+            Eigen::VectorXcd gradientMatrixComplex;
+            /*这里计算的是正演函数对电导率的雅可比矩阵和残差的乘积 J1.H @ R*/
+            octreeVFEM.genGradient_WFEM(residualErrorComplex, gradientMatrixComplex, MPI_COMM_WORLD, "./tempData", "mmap_files");
+            /*需要修正为f(x)对lnEC的偏导数, J2.H @ J1.H @R */
+            vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
+            /*计算雅可比矩阵对数电导率的偏导数*/
+            matJacobiComplex.noalias() = vec_EC_partial_lnEC.asDiagonal().adjoint() * gradientMatrixComplex;
+            gradientOut.resize(matJacobiComplex.size() * 2);
+            gradientOut.segment(       0, matJacobiComplex.size()) = matJacobiComplex.real();
+            gradientOut.segment(matJacobiComplex.size(), matJacobiComplex.size()) = matJacobiComplex.imag();
+            break;
+        default:
+            log(spdlog::level::err, "workType is not defined!");
+            break;
+    }
+
+    return;
+}
+
+
 inline void RegularizationFDEM<Scalar>::initialize(std::shared_ptr<GeophysicsInversion::InversionConfig<Scalar>>& config, const RegularizationFDEM<Scalar>::EigenDenseMatrix &jacobian)
 {
     /*计算雅可比矩阵的F范数*/

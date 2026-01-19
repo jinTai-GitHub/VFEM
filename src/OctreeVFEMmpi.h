@@ -173,7 +173,8 @@ class OctreeVFEMmpi: public Octree{
     Eigen::MatrixXi receFieldsWFEM/*每个接收点是否接收场(6, nLocs)(Esx,Esy,Esz,Hsx,Hsy,Hsz)*/;
     Eigen::VectorXd freqsWFEM/*频率向量,nFreqs*/;
     Eigen::VectorXcd yPredWFEM_vecFormat/*观测值(nLocs*nField, nFreqs)*/;
-    Eigen::MatrixXcd yPredWFEM_matFormat, jacobiWFEM, matRhsWFEM, matPrimaryFieldWFEM, matSecondaryFieldWFEM, matLfreqWFEM;
+    Eigen::MatrixXcd yPredWFEM_matFormat/*观测值每列就是一个频率，列内顺序别管，有插值矩阵控制着(nLocs*nField, nFreqs)*/,
+     jacobiWFEM, matRhsWFEM, matPrimaryFieldWFEM, matSecondaryFieldWFEM, matLfreqWFEM;
     Eigen::SparseMatrix<double> matLLocWFEM;
     //存储每个单元的质量矩阵*mu，理论上来说这里每个矩阵的非零元素应该是12*12,
     //jacobian矩阵的计算，计算时候需要乘以频率相关的参数 j*omega*mats_CMCt*(Ep+Es) 
@@ -198,7 +199,10 @@ class OctreeVFEMmpi: public Octree{
     void evalMatrixL_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matLWFEM, const Eigen::SparseMatrix<double> &matLLocWFEM, const Eigen::VectorXcd &matLfreqWFEM_col);
     void simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjoint);
     void simulation_WFEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = ""); /*只正演，并且保存数据到指定路径*/
-    void genJacobi_WFEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = "");/*从指定路径获取mumps状态，进行伴随正演获取jacobi矩阵*/
+    /*从指定路径获取mumps状态，进行伴随正演获取jacobi矩阵*/
+    void genJacobi_WFEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = "");
+    void genGradient_WFEM(Eigen::VectorXcd &residualError, Eigen::VectorXcd &outGradient, const MPI_Comm &comm, const std::string &save_dir, const std::string &save_prefix);
+
     /*将模型单元分组，在各个节点上生成mats_CMCt*/
     void genDistributedMats_CMCt(const MPI_Comm& comm);
     void evalDistributedJacobian(Eigen::MatrixXcd& jacobian_Hostout, const Eigen::MatrixXcd& matVt_cols, const MPI_Comm& comm, const double& frequency, const Eigen::MatrixXcd &Ep_plus_Es, const int& workType=0);/*workType=0,AEM, EpEs.cols=Vt.cols; workType=1, EpEs.cols=1, WFEM*/
