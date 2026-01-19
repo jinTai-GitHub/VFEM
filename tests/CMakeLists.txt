@@ -14,11 +14,28 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
   cmake -B build")
 endif()
 
-if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU|Intel")
-  add_compile_options($<$<COMPILE_LANGUAGE:C>:-Werror-implicit-function-declaration>)
-elseif(CMAKE_C_COMPILER_ID MATCHES "MSVC")
-  add_link_options($<$<COMPILE_LANGUAGE:C>:/NODEFAULTLIB:MSVCRT>)
+# 1) 要求 C++20 以上，强制 Native 优化 -----------------------------
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# 关键：-O3 -march=native -DNDEBUG 对 Release 模式自动追加
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set(CMAKE_CXX_FLAGS_RELEASE "-O3 -march=native -DNDEBUG")
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
+    set(CMAKE_CXX_FLAGS_RELEASE "/O2 /DNDEBUG")  # MSVC 无 march=native
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "IntelLLVM|Intel")
+    # 用 /Q 开头或 -clang: 前缀，别再用 -fp-model 等 Linux-only 选项
+    set(CMAKE_CXX_FLAGS_RELEASE
+        "/O3 /Qstd=c++20 /DNDEBUG /Qopt-report:3 /Qopt-report-phase:vec")
 endif()
+# 1. 编译器优化选项
+# ================================
+# 调试模式
+set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O0 -g -DDEBUG")
+# 发布模式（启用最大优化）
+set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -DNDEBUG")
+# 所有模式都添加的选项
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=native -ffast-math")
+
 
 # + ----------------------- +
 # | FIND EXTERNAL LIBRARIES |
@@ -42,8 +59,8 @@ set(COMMON_FLAGS "/Zi /O2 /EHsc -w -DAdd_ /DWIN32 /D_WINDOWS -inline-forceinline
 set(CMAKE_CXX_FLAGS "${COMMON_FLAGS} -Qstd=c++20 ")
 set(CMAKE_Fortran_FLAGS "/Zi")
 # 设置Eigen3 加速
-# set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DEIGEN_USE_MKL_ALL -DEIGEN_USE_THREADS -DEIGEN_USE_OPENMP -march=native -fopenmp")
-# set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} -DEIGEN_USE_MKL_ALL -DEIGEN_USE_THREADS -DEIGEN_USE_OPENMP -march=native -fopenmp")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DEIGEN_USE_MKL_ALL -DEIGEN_USE_THREADS -DEIGEN_USE_OPENMP -march=native -fopenmp")
+set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} -DEIGEN_USE_MKL_ALL -DEIGEN_USE_THREADS -DEIGEN_USE_OPENMP -march=native -fopenmp")
 
 
 # 定义要编译的源文件列表（添加您的实际源文件）

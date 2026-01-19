@@ -1,3 +1,5 @@
+// #define EIGEN_USE_MKL_ALL
+// #define EIGEN_VECTORIZE_AVX2
 #include <iostream>
 #include <fstream>
 #include <cassert>
@@ -171,9 +173,19 @@ int main(int argc, char *argv[]){
             mpiDebug = true;
         }
     }
-    if(mpiDebug) {
-        Sleep(30000);//等30秒,等待全部节点连接到debugger
-    }
+#ifdef EIGEN_USE_BLAS
+    std::cout << "Eigen BLAS backend : MKL\n";
+    my_logger->info("启用了哪个BLAS后端?. Eigen BLAS backend : MKL");
+#else
+    my_logger->info("启用了哪个BLAS后端? 似乎没有. Eigen BLAS backend : none");
+#endif
+#if true
+    Eigen::MatrixXd A = Eigen::MatrixXd::Random(5000,5000);
+    auto  t0 = std::chrono::high_resolution_clock::now();
+    Eigen::MatrixXd Ainv = A.partialPivLu().inverse();
+    auto  t1 = std::chrono::high_resolution_clock::now();
+    my_logger->info("测试Eigen3 稠密矩阵求逆. 1000x1000 inverse  : {} s", std::chrono::duration<double>(t1-t0).count());
+#endif 
 
     //Grid and Physics
     double halfXYZ = 2.0*std::pow(2,10);
