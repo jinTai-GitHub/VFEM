@@ -174,12 +174,11 @@ int main(int argc, char *argv[]){
         }
     }
 #ifdef EIGEN_USE_BLAS
-    std::cout << "Eigen BLAS backend : MKL\n";
-    my_logger->info("启用了哪个BLAS后端?. Eigen BLAS backend : MKL");
+    if(rank==0) my_logger->info("启用了哪个BLAS后端?. Eigen BLAS backend : MKL");
 #else
-    my_logger->info("启用了哪个BLAS后端? 似乎没有. Eigen BLAS backend : none");
+    if(rank==0) my_logger->info("启用了哪个BLAS后端? 似乎没有. Eigen BLAS backend : none");
 #endif
-#if true
+#if false
     Eigen::MatrixXd A = Eigen::MatrixXd::Random(5000,5000);
     auto  t0 = std::chrono::high_resolution_clock::now();
     Eigen::MatrixXd Ainv = A.partialPivLu().inverse();
