@@ -11,7 +11,6 @@
 #include "../src/PhysicsFDEM.h"
 // #include <nlohmann/json.hpp>
 #include <cstdlib> // 包含exit函数所需的头文件
-#include "../src/include/LBFGSpp/
 
 
 
@@ -109,9 +108,9 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 template <GeophysicsInversion::InversionScalar Scalar>
 void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    int nFreqs = 3, nPts;/*改了频率要改这里*/
+    int nFreqs = 1, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs <<  10, 100, 1000;
+    freqs <<  10;
     // for (int i = 0; i < nFreqs; ++i) {
     //     freqs(i) = 1<<i;
     // }
@@ -201,7 +200,7 @@ int main(int argc, char *argv[]){
     physicsPtr->setWorkType(1);//设置工作模式，0：AEM，1：WFEM
     //init_Grid
 
-    double mayMods[6] = {-768, 768, -768, 768, 512-400, 512+400-1};
+    double mayMods[6] = {-20, 20, -20, 20, 512-50, 512+50-1};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;
@@ -286,11 +285,13 @@ int main(int argc, char *argv[]){
         smoothRegPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
 
         //生成反演策略
-        GeophysicsInversion::GaussNewtonInverter<double> GNinvter(physicsPtr, smoothRegPtr);
-        GNinvter.set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
+        GeophysicsInversion::LBFGS<double> geo_inversion(physicsPtr, smoothRegPtr);geo_inversion.memorySize = 20;
+        // GeophysicsInversion::GaussNewtonInverter<double> geo_inversion(physicsPtr, smoothRegPtr);
+        geo_inversion.set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
+        
 
         //读取数据
-        GNinvter.log(spdlog::level::info, "readObsData and sourceInfo...");
+        geo_inversion.log(spdlog::level::info, "readObsData and sourceInfo...");
         physicsPtr->octreeVFEM.read_yObs_WFEM(physicsPtr->octreeVFEM.yObs, outObsDataFile);//读取一些信息
 
         
@@ -357,14 +358,14 @@ int main(int argc, char *argv[]){
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
-        configPtr->lambdas = Eigen::Vector4d(1e-4, 1e-4, 1e-4, 1e-4);
+        configPtr->lambdas = Eigen::Vector4d(1e-7, 1e-7, 1e-7, 1e-7);
         
         physicsPtr->octreeVFEM.genConstraintWm(configPtr->modelConstraints);
-        GNinvter.setConfigure(configPtr);
-        my_logger->info("GNinvter.iterationLoop()....反演...");
-        GNinvter.iterationLoop();//反演
+        geo_inversion.setConfigure(configPtr);
+        my_logger->info("geo_inversion.iterationLoop()....反演...");
+        geo_inversion.iterationLoop();//反演
 
-        GNinvter.log(spdlog::level::info, "outputmodel in {}...", outINVModcsvFile);
+        geo_inversion.log(spdlog::level::info, "outputmodel in {}...", outINVModcsvFile);
         physicsPtr->octreeVFEM.getModel(XOut);
         std::ofstream file2(outINVModcsvFile.c_str());
         modelComp.col(0) = XReal;
@@ -396,6 +397,9 @@ int main(int argc, char *argv[]){
                 physicsPtr->octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, "E:\\code_jintai\\VFEM\\tests\\mumps_ooc_tmpdir", "csave_restore");
             }else if (task == 2025061602) {//伴随正演
                 physicsPtr->octreeVFEM.genJacobi_WFEM(MPI_COMM_WORLD, "E:\\code_jintai\\VFEM\\tests\\mumps_ooc_tmpdir", "csave_restore");
+            }else if (task == 20260119) {//伴随正演
+                Eigen::VectorXcd residualErrorComplex, gradientMatrixComplex;
+                physicsPtr->octreeVFEM.genGradient_WFEM(residualErrorComplex, gradientMatrixComplex, MPI_COMM_WORLD, "./tempData", "mmap_files");
             }else{
                 continue;
             }//end if

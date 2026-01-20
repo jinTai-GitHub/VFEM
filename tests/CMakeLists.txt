@@ -67,6 +67,7 @@ set(CMAKE_Fortran_FLAGS "/Zi")
 set(SOURCE_FILES
     # "./modern_WFEM_inversion01.cpp"     # 替换为实际源文件名
     "./modern_WFEM_inversion2026.cpp"     # 替换为实际源文件名
+    "./modern_WFEM_inversion2026_LBFGS.cpp"
     # "./modern_WFEM_validity.cpp"     # 替换为实际源文件名
     # "./modern_AEM_validity.cpp"     # 替换为实际源文件名
     # "./modern_AEM_inversion01.cpp"     # 替换为实际源文件名

@@ -166,14 +166,14 @@ inline void PhysicsFDEM<Scalar>::computeGradient(const EigenDenseVector &residua
     Eigen::MatrixXcd matJacobiComplex;/*计算场值*/
     Eigen::MatrixXcd matJacobi_FEM, matJacobi_IE;
     switch (workType){
-        case 0:/*AEM*/
-            /*航空电磁法要求解的右端项太多了,和计算雅可比矩阵差不了多少*/
-            PhysicsFDEM<Scalar>::EigenDenseMatrix jacobiAEM;
-            computeJacobian(jacobiAEM);
-            /*计算梯度*/
-            gradientOut = jacobiAEM.adjoint() * residual;/*adjoint()为转置共轭*/
-            break;
-        case 1:/*WFEM*/
+        case 0:/*AEM*/{
+                /*航空电磁法要求解的右端项太多了,和计算雅可比矩阵差不了多少*/
+                PhysicsFDEM<Scalar>::EigenDenseMatrix jacobiAEM;
+                computeJacobian(jacobiAEM);
+                /*计算梯度*/
+                gradientOut = jacobiAEM.adjoint() * residual;/*adjoint()为转置共轭*/
+                break;
+        }case 1:{/*WFEM*/
             /*如果是广域电磁法，通常只有一两个源，那么求解雅可比矩阵就很划不来了,直接把残差带进去算梯度更好*/
             Eigen::VectorXcd residualErrorComplex(residual.size()/2);
             residualErrorComplex.real() = residual.segment(0, residual.size()/2);
@@ -183,21 +183,20 @@ inline void PhysicsFDEM<Scalar>::computeGradient(const EigenDenseVector &residua
             octreeVFEM.genGradient_WFEM(residualErrorComplex, gradientMatrixComplex, MPI_COMM_WORLD, "./tempData", "mmap_files");
             /*需要修正为f(x)对lnEC的偏导数, J2.H @ J1.H @R */
             vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
-            /*计算雅可比矩阵对数电导率的偏导数*/
-            matJacobiComplex.noalias() = vec_EC_partial_lnEC.asDiagonal().adjoint() * gradientMatrixComplex;
+            /*计算雅可比矩阵对数电导率的偏导数,Eigen3 对角视图没有adjoint,所以先取.H转置*/
+            matJacobiComplex.noalias() = vec_EC_partial_lnEC.adjoint().asDiagonal() * gradientMatrixComplex;
             gradientOut.resize(matJacobiComplex.size() * 2);
             gradientOut.segment(       0, matJacobiComplex.size()) = matJacobiComplex.real();
             gradientOut.segment(matJacobiComplex.size(), matJacobiComplex.size()) = matJacobiComplex.imag();
             break;
-        default:
-            log(spdlog::level::err, "workType is not defined!");
-            break;
+        }default:
+            {log(spdlog::level::err, "workType is not defined!");
+            break;}
     }
-
     return;
 }
 
-
+template <GeophysicsInversion::InversionScalar Scalar>
 inline void RegularizationFDEM<Scalar>::initialize(std::shared_ptr<GeophysicsInversion::InversionConfig<Scalar>>& config, const RegularizationFDEM<Scalar>::EigenDenseMatrix &jacobian)
 {
     /*计算雅可比矩阵的F范数*/

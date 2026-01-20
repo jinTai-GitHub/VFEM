@@ -2918,62 +2918,61 @@ void OctreeVFEMmpi::genGradient_WFEM(Eigen::VectorXcd &residualError, Eigen::Vec
     /*并行计算伴随正演*/
     int LOOPS, LtROWS, LtCOLS, COLS_THIS_LOOP, once_eval_cols=size;
     double frequency;
-    Eigen::MatrixXcd matVt_cols,matLWFEM_transpose; /*每次mpi求解出来的多列Vt_cols  A @ Vt = Lt */
-    Eigen::MatrixXcd EsEp_sum(this->zipSize,1), LtR(this->zipSize,1); /* EpEs 的和 */
+    Eigen::MatrixXcd matVt_cols, matLWFEM_dense, matLWFEM_adjoint; /*每次mpi求解出来的多列Vt_cols  A @ Vt = Lt */
+    Eigen::MatrixXcd EsEp_sum(this->zipSize,1), A_Lt_Res(this->zipSize,1); /* EpEs 的和 */
     Eigen::SparseMatrix<COMPLEX128_t> matLWFEM;
     for (int idFreq = 0; idFreq < freqsSize; idFreq++){
         /*  获取插值矩阵L，以及一些相关信息  */
-        if (rank==0) {
-            this->logger->trace("eval adjoint for freq_indice:{}...", idFreq);
+        if (rank==mpiBcastRoot) {
+            if(isOutPutLog) this->logger->trace("eval adjoint for freq_indice:{}...", idFreq);
             if(isOutPutLog) this->logger->trace("evalMatrixL_WFEM...");
             /*不在之前保存 matLWFEM ，重新算一下吧，应该计算量不大的*/
+            frequency = this->freqsWFEM[idFreq];
             this->evalMatrixL_WFEM(matLWFEM, this->matLLocWFEM, this->matLfreqWFEM.col(idFreq));
             /*统计计算列数量， WFEM_L.t.cols()*/
-            matLWFEM_transpose = (matLWFEM*this->constrainMatrix).transpose();
+            matLWFEM_dense = matLWFEM*this->constrainMatrix;
+            matLWFEM_adjoint = matLWFEM_dense.adjoint();
             EsEp_sum = this->matRhsWFEM.col(idFreq)+ this->constrainMatrix.transpose()*this->matPrimaryFieldWFEM.col(idFreq);
         }
 
         /*初始化mumps求解器*/
-        if (rank==0&& isOutPutLog) this->logger->info("并行初始化mumps求解器...");
+        if (rank==mpiBcastRoot&& isOutPutLog) this->logger->info("并行初始化mumps求解器...");
         MUMPSpp::ParallelMumpsSolver<COMPLEX128_t> mumpsPPSolver(comm); 
         mumpsPPSolver.set_logger(this->logger);
 
         /*根据当前的频率id,计算出路径， load state from save_dir and prefix*/
         std::filesystem::path save_root_dir(save_dir);
         std::filesystem::path save_freq_dir = save_root_dir / ("freqIndice_" + std::to_string(idFreq));
-        if (rank==0&& isOutPutLog) this->logger->trace("从路径恢复MUMPS 的 LU 信息: {}", save_freq_dir.string());
+        if (rank==mpiBcastRoot&& isOutPutLog) this->logger->trace("从路径恢复MUMPS 的 LU 信息: {}", save_freq_dir.string());
         mumpsPPSolver.restoreState(save_freq_dir.string(), save_prefix);
 
         /*求解右端项 L.T, 子节点简单，摆在前面*/
-        if (rank!=0){
-            /*每个频率只需要求解一次右端项*/
-            bool isSolveSuccess = mumpsPPSolver.solve(); //mpi并行求解
-            MPI_Bcast(EsEp_sum.data(), EsEp_sum.size(), complex_type, mpiBcastRoot, comm);
-            MPI_Bcast(LtR.data(), LtR.size(), complex_type, mpiBcastRoot, comm);
-        }else{    
+        if(isOutPutLog && rank==mpiBcastRoot) this->logger->info("WFEM伴随正演: frequency:{:.2f}", frequency);
+        if(rank==mpiBcastRoot){
             /*每个频率只需要求解一次右端项, 有段项是插值矩阵和残差(观测二次场)的乘积*/
-            if(isOutPutLog) this->logger->info("伴随正演: frequency:{:.2f}", frequency);
-            LtR = matLWFEM_transpose * residualErrorMatrix.col(idFreq);/*shape: (Ne, Nd), (Nd, 1)=> (Ne, 1)*/
-            
+            /*shape: (Ne, Nd), (Nd, 1)=> (Ne, 1)*/
+            /* 这里，计算 R.H @ L, 然后拿去解 Ax = (R.H @ L).T */
+            A_Lt_Res = (residualErrorMatrix.col(idFreq).adjoint()*matLWFEM_dense).transpose();
             /*稠密输入输出*/
-            mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>(LtR.data(), LtR.rows(), 1)); 
-            bool isSolveSuccess = mumpsPPSolver.solve();//mpi并行求解
-            if (!isSolveSuccess) this->logger->error("WFEM solve failed");
-            assert(isSolveSuccess && "WFEM solve failed");
-
-            /*把EpEs 和 LtR 发广播*/
-            MPI_Bcast(EsEp_sum.data(), EsEp_sum.size(), complex_type, mpiBcastRoot, comm);
-            MPI_Bcast(LtR.data(), LtR.size(), complex_type, mpiBcastRoot, comm);
+            mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>(A_Lt_Res.data(), A_Lt_Res.rows(), 1)); 
         }
 
+        bool isSolveSuccess = mumpsPPSolver.solve();//mpi并行求解
+        if (!isSolveSuccess && rank==mpiBcastRoot) {
+            this->logger->error("WFEM solve failed");
+            assert(isSolveSuccess && "WFEM solve failed");
+        }
         /*计算梯度
         重新利用evalDistributedJacobian, 它的本质是计算  Vt @ CMCt @ EpEs,
-        我们现在的目的是计算 EpEs.T @ CMCt.T @ V, 也就是 (Vt @ CMCt @ EpEs).T,
-        这里, 把 LtR 当作 Vt 传入, EsEp 正常传入即可. 返回的 gradient_row_onHost 就是 gradient.T.是一个行向量
+        我们现在的目的是计算 EpEs.T @ CMCt.T @ A_Lt_Res, 也就是 (A_Lt_Res.T @ CMCt @ EpEs).T,
+        这里, 把 A_Lt_Res 当作 Vt 传入, EsEp 正常传入即可. 返回的 gradient_row_onHost 就是 gradient.T.是一个行向量
         */
+        MPI_Bcast(EsEp_sum.data(), EsEp_sum.size(), complex_type, mpiBcastRoot, comm);
+        MPI_Bcast(A_Lt_Res.data(), A_Lt_Res.size(), complex_type, mpiBcastRoot, comm);
+        MPI_Bcast(&frequency, 1, MPI_DOUBLE, mpiBcastRoot, comm);
         Eigen::MatrixXcd gradient_row_onHost;
-        evalDistributedJacobian(gradient_row_onHost, LtR, comm, frequency, EsEp_sum, 1);
-        outGradient += gradient_row_onHost.transpose();
+        evalDistributedJacobian(gradient_row_onHost, A_Lt_Res, comm, frequency, EsEp_sum  , 1);
+        if (rank==0) outGradient += gradient_row_onHost.transpose();
         /*本频率，正演,伴随应该都求过了，可以把文件删除了应该*/
         mumpsPPSolver.removeState();
     }//endfor freqs
@@ -3183,13 +3182,33 @@ void OctreeVFEMmpi::genDistributedMats_CMCt(const MPI_Comm &comm)
         this->mats_CMCt.push_back(mat_CMCt);
         myCellID++;
     }
-    if(size<5){
-        this->logger->info("genCMCt, rank: {}, myCell_start: {}, myBlockSize: {}, myCell_end: {}, total:{}", rank, myCell_start, myBlockSize, myCell_start + myBlockSize - 1, this->modelSize);
-    }
 }
 void OctreeVFEMmpi::evalDistributedJacobian(Eigen::MatrixXcd& jacobian_Hostout, const Eigen::MatrixXcd &matVt_cols, const MPI_Comm &comm, const double &frequency, const Eigen::MatrixXcd &Ep_plus_Es, const int& workType){
     /*计算雅可比矩阵的多行，在各个节点上分别计算，然后汇总到主节点
-    首先，雅可比矩阵是 jacobi = V @ (pApx + pBpx)
+    计算的步骤是 out = -jw L @ A^-1 @ pM/px @ (Es+Ep)
+    分成三个部分 out = blockA @ blockB @ blockC
+    处理方式是对 pM/pxi, mpi并行处理，每个节点计算一部分行, 最后out 是 Ncell * EsEp.cols() 的矩阵
+    输入：
+    matVt_cols = blockA.T 是矩阵 A^-1 @ L, 输入是第一部分的转置. 应该是Nedge * NdataBlock的矩阵
+    Ep_plus_Es: blockC 是 (Es+Ep), 输入是第三部分，应该是 Nedge * NdataBlock的矩阵
+
+    输出：
+    jacobian_Hostout: out. 应该是一个多列的矩阵, NdataBlock * Ncell
+
+    而对于WFEM, 用这个可以用来计算梯度而不是雅可比矩阵。
+    J = -jw L @ A^-1 @ pM/px @ (Es+Ep), 其中(Es+Ep)是一个列向量.
+    out = gradient = J.H @Residual, 其中Residual 是残差.
+    那么:
+    gradient = -jw * (Es+Ep).H @ pM/px.H @ A^-1.H @ L.H @ Residual
+    分为三个板块：
+    gradient = blockA.H @ blockB.H @ blockC.H @ Residual
+    输入:
+    matVt_cols: blockA = Es+Ep, 输入是Es+Ep, 应该是一个列向量, Nedges * 1
+    Ep_plus_Es: blockC = blockC.H @ Residual = A^-1.H @ L.H @ Residual = A^-1 @L.T @ Residual, 
+                输入是A^-1 @L.T @ Residual, 也就是把RHS= L.T@Resdiual 拿去求解 Ax=RHS 的结果,
+                应该是一个列向量, Nedges * 1
+    输出:
+    jacobian_Hostout: 应该是一个行向量： NdataBlock(==1) * Ncell
     */
     if (Ep_plus_Es.rows() != matVt_cols.rows()) {
         this->logger->error("matVt_cols.rows() != Ep_plus_Es.rows()");

@@ -283,14 +283,13 @@ int main(int argc, char *argv[]){
         smoothRegPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
 
         //生成反演策略
-        GeophysicsInversion::GaussNewtonInverter<double> GNinvter(physicsPtr, smoothRegPtr);
-        GNinvter.set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
+        GeophysicsInversion::GaussNewtonInverter<double> geo_inversion(physicsPtr, smoothRegPtr);
+        geo_inversion.set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
 
         //读取数据
-        GNinvter.log(spdlog::level::info, "readObsData and sourceInfo...");
+        geo_inversion.log(spdlog::level::info, "readObsData and sourceInfo...");
         physicsPtr->octreeVFEM.read_yObs_WFEM(physicsPtr->octreeVFEM.yObs, outObsDataFile);//读取一些信息
 
-        
         //暂停
         physicsPtr->octreeVFEM.write_PrimaryField_WFEM(outEp_INV_File);
         physicsPtr->octreeVFEM.logger->info("read_PrimaryField_WFEM...");
@@ -367,11 +366,11 @@ int main(int argc, char *argv[]){
         // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_y);
         // configPtr->modelConstraints.push_back(physicsPtr->octreeVFEM.matWm_diff1_z);
         physicsPtr->octreeVFEM.genConstraintWm(configPtr->modelConstraints);
-        GNinvter.setConfigure(configPtr);
-        my_logger->info("GNinvter.iterationLoop()....反演...");
-        GNinvter.iterationLoop();//反演
+        geo_inversion.setConfigure(configPtr);
+        my_logger->info("geo_inversion.iterationLoop()....反演...");
+        geo_inversion.iterationLoop();//反演
 
-        GNinvter.log(spdlog::level::info, "outputmodel in {}...", outINVModcsvFile);
+        geo_inversion.log(spdlog::level::info, "outputmodel in {}...", outINVModcsvFile);
         physicsPtr->octreeVFEM.getModel(XOut);
         std::ofstream file2(outINVModcsvFile.c_str());
         modelComp.col(0) = XReal;
