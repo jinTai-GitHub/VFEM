@@ -35,7 +35,7 @@ public:
     RegularizationFDEM(){};
     /*初始化正则化因子*/
     void initialize(std::shared_ptr<GeophysicsInversion::InversionConfig<Scalar>>& config, const EigenDenseMatrix& jacobian) override;
-
+    void initialize(std::shared_ptr<GeophysicsInversion::InversionConfig<Scalar>>& config, const EigenDenseVector& gradientData, const EigenDenseVector& xCurrent) override;
     /*更新正则化参数*/
     void updateParameters(std::shared_ptr<GeophysicsInversion::InversionConfig<Scalar>>& config, const EigenDenseVector& gradient, Scalar stepSize) override;
 
@@ -185,9 +185,8 @@ inline void PhysicsFDEM<Scalar>::computeGradient(const EigenDenseVector &residua
             vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
             /*计算雅可比矩阵对数电导率的偏导数,Eigen3 对角视图没有adjoint,所以先取.H转置*/
             matJacobiComplex.noalias() = vec_EC_partial_lnEC.adjoint().asDiagonal() * gradientMatrixComplex;
-            gradientOut.resize(matJacobiComplex.size() * 2);
-            gradientOut.segment(       0, matJacobiComplex.size()) = matJacobiComplex.real();
-            gradientOut.segment(matJacobiComplex.size(), matJacobiComplex.size()) = matJacobiComplex.imag();
+            /* JComplex.H @ Residual 只含实部，不含虚部*/
+            gradientOut = matJacobiComplex.real();
             break;
         }default:
             {log(spdlog::level::err, "workType is not defined!");
@@ -207,6 +206,22 @@ inline void RegularizationFDEM<Scalar>::initialize(std::shared_ptr<GeophysicsInv
         /*好像WFEM的初始设置为0.01 倍效果还行， AEM不知道*/
         config->lambdas[idx] = 0.01*config->lambdas[idx]*(Fnorm_jacobi/modelConstraint.norm());
         log(spdlog::level::info, "初始化正则因子: lambda_{} = {:.6e}, Fnorm_jacobi = {:.6e}, F_Wm={:.6e}", idx, config->lambdas[idx], Fnorm_jacobi, modelConstraint.norm());
+        idx++;
+    }
+    return;
+}
+
+template <GeophysicsInversion::InversionScalar Scalar>
+inline void RegularizationFDEM<Scalar>::initialize(std::shared_ptr<GeophysicsInversion::InversionConfig<Scalar>> &config, const EigenDenseVector &gradientData, const RegularizationFDEM<Scalar>::EigenDenseVector &xCurrent)
+{
+    /*初始化正则化参数, 根据输入的数据拟合项梯度，和模型约束项的梯度*/
+    Scalar d_norm = gradientData.norm();
+    int idx=0;
+    /*计算正则化参数 与config中每个模型梯度范数 的比值*/
+    for (auto &modelConstraint : config->modelConstraints){  
+        Scalar m_norm = this->computeGradient( config, xCurrent ).norm();
+        config->lambdas[idx] = config->lambdas[idx]*(d_norm/m_norm);
+        log(spdlog::level::info, "初始化正则因子: lambda_{} = {:.6e}, data_norm = {:.6e}, model_norm={:.6e}", idx, config->lambdas[idx], d_norm, m_norm);
         idx++;
     }
     return;

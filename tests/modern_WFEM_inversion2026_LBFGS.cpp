@@ -16,8 +16,8 @@
 
 void genReces(Eigen::MatrixXd& locs){
     // 生成接收点位置
-    int nPtx = 11, nPty = 11;
-    double dx = 300.0, dy=300.0;
+    int nPtx = 21, nPty = 21;
+    double dx = 150.0, dy=150.0;
     locs.resize(3, nPtx*nPty);
     locs.setZero();
     for (int i = 0; i < nPtx; ++i) {
@@ -85,8 +85,8 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     };
 
     octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.01, terrin, 7, funTerrin);
-    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)6, 0.1, anomaly, 6, funAnomaly, 6);
-    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)6, 0.1, anomalyB, 6, funAnomalyB, 6);
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)7, 0.1, anomaly, 6, funAnomaly, 7);
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)7, 0.1, anomalyB, 6, funAnomalyB, 7);
 
     Eigen::MatrixXd locs;
     genReces(locs);
@@ -96,7 +96,7 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     octree.subdivideByECcheck(1e-2, maxDepth, minDepth);
     octree.subdivideBalanced();
     auto layerModEC = [&terrin, &anomaly, &anomalyB](double x,double y,double z) -> double {
-        if (x>anomalyB[0] && x<anomalyB[1] && y>anomalyB[2] && y<anomalyB[3] && z>anomalyB[4] && z<anomalyB[5]) return 0.1;
+        if (x>anomalyB[0] && x<anomalyB[1] && y>anomalyB[2] && y<anomalyB[3] && z>anomalyB[4] && z<anomalyB[5]) return 0.001;
         if (x>anomaly[0] && x<anomaly[1] && y>anomaly[2] && y<anomaly[3] && z>anomaly[4] && z<anomaly[5]) return 0.1;
         if (z>terrin[4] && z<terrin[5]) return 0.01;
         return 1e-6;
@@ -108,9 +108,11 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 template <GeophysicsInversion::InversionScalar Scalar>
 void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    int nFreqs = 1, nPts;/*改了频率要改这里*/
+    int nFreqs = 14, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs <<  10;
+    freqs <<  1, 2, 4, 8,
+            16, 32, 64, 128,
+            256, 512, 1024, 2048, 4096, 8192;
     // for (int i = 0; i < nFreqs; ++i) {
     //     freqs(i) = 1<<i;
     // }
@@ -119,7 +121,7 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     nPts = locs.cols();
     Eigen::MatrixXi receFieldsInd(6, nPts);
     receFieldsInd.setZero();
-    receFieldsInd(Eigen::seqN(0,2), Eigen::all).setOnes(); /*Ex,Ey, Hx, Hy*/
+    receFieldsInd(Eigen::seqN(0,1), Eigen::all).setOnes(); /*Ex,Ey, Hx, Hy*/
 
     octree.setReceLocsWFEM(locs, receFieldsInd);
     octree.setFreqsWFEM(freqs);
@@ -137,7 +139,7 @@ int main(int argc, char *argv[]){
 
     //初始化log
     // 创建一个控制台输出目标 #include "spdlog/sinks/stdout_color_sinks.h"
-    auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>("logs/mpiOctree_WFEM_inversion.log", true);
+    auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>("logs/mpiOctree_WFEM_GN_14F_inversion.log", true);
     // 创建一个控制台输出目标 #include "spdlog/sinks/stdout_color_sinks.h"
     auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
     // 创建一个日志记录器，将文件输出目标和控制台输出目标都传递给它
@@ -200,7 +202,7 @@ int main(int argc, char *argv[]){
     physicsPtr->setWorkType(1);//设置工作模式，0：AEM，1：WFEM
     //init_Grid
 
-    double mayMods[6] = {-20, 20, -20, 20, 512-50, 512+50-1};
+    double mayMods[6] = {-768, 768, -768, 768, 512-400, 512+500-1};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;
@@ -285,8 +287,9 @@ int main(int argc, char *argv[]){
         smoothRegPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
 
         //生成反演策略
-        GeophysicsInversion::LBFGS<double> geo_inversion(physicsPtr, smoothRegPtr);geo_inversion.memorySize = 20;
-        // GeophysicsInversion::GaussNewtonInverter<double> geo_inversion(physicsPtr, smoothRegPtr);
+        // GeophysicsInversion::LBFGS<double> geo_inversion(physicsPtr, smoothRegPtr);
+        // geo_inversion.memorySize = 20;
+        GeophysicsInversion::GaussNewtonInverter<double> geo_inversion(physicsPtr, smoothRegPtr);
         geo_inversion.set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
         
 
@@ -322,7 +325,7 @@ int main(int argc, char *argv[]){
         XRef  = 0.01*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置参考模型,
         XInit = 0.015*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
         physicsPtr->octreeVFEM.getModel(XReal);
-        
+        // XInit = XReal*1.1;
         // XInit.coeffRef(0) += 1e-5*XInit.coeff(0);
         // XInit.noalias() = 0.2*XReal+0.8*XRef;
         // XRef.noalias() = 0.8*XReal+0.1*XRef;
@@ -358,7 +361,7 @@ int main(int argc, char *argv[]){
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
-        configPtr->lambdas = Eigen::Vector4d(1e-7, 1e-7, 1e-7, 1e-7);
+        configPtr->lambdas = Eigen::Vector4d(1e-15, 1e-15, 1e-15, 1e-15);
         
         physicsPtr->octreeVFEM.genConstraintWm(configPtr->modelConstraints);
         geo_inversion.setConfigure(configPtr);

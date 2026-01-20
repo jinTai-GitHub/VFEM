@@ -7,6 +7,7 @@
 #include <vector>
 #include <functional>
 #include <numbers> //c++20 pi
+#include <algorithm> //std::max
 
 #include "LoggerSpdlog.h"
 
@@ -70,6 +71,7 @@ template <InversionScalar Scalar>
 class IRegularizationStrategy: public logsNS::Logger {
 public:
     virtual void initialize(std::shared_ptr<InversionConfig<Scalar>>& config, const EigenDenseMatrix<Scalar>& jacobian) = 0; //需要前置声明
+    virtual void initialize(std::shared_ptr<InversionConfig<Scalar>>& config, const EigenDenseVector<Scalar>& gradientData, const EigenDenseVector<Scalar>& xCurrent) =0;
     virtual void updateParameters(std::shared_ptr<InversionConfig<Scalar>>& config, const EigenDenseVector<Scalar>& gradient, Scalar stepSize) = 0;
     virtual Scalar computeObjective(const std::shared_ptr<InversionConfig<Scalar>>& config, const EigenDenseVector<Scalar>& xCurrent) = 0;
     virtual EigenDenseVector<Scalar> computeGradient(const std::shared_ptr<InversionConfig<Scalar>>& config, const EigenDenseVector<Scalar>& xCurrent) = 0;
@@ -216,8 +218,17 @@ namespace Utils {
         Scalar maxAngleDeviation = 0.5*3.141592653589793 - 1e-3);
 
     template <InversionScalar Scalar>
-    auto calculateAngleCos(const EigenDenseVector<Scalar>& a, const EigenDenseVector<Scalar>& b
-    );
+    auto calculateAngleCos(const EigenDenseVector<Scalar>& a, const EigenDenseVector<Scalar>& b);
+
+    template <InversionScalar Scalar>
+    Scalar adaptive_initial_step(
+        std::vector<Scalar> &candidateSteps,
+        const EigenDenseVector<Scalar> &currentX, 
+        const EigenDenseVector<Scalar> &Dx, 
+        const EigenDenseVector<Scalar> &gradient,
+        const std::vector<EigenDenseVector<Scalar>> &s_list, 
+        const std::vector<EigenDenseVector<Scalar>> &y_list, 
+        const Scalar previousStepSize=1.0);
 } // namespace Utils
 
 // 实现细节...
@@ -260,6 +271,103 @@ inline auto Utils::calculateAngleCos(const EigenDenseVector<Scalar>& a, const Ei
             return 0.0; // 零向量与任何向量的夹角都是 0
         }
     return std::abs(inner_product) / (norm_a * norm_b); // 计算夹角的余弦值（取绝对值）
+}
+
+template <InversionScalar Scalar>
+Scalar Utils::adaptive_initial_step(std::vector<Scalar> &candidateSteps,const EigenDenseVector<Scalar> &currentX, const EigenDenseVector<Scalar> &Dx, const EigenDenseVector<Scalar> &gradient,const std::vector<EigenDenseVector<Scalar>> &s_list, const std::vector<EigenDenseVector<Scalar>> &y_list, const Scalar previousStepSize)
+{
+    /*自适应初始步长选择策略
+    参数：
+    currentX: 当前模型
+    Dx: 模型更新方向
+    gradient: 目标函数梯度
+    s: 上一次的模型变化量 x_{k} - x_{k-1}
+    y: 上一次的梯度变化量 g_{k} - g_{k-1}
+    previousStepSize: 上一次的步长
+
+    返回值：
+    新的初始化步长
+    */
+    candidateSteps.clear();
+    /* 0. 基于上一次的步长（连续性假设）,稍微放大 */
+    if (previousStepSize > std::numeric_limits<Scalar>::epsilon()){
+        candidateSteps.push_back(previousStepSize*1.1);
+    }
+
+    /* 1. 基于梯度下降的最优理论步长（用于最速下降法）
+    最速下降法，步长 = (g^T g) / (g^T H g)
+    这里近似用 ||g||^2 / ||Dx||^2 作为步长估计
+    */
+    Scalar dxnorm = Dx.norm(), gnorm = gradient.norm();
+    if (dxnorm > std::numeric_limits<Scalar>::epsilon()) {
+        Scalar step_sd = (gnorm * gnorm) / (dxnorm * dxnorm);
+        candidateSteps.push_back(step_sd);
+    }
+
+    /* 2 BB 步长 Barzilai-Borwein*/
+    if (s_list.size() > 0 && y_list.size() > 0) {
+        const EigenDenseVector<Scalar>& s = s_list.back();
+        const EigenDenseVector<Scalar>& y = y_list.back();
+        Scalar sy = s.dot(y);
+        Scalar yy = y.dot(y);
+        Scalar ss = s.dot(s);
+        /* 2. 两种BB步长 */
+        if (sy > std::numeric_limits<Scalar>::epsilon()) {
+            Scalar step_BB1 = ss / sy;
+            candidateSteps.push_back(step_BB1);
+        }
+        if (yy > std::numeric_limits<Scalar>::epsilon()) {
+            Scalar step_BB2 = sy / yy;
+            candidateSteps.push_back(step_BB2);
+        }
+    }
+
+    /* 3. 基于信赖域的启发式步长, 假设参数变化不超过某个阈值*/
+    Scalar trustRegionRadius = 0.1; // 可以根据需要调整
+    if (Dx.norm() > std::numeric_limits<Scalar>::epsilon()) {
+        Scalar step_trust = trustRegionRadius / Dx.norm();
+        candidateSteps.push_back(step_trust);
+    }
+
+    /* 4. 基于函数值变化的启发式步长 
+    二次模型估计，f(x+a*dx) = f(x)+ a*g^T*dx + 0.5*a^2*dx^T*H*dx
+    取导数并令其为0，得到 a = - (g^T*dx) / (dx^T*H*dx)
+    这里近似用 - (g^T*dx) / ||dx||^2 作为步长估计
+    */
+    if (gradient.dot(Dx) < -std::numeric_limits<Scalar>::epsilon()) {
+        Scalar step_fval = - (gradient.dot(Dx)) / (dxnorm * dxnorm);
+        candidateSteps.push_back(step_fval);
+    }
+    
+    /*
+    选择所有候选步长中的中位数作为最终的初始步长，避免极端值影响
+    */
+    if (!candidateSteps.empty()) {
+        /*取正数值*/
+        std::vector<Scalar> positiveSteps;
+        for (const auto& step : candidateSteps) {
+            if (step > std::numeric_limits<Scalar>::epsilon()) {
+                positiveSteps.push_back(step);
+            }
+        }
+        /*若所有候选步长都为非正数，则返回1.0*/
+        if (positiveSteps.empty()) {
+            return Scalar(1.0);
+        }
+        /*若所有候选步长都为正数，则取中位数*/
+        std::sort(positiveSteps.begin(), positiveSteps.end());
+        size_t midIndex = positiveSteps.size() / 2;
+        if (positiveSteps.size() % 2 == 0) {
+            return  std::exp((std::log(positiveSteps[midIndex - 1]) + std::log(positiveSteps[midIndex])) / 2.0);
+        } else {
+            return positiveSteps[midIndex];
+        }
+        /* 限制其范围 */
+        Scalar minStep = 1e-6;
+        Scalar maxStep = 1e6;
+        return (std::max)(minStep, (std::min)(maxStep, positiveSteps[midIndex]));
+    }
+    return Scalar(1.0);
 }
 
 //--------------------------
@@ -756,20 +864,25 @@ inline void LBFGS<Scalar>::iterationLoop()
         }
 
         /*计算预测值,计算总梯度*/
-        if (iter == 0){
+        log(spdlog::level::info, "计算预测值,计算总梯度");
+        if (iter == 0 || !result_.linearSearchSuccess){
             /*初始迭代，计算预测值和梯度*/
             this->operator()(result_.currentModel);
             result_.currentPreds = result_.tempPreds_forLinearSearch;
             this->computeGradient(result_.currentGradient);
+            reguStrategy_->initialize(config_, result_.currentGradient, result_.currentModel);
         }else{
             /*非初始迭代，应该已经计算过了, 获取目标函数值和预测值, 
-            这里tempGradient_forLinearSearch 只保存了数据拟合项的梯度，模型拟合项的梯度会随着正则化参数变化而变化，
+            这里tempGradient_forLinearSearch 只保存了数据拟合项的梯度，
+            模型拟合项的梯度会随着正则化参数变化而变化，
             需要补全*/
-            result_.currentPreds = result_.tempPreds_forLinearSearch;
+            result_.currentPreds    = result_.tempPreds_forLinearSearch;
             result_.currentGradient = result_.tempGradient_forLinearSearch;
-            result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);
+            auto reguGrad = reguStrategy_->computeGradient(config_, result_.currentModel);
+            result_.currentGradient += reguGrad;
         }
 
+        log(spdlog::level::info, "计算残差");
         /*计算残差*/
         result_.currentResidual = result_.currentPreds - config_->observations; 
         /*计算目标函数值各个拟合项*/
@@ -781,6 +894,7 @@ inline void LBFGS<Scalar>::iterationLoop()
         result_.currentRMS = std::sqrt((config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size());
         
         /*更新历史记录*/
+        log(spdlog::level::info, "记录反演参数,保存模型...");
         result_.model_History.push_back(result_.currentModel);
         result_.preds_History.push_back(result_.currentPreds);
         result_.phi_d_History.push_back(result_.current_phi_d);
@@ -788,6 +902,7 @@ inline void LBFGS<Scalar>::iterationLoop()
         result_.objective_History.push_back(result_.currentObjective);
         result_.RMS_History.push_back(result_.currentRMS);
         forwardModel_->saveModels(result_.model_History);//可以保存模型
+
 
         //收敛输出检查 callBack_logs
         for(int idIter = 0; idIter < result_.RMS_History.size(); idIter++){
@@ -807,12 +922,12 @@ inline void LBFGS<Scalar>::iterationLoop()
             log(spdlog::level::info, "Convergence not reached at iteration {}, RMS={:.6e}, RMS_threshold={:.3e}", iter, result_.currentRMS, 1.0+config_->RMS_threshold );
         }//end if 收敛测试
 
-#if true
+#if false
 /* 用差分法检查一下计算的梯度是否有问题*/
         log(spdlog::level::info, "用差分法检查一下计算的梯度是否有问题, 正式运行要删掉........");
         Eigen::Vector3d grad_diff, gradAdjoint, Fx;
         int modelID = 0;
-        Scalar delta_x = result_.currentModel[modelID] * 1e-5;
+        Scalar delta_x = result_.currentModel[modelID] * 1e-6;
         
         gradAdjoint[1] = result_.currentGradient[modelID];
         Fx[1] = result_.currentObjective;
@@ -838,11 +953,11 @@ inline void LBFGS<Scalar>::iterationLoop()
 #endif
 
         /*获取更新方向*/
-        log(spdlog::level::info, "计算更新方向 LBFGS_dx...");
+        log(spdlog::level::info, "计算更新方向 LBFGS_dx  : -grad.size:{},norm:{:.4e}", result_.currentGradient.size(), result_.currentGradient.norm());
         EigenDenseVector<Scalar> negaGradient = -result_.currentGradient;
         LBFGS_dx(this->_sList, this->_yList, negaGradient, result_.currentDx);
 
-        log(spdlog::level::info, "下降方向检查， chechk if the update direction is a descent direction");
+        log(spdlog::level::info, "下降方向检查是否是下降方向: grad.dot(dx) < 0 ?,dx.size:{}, dx.norm:{:.4e}",  result_.currentDx.size(),result_.currentDx.norm());
         if (!Utils::isDescentDirection(result_.currentGradient, result_.currentDx)) {
             log(spdlog::level::err, "The update direction is not a descent direction");
         }else{
@@ -851,9 +966,21 @@ inline void LBFGS<Scalar>::iterationLoop()
             log(spdlog::level::info, "gradient_step : {:.5e}, ang:{:.3e}, DxNorm:{:.5e}, gradNorm:{:.5e}, ", result_.gradient_step, angle, result_.currentDx.norm(), result_.currentGradient.norm());
         }
 
-        /*线搜索计算步长*/
-        log(spdlog::level::info, "计算更新步长 by GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch...");
-        stepInit=1.0; //初始步长为1.0
+        
+        
+        /*确定初始步长*/
+        log(spdlog::level::info, "计算初始步长 adaptive_initial_step...");
+        std::vector<Scalar> candidateSteps;
+        Utils::adaptive_initial_step(candidateSteps, result_.currentModel, result_.currentDx, result_.currentGradient,
+                    this->_sList, this->_yList, stepInit);
+        for (const auto& s : candidateSteps) log(spdlog::level::info, "候选初始步长: {:.6e}", s);
+        if(iter == 0) {
+            stepInit = 1e-2*result_.currentModel.norm()/result_.currentDx.norm(); //初始迭代，步长设置小一点
+        }
+        log(spdlog::level::info, "选择初始步长: {:.6e}...", stepInit);     
+        
+        /*确定初始步长*/
+        log(spdlog::level::info, "调用线搜索..., a*dx.norm():{:.6e}, X.norm():{:.6e}", stepInit*result_.currentDx.norm(), result_.currentModel.norm());
         result_.linearSearchSuccess = GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch(*this, linearSearchParam, result_.currentModel, result_.currentDx, config_->linearSearchStepMax, stepInit, config_->linearSearchStepExpand, result_.currentObjective, result_.currentGradient, result_.gradient_step, result_.nextModel, this->get_logger());
 
         /*移动到新点*/

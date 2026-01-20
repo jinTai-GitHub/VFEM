@@ -2886,7 +2886,7 @@ void OctreeVFEMmpi::genGradient_WFEM(Eigen::VectorXcd &residualError, Eigen::Vec
     MPI_Comm_size(comm, &size);
     bool isOutPutLog = false;
     if (rank==0) 
-        evalTimeInfoChrono("genGradient_WFEM_related to residualError");
+        evalTimeInfoChrono("genGradient_WFEM");
     //MPI通信类型
     MPI_Datatype complex_type;
     MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
@@ -2976,7 +2976,7 @@ void OctreeVFEMmpi::genGradient_WFEM(Eigen::VectorXcd &residualError, Eigen::Vec
         /*本频率，正演,伴随应该都求过了，可以把文件删除了应该*/
         mumpsPPSolver.removeState();
     }//endfor freqs
-    if (rank==0) this->logger->info("getJacobi_WFEM done in {:6.3f} s", evalTimeInfoChrono("getJacobi_WFEM")/1e6);
+    if (rank==0) this->logger->info("getGradient_WFEM done in {:6.3f} s", evalTimeInfoChrono("genGradient_WFEM")/1e6);
     return;
 }
 
