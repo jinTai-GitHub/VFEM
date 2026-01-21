@@ -164,9 +164,9 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     EigenDenseMatrix lowRankA = EigenDenseMatrix::Identity(matU_.cols(), matU_.cols())
     +matVt_*rhsAndU.block(0, rhs_.cols(), matU_.rows(), matU_.cols());
 
-    EigenDenseMatrix AH_RHS;
-    if (lowRankA.rowss()>=1000){
-        log(spdlog::level::info, "smwpp: lowRankA.rowss()>=2000, use Eigen::LLT 求解 问题 A.H *A = A.H *RHS");
+    EigenDenseMatrix AH_RHS,rhsX3;
+    if (lowRankA.rows()>=1000){
+        log(spdlog::level::info, "smwpp: lowRankA.rows()>=1000, use Eigen::LLT 求解 问题 A.H *A = A.H *RHS");
         /*求伪逆*/
         lowRankA = lowRankA.adjoint()*lowRankA;
         AH_RHS = lowRankA.adjoint()*matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols());
@@ -178,9 +178,9 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
         // log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.A.shape:({},{}), A.cond:{:.3e}, timeCost:{:.3f}", 
         // lowRankA.rows(), lowRankA.cols(), 1.0/lu.rcond(), evalTimeInfoChrono("smwpp: solve eq03 by Eigen.")/1e6);
     }else{
-        log(spdlog::level::info, "smwpp: lowRankA.rowss()<2000, use Eigen::PartialPivLU 求解 问题 A = RHS");
+        log(spdlog::level::info, "smwpp: lowRankA.rows()<1000, use Eigen::PartialPivLU 求解 问题 A = RHS");
         Eigen::PartialPivLU<EigenDenseMatrix> lu(lowRankA);
-        EigenDenseMatrix rhsX3 = lu.solve(matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols()));
+        rhsX3 = lu.solve(matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols()));
 
         // log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.A.shape:({},{}), A.cond:{:.3e}, timeCost:{:.3f}", 
         // lowRankA.rows(), lowRankA.cols(), 1.0/lu.rcond(), evalTimeInfoChrono("smwpp: solve eq03 by Eigen.")/1e6);
