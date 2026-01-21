@@ -139,7 +139,7 @@ int main(int argc, char *argv[]){
 
     //初始化log
     // 创建一个控制台输出目标 #include "spdlog/sinks/stdout_color_sinks.h"
-    auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>("logs/mpiOctree_WFEM_LBFGS_inversion.log", true);
+    auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>("logs/mpiOctree_WFEM_GN_inversion.log", true);
     // 创建一个控制台输出目标 #include "spdlog/sinks/stdout_color_sinks.h"
     auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
     // 创建一个日志记录器，将文件输出目标和控制台输出目标都传递给它
