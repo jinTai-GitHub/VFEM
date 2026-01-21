@@ -164,16 +164,16 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     EigenDenseMatrix lowRankA = EigenDenseMatrix::Identity(matU_.cols(), matU_.cols())
     +matVt_*rhsAndU.block(0, rhs_.cols(), matU_.rows(), matU_.cols());
 
-
+    EigenDenseMatrix AH_RHS;
     if (lowRankA.rowss()>=1000){
         log(spdlog::level::info, "smwpp: lowRankA.rowss()>=2000, use Eigen::LLT 求解 问题 A.H *A = A.H *RHS");
         /*求伪逆*/
         lowRankA = lowRankA.adjoint()*lowRankA;
-        EigenDenseMatrix AH_RHS = lowRankA.adjoint()*matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols());
+        AH_RHS = lowRankA.adjoint()*matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols());
 
         /*Cholecky 分解*/
         Eigen::LLT<Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic>> lu(AH_RHS);
-        EigenDenseVector rhsX3 = lu.solve(AH_RHS);
+        rhsX3 = lu.solve(AH_RHS);
 
         // log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.A.shape:({},{}), A.cond:{:.3e}, timeCost:{:.3f}", 
         // lowRankA.rows(), lowRankA.cols(), 1.0/lu.rcond(), evalTimeInfoChrono("smwpp: solve eq03 by Eigen.")/1e6);
