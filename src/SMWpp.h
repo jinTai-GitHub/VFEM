@@ -122,6 +122,9 @@ inline void ShermanMorrisonWoodburySolver<Scalar>::getSolution(EigenDenseVector 
 }
 
 template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::solveHost() {
+    typedef ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix EigenDenseMatrix;
+    typedef ShermanMorrisonWoodburySolver<Scalar>::EigenDenseVector EigenDenseVector;
+    
     assert(rank_ == 0 && "rank_ != 0 为主机节点, 不能调用solveHost, 而应该调用 solveWorker");
     assert(matU_.rows() == rhs_.rows() && "matU_.rows() != rhs_.rows()");
     assert(matU_.cols() == matVt_.rows() && "matU_.cols() != matVt_.rows()");
@@ -137,7 +140,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     mumpsSolverPtr_ = std::make_shared<MUMPSpp::ParallelMumpsSolver<Scalar>>(comm_, MUMPS_SYM_,MUMPS_PAR_);
     mumpsSolverPtr_->setLogger(this->logger_);
     //eq01 and eq02
-    ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix rhsAndU = ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix(rhs_.rows(), rhs_.cols() + matU_.cols());
+    EigenDenseMatrix rhsAndU = EigenDenseMatrix(rhs_.rows(), rhs_.cols() + matU_.cols());
     rhsAndU << rhs_, matU_;
     mumpsSolverPtr_->setMatrix(matA_);
     mumpsSolverPtr_->analyzeAndFactorize();
@@ -148,22 +151,42 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     for (int i = 0; i < groupsNum; i++) {//求解
         nCols = (i<(groupsNum-1)) ? size_ : rhsAndU.cols() - i * size_;
         if(isOutPutLog) log(spdlog::level::info,"smwpp: solve eq01 & eq02,   total cols:{}, groupsNum:{}/{}, cols:{}", rhsAndU.cols(), i+1,  groupsNum, nCols);
-        mumpsSolverPtr_->setRhs(Eigen::Map<ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix>(rhsAndU.data()+i*size_*rhsAndU.rows(), rhsAndU.rows(), nCols));
+        mumpsSolverPtr_->setRhs(Eigen::Map<EigenDenseMatrix>(rhsAndU.data()+i*size_*rhsAndU.rows(), rhsAndU.rows(), nCols));
         bool isAllRight = mumpsSolverPtr_->solve();
         if(!isAllRight) log(spdlog::level::err, "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
         assert(isAllRight && "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
     }
     mumpsSolverPtr_.reset();//重置指针，重要，因为别的节点计算完成就退出删除了
     //eq03
-    log(spdlog::level::info, "smwpp: 开始计算 eq03 invertAbleEq3MatA by Eigen...");
+    log(spdlog::level::info, "smwpp: 开始计算 eq03 lowRankA by Eigen...");
     evalTimeInfoChrono("smwpp: solve eq03 by Eigen.");
-    /*matA_eq3 = I + Vt*RHS2*/
-    ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix invertAbleEq3MatA = ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix::Identity(matU_.cols(), matU_.cols())
+    /* 初始化低阶矩阵 lowRankA = I + Vt*RHS2*/
+    EigenDenseMatrix lowRankA = EigenDenseMatrix::Identity(matU_.cols(), matU_.cols())
     +matVt_*rhsAndU.block(0, rhs_.cols(), matU_.rows(), matU_.cols());
-    Eigen::PartialPivLU<ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix> lu(invertAbleEq3MatA);
-    ShermanMorrisonWoodburySolver<Scalar>::EigenDenseMatrix rhsX3 = lu.solve(matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols()));
-    log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.A.shape:({},{}), A.cond:{:.3e}, timeCost:{:.3f}", 
-        invertAbleEq3MatA.rows(), invertAbleEq3MatA.cols(), 1.0/lu.rcond(), evalTimeInfoChrono("smwpp: solve eq03 by Eigen.")/1e6);
+
+
+    if (lowRankA.rowss()>=1000){
+        log(spdlog::level::info, "smwpp: lowRankA.rowss()>=2000, use Eigen::LLT 求解 问题 A.H *A = A.H *RHS");
+        /*求伪逆*/
+        lowRankA = lowRankA.adjoint()*lowRankA;
+        EigenDenseMatrix AH_RHS = lowRankA.adjoint()*matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols());
+
+        /*Cholecky 分解*/
+        Eigen::LLT<Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic>> lu(AH_RHS);
+        EigenDenseVector rhsX3 = lu.solve(AH_RHS);
+
+        // log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.A.shape:({},{}), A.cond:{:.3e}, timeCost:{:.3f}", 
+        // lowRankA.rows(), lowRankA.cols(), 1.0/lu.rcond(), evalTimeInfoChrono("smwpp: solve eq03 by Eigen.")/1e6);
+    }else{
+        log(spdlog::level::info, "smwpp: lowRankA.rowss()<2000, use Eigen::PartialPivLU 求解 问题 A = RHS");
+        Eigen::PartialPivLU<EigenDenseMatrix> lu(lowRankA);
+        EigenDenseMatrix rhsX3 = lu.solve(matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols()));
+
+        // log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.A.shape:({},{}), A.cond:{:.3e}, timeCost:{:.3f}", 
+        // lowRankA.rows(), lowRankA.cols(), 1.0/lu.rcond(), evalTimeInfoChrono("smwpp: solve eq03 by Eigen.")/1e6);
+    }
+    log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.A.shape:({},{}), timeCost:{:.3f}", 
+        lowRankA.rows(), lowRankA.cols(), evalTimeInfoChrono("smwpp: solve eq03 by Eigen.")/1e6);
     // solution = vecX1 - matX2*vecX3
     solution_ = rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols()) - rhsAndU.block(0, rhs_.cols(), matU_.rows(), matU_.cols())*rhsX3;
 }

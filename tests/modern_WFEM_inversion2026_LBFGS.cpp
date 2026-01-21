@@ -287,9 +287,9 @@ int main(int argc, char *argv[]){
         smoothRegPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
 
         //生成反演策略
-        GeophysicsInversion::LBFGS<double> geo_inversion(physicsPtr, smoothRegPtr);
-        geo_inversion.memorySize = 20;
-        // GeophysicsInversion::GaussNewtonInverter<double> geo_inversion(physicsPtr, smoothRegPtr);
+        // GeophysicsInversion::LBFGS<double> geo_inversion(physicsPtr, smoothRegPtr);
+        // geo_inversion.memorySize = 20;
+        GeophysicsInversion::GaussNewtonInverter<double> geo_inversion(physicsPtr, smoothRegPtr);
         geo_inversion.set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
         
 
@@ -361,7 +361,7 @@ int main(int argc, char *argv[]){
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);
-        configPtr->lambdas = Eigen::Vector4d(1e-15, 1e-15, 1e-15, 1e-15);
+        configPtr->lambdas = Eigen::Vector4d(1e1, 1e1, 1e1, 1e1);
         
         physicsPtr->octreeVFEM.genConstraintWm(configPtr->modelConstraints);
         geo_inversion.setConfigure(configPtr);
