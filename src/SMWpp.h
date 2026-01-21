@@ -168,20 +168,20 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     rhs = matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols());
     if (lowRankA.rows()>=1000){
         // 条件数很大
-        log(spdlog::level::info, "smwpp: lowRankA.rows()>=1000, use Eigen::ColPivHouseholderQR 求解 问题 A = RHS");
+        log(spdlog::level::info, "smwpp: lowRankA.rows()>=1000, use Eigen::ConjugateGradient 共轭梯度法 求解 问题 A = RHS");
         // 1. 首先尝试正则化改善条件数
         double lambda = 1e-6;
-        EigenDenseMatrix regularized_A = lowRankA + 
-            lambda * Eigen::MatrixXd::Identity(lowRankA.rows(), lowRankA.cols());
+        // EigenDenseMatrix regularized_A = lowRankA + 
+        //     lambda * Eigen::MatrixXd::Identity(lowRankA.rows(), lowRankA.cols());
 
         // 2. 使用带预处理的迭代法
-        Eigen::DiagonalPreconditioner<Scalar> precond(regularized_A);
+        Eigen::DiagonalPreconditioner<Scalar> precond(lowRankA);
         Eigen::ConjugateGradient<EigenDenseMatrix, Eigen::Lower|Eigen::Upper, 
                                 Eigen::DiagonalPreconditioner<Scalar>> cg;
         cg.setMaxIterations(1000);
         cg.setTolerance(1e-8);
 
-        rhsX3 = cg.compute(regularized_A).solve(rhs);
+        rhsX3 = cg.compute(lowRankA).solve(rhs);
 
         // 3. 检查收敛性
         if (cg.info() == Eigen::Success) {
