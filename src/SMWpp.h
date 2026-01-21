@@ -11,7 +11,7 @@
 #include <complex>
 #include "MUMPSpp.h"
 #include "LoggerSpdlog.h"
-
+#include <Eigen/src/IterativeLinearSolvers/ConjugateGradient.h>
 namespace SMWpp {
     // cpp20 基于 concept 的约束 (C++20)
     template <typename Scaler>
@@ -164,23 +164,36 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     EigenDenseMatrix lowRankA = EigenDenseMatrix::Identity(matU_.cols(), matU_.cols())
     +matVt_*rhsAndU.block(0, rhs_.cols(), matU_.rows(), matU_.cols());
 
-    EigenDenseMatrix AH_RHS,rhsX3;
+    EigenDenseMatrix AH_RHS,rhsX3, rhs;
+    rhs = matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols());
     if (lowRankA.rows()>=1000){
-        log(spdlog::level::info, "smwpp: lowRankA.rows()>=1000, use Eigen::LLT 求解 问题 A.H *A = A.H *RHS");
-        /*求伪逆*/
-        lowRankA = lowRankA.adjoint()*lowRankA;
-        AH_RHS = lowRankA.adjoint()*matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols());
+        // 条件数很大
+        log(spdlog::level::info, "smwpp: lowRankA.rows()>=1000, use Eigen::ColPivHouseholderQR 求解 问题 A = RHS");
+        // 1. 首先尝试正则化改善条件数
+        double lambda = 1e-6;
+        EigenDenseMatrix regularized_A = lowRankA + 
+            lambda * Eigen::MatrixXd::Identity(lowRankA.rows(), lowRankA.cols());
 
-        /*Cholecky 分解*/
-        Eigen::LLT<Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic>> lu(AH_RHS);
-        rhsX3 = lu.solve(AH_RHS);
+        // 2. 使用带预处理的迭代法
+        Eigen::DiagonalPreconditioner<Scalar> precond(regularized_A);
+        Eigen::ConjugateGradient<EigenDenseMatrix, Eigen::Lower|Eigen::Upper, 
+                                Eigen::DiagonalPreconditioner<Scalar>> cg;
+        cg.setMaxIterations(1000);
+        cg.setTolerance(1e-8);
 
-        // log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.A.shape:({},{}), A.cond:{:.3e}, timeCost:{:.3f}", 
-        // lowRankA.rows(), lowRankA.cols(), 1.0/lu.rcond(), evalTimeInfoChrono("smwpp: solve eq03 by Eigen.")/1e6);
+        rhsX3 = cg.compute(regularized_A).solve(rhs);
+
+        // 3. 检查收敛性
+        if (cg.info() == Eigen::Success) {
+            log(spdlog::level::info, "CG converged in {} iterations", cg.iterations());
+        } else {
+            log(spdlog::level::warn, "CG did not converge");
+        }
+
     }else{
         log(spdlog::level::info, "smwpp: lowRankA.rows()<1000, use Eigen::PartialPivLU 求解 问题 A = RHS");
         Eigen::PartialPivLU<EigenDenseMatrix> lu(lowRankA);
-        rhsX3 = lu.solve(matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols()));
+        rhsX3 = lu.solve(rhs);
 
         // log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.A.shape:({},{}), A.cond:{:.3e}, timeCost:{:.3f}", 
         // lowRankA.rows(), lowRankA.cols(), 1.0/lu.rcond(), evalTimeInfoChrono("smwpp: solve eq03 by Eigen.")/1e6);
