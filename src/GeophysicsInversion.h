@@ -1,6 +1,5 @@
 #ifndef GeophysicsInversion_h
 #define GeophysicsInversion_h
-#pragma optimize("", off) //关闭优化选项
 #include <cstddef>
 #include <concepts>
 #include <memory>
@@ -8,18 +7,17 @@
 #include <functional>
 #include <numbers> //c++20 pi
 #include <algorithm> //std::max
-
-#include "LoggerSpdlog.h"
-
+#include "include/nlohmann/json.hpp" /* single include file*/
 #include <Eigen/Core>
 #include <Eigen/Sparse>
 #include "unsupported/Eigen/MatrixFunctions"
 #include "Eigen/Sparse"
 
+#pragma optimize("", off) //关闭优化选项
+#include "LoggerSpdlog.h"
 #include "LinearSearch.hpp"
 #include "MUMPSpp.h"
 #include "SMWpp.h"
-
 namespace GeophysicsInversion {
 // 核心概念约束
 //约束为浮点数或者复数
@@ -81,6 +79,14 @@ public:
 // 核心配置结构体
 template <InversionScalar Scalar>
 struct InversionConfig {
+    /*Eigen数据保存路径, config 的文件基本上不会更改*/
+    bool isConfigDataAdjusted = true;/*标记配置数据是否被调整过*/
+    std::filesystem::path observationsFilePath;
+    std::filesystem::path initialModelFilePath;
+    std::filesystem::path observationWeightsFilePath;
+    std::vector<std::filesystem::path> modelConstraintsFilePath;
+    std::vector<std::filesystem::path> modelRefsFilePath;
+
     // 观测数据
     EigenDenseVector<Scalar> observations;
     // 模型初始值
@@ -98,10 +104,27 @@ struct InversionConfig {
     // std::shared_ptr<IRegularizationStrategy<Scalar>> regularizationStrategy;
     
     // 反演控制参数
-    Scalar convergenceTolerance = 1e-6, RMS_threshold = 1e-6;
-    int maxIterations = 100;
+    /*反应是否被外部调整过参数*/
+    bool parameters_adjusted = false;
+
+    /*迭代控制*/
     bool saveIterationSteps = true;
-    Scalar linearSearchStepMax = 1e20, linearSearchStepExpand = 2.0;
+    int maxIterations = 100, currentIteration = 0;
+    Scalar convergenceTolerance = 1e-6, RMS_threshold = 1e-6;
+    /*正则化控制*/
+    bool lambda_adjust_enabled = true;
+    Scalar lambda_adjustFactor_success = 0.2,/*成功后,缩小正则化项权重*/
+        lambda_adjustFactor_fail = 10.0 /* 失败后增大正则化项权重*/;
+
+    /*线搜索控制*/
+    int linearSearch_maxIter = 20;
+    Scalar linearSearchStepInit=1.0, /*线搜索初始步长*/
+        linearSearchStepMax = 1e20, /*线搜索最大步长*/
+        linearSearchStepMin = 1e-20, /*线搜索最小步长*/
+        linearSearchStepExpand = 2.0;/*线搜索步长扩张因子,步长往外试探时乘它*/
+    Scalar linearSearch_amijo_fTol = 1e-6; /* amijo 条件容忍度,fx必须至少下降多少*/
+    Scalar linearSearch_wolfe_tol = 0.9; /*Wolfe条件容忍度, 梯度需要大于这个*/
+
 };
 
 // 反演结果结构体
@@ -111,18 +134,128 @@ struct InversionResult {
     EigenDenseVector<Scalar> currentModel, currentGradient, currentDx, nextModel, currentNegaGradient, tempGradient_forLinearSearch, linSearch_try_model;
 
 
-    Scalar currentObjective, finalObjectiveValue, gradient_step, currentRMS;//gradient_step: grad.dot(Dx)<0
+    Scalar currentObjective, gradient_dot_step, currentRMS;//gradient_dot_step: grad.dot(Dx)<0
     Scalar current_phi_d, current_phi_m;
 
     EigenDenseMatrix<Scalar> jacobian, tempJacobian_forLinearSearch; //雅可比矩阵, 太大了只保存2个, 一个是雅可比, 另外一个是线搜索时候的雅可比
     std::vector<EigenDenseVector<Scalar>> model_History; //记录每次迭代的模型
     std::vector<EigenDenseVector<Scalar>> preds_History; //记录每次迭代的预测值
+    std::vector<std::filesystem::path> model_HistoryPaths; //记录每次迭代保存的模型文件路径
+    std::vector<std::filesystem::path> preds_HistoryPaths; //记录每次迭代的预测值文件路径
+
     std::vector<Scalar> objective_History, phi_d_History, phi_m_History;
     std::vector<Scalar> RMS_History;
-    Scalar RMS_threshold=1e-3;
-    int iterationsPerformed;
     bool converged= false;
     bool linearSearchSuccess = false;
+    int iter_indice = 0; // 哪一次的迭代结果
+};
+
+template <InversionScalar Scalar>
+class InversionStateManager: public logsNS::Logger {
+public:
+    using json = nlohmann::json; // 使用nlohmann::json命名空间
+    InversionStateManager(std::string workspacePath){
+        workSpacePath_ = std::filesystem::path(workspacePath);
+        stateFilePath_ = std::filesystem::path(workspacePath_) / "state";
+        resultFilePath_ = std::filesystem::path(workspacePath_) / "result";
+        dataFilePath_ = std::filesystem::path(workspacePath_) / "data";
+        if(!std::filesystem::exists(workSpacePath_)) std::filesystem::create_directories(workSpacePath_);
+        if(!std::filesystem::exists(resultFilePath_)) std::filesystem::create_directories(resultFilePath_);
+        if(!std::filesystem::exists(configFilePath_)) std::filesystem::create_directories(configFilePath_);
+        if(!std::filesystem::exists(dataFilePath_)) std::filesystem::create_directories(dataFilePath_);
+    };
+    ~InversionStateManager() = default;
+
+
+    void saveStateToFile(const std::shared_ptr<InversionConfig<Scalar>>& config, const InversionResult<Scalar>& result){
+    /*保存config 和 results 中的数据到文件
+        1. 保存 config 到 configFilePath_ / config_iteration_{iter}.json
+        2. 保存 result 到 resultFilePath_ / result_iteration_{iter}.json
+    */
+        json stateJson, resultJson;
+        stateJson["timeStamp"] = std::time(nullptr); // 获取当前时间戳
+        stateJson["workspacePath"] = workSpacePath_.string();
+        stateJson["configFilePath"] = configFilePath_.string();
+        stateJson["resultFilePath"] = resultFilePath_.string();
+        stateJson["parameters_adjusted"] = config->parameters_adjusted;
+        /*反演参数*/
+        stateJson["iteration"] = config->currentIteration;
+        stateJson["convergenceTolerance"] = config->convergenceTolerance;
+        stateJson["RMS_threshold"] = config->RMS_threshold;
+        stateJson["maxIterations"] = config->maxIterations;
+        stateJson["saveIterationSteps"] = config->saveIterationSteps;
+        /*正则化参数*/
+        for(size_t i=0; i<config->lambdas.size(); ++i){
+            stateJson["lambdas"].push_back(config->lambdas[i]);
+        }
+        stateJson["lambda_adjust_enabled"] = config->lambda_adjust_enabled;
+        stateJson["lambda_adjustFactor_success"] = config->lambda_adjustFactor_success;
+        stateJson["lambda_adjustFactor_fail"] = config->lambda_adjustFactor_fail;
+        /*线搜索参数*/
+        stateJson["ls_stepInit"] = config->linearSearchStepInit;
+        stateJson["ls_stepExpand"] = config->linearSearchStepExpand;
+        stateJson["ls_maxIterations"] = config->linearSearch_maxIter;
+        stateJson["ls_amijo_fTol"] = config->linearSearch_amijo_fTol;
+        stateJson["ls_wolfe_tol"] = config->linearSearch_wolfe_tol;
+        stateJson["ls_stepMax"] = config->linearSearchStepMax;
+        stateJson["ls_stepMin"] = config->linearSearchStepMin;
+
+        /*数据(矩阵，向量，保存路径即可, 不需要保存数据本身,)*/
+        /* TO DO: 保存数据路径 */
+        stateJson["isConfigDataAdjusted"] = config->isConfigDataAdjusted;
+        stateJson["path_obsData"] = config->observationsFilePath;
+        stateJson["path_initialModel"] = config->initialModelFilePath;
+        stateJson["path_observationWeights"] = config->observationWeightsFilePath;
+        for(const auto& path : config->modelConstraintsFilePath){
+            stateJson["path_modelConstraints"].push_back(path.string());
+        }
+        for(const auto& path : config->modelRefsFilePath){
+            stateJson["path_modelRefs"].push_back(path.string());
+        }
+
+        /*迭代结果, 状态，bool*/
+        resultJson["converged"] = config->converged;
+        resultJson["linearSearchSuccess"] = config->linearSearchSuccess;
+
+        /*迭代结果, 数值*/
+        resultJson["iter_indice"] = result.iter_indice;
+        resultJson["currentObjective"] = result.currentObjective;
+        resultJson["currentRMS"] = result.currentRMS;;
+        resultJson["current_phi_d"] = result.current_phi_d;
+        resultJson["current_phi_m"] = result.current_phi_m;
+        resultJson["gradient_dot_step"] = result.gradient_dot_step;
+
+        /*迭代结果, 当前状态数组*/
+        resultJson["currentModel"]
+
+        /*迭代结果, 迭代历史状态*/
+        for(int iter=0; iter<result.RMS_History.size(); ++iter){
+            resultJson["RMSHistory"].push_back(result.RMS_History[iter]);
+            resultJson["phiD_History"].push_back(result.phi_d_History[iter]);
+            resultJson["phiM_History"].push_back(result.phi_m_History[iter]);
+            resultJson["phi_History"].push_back(result.objective_History[iter]);
+
+        }
+
+
+
+
+
+
+        /*保存数据*/
+
+
+
+
+        /*反演结果*/
+        log(spdlog::level::info, "Saving inversion state to file...");
+    };
+    void loadConfigFromFile(const std::string &filePath, std::shared_ptr<InversionConfig<Scalar>>& config);
+    void setStateFromFile(const std::string &filePath, std::shared_ptr<InversionConfig<Scalar>>& config, InversionResult<Scalar>& state);
+private:
+    std::filesystem::path workSpacePath_, resultFilePath_, configFilePath_, dataFilePath_;/*存数据的文件夹*/
+    std::filesystem::path runtimeConfigFilePath_;/*运行时 实时调整的*/
+    json state_;
 };
 
 //回调接口
@@ -158,6 +291,7 @@ public:
     Scalar operator()(const EigenDenseVector<Scalar>& evalModel);
     /*根据operator() 计算时使用的模型，计算目标函数对他的梯度*/
     void computeGradient(EigenDenseVector<Scalar>& gradient);
+
     // 并行计算支持
     // void setParallelExecutor(std::function<void(std::function<void()>)> executor);
     // 日志记录接口
@@ -428,23 +562,6 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
             callback->preIteration(iter, config_, result_);
         }
 
-        //adjust lambdas
-        if (iter > 0) {
-            log(spdlog::level::info, "调整正则化参数");
-            //可以修正为回调函数  callBack_不进行收敛测试，直接进入下一次迭代
-            if(result_.linearSearchSuccess){//default 
-                for (int i=0; i<config_->lambdas.size(); i++){
-                    log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*0.2);
-                    config_->lambdas[i] *= 0.2;
-                }// end for lambda
-            }else{
-                for(int i=0; i<config_->lambdas.size(); i++){
-                    log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*10.0);
-                    config_->lambdas[i] *= 10.0;
-                }
-            }//endif
-        }
-
         //获取雅可比矩阵和预测值
         log(spdlog::level::info, "获取雅可比矩阵和预测值");
         if(iter == 0){
@@ -544,12 +661,6 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
                 logger_group_5[idIter*5], logger_group_5[idIter*5+1],
                 logger_group_5[idIter*5+2], logger_group_5[idIter*5+3],logger_group_5[idIter*5+4]);
         }
-
-// [2025-08-30 16:52:44.899] [ info] [ 18528]  grad_0:-0.0000e+00, grad_1:-0.0000e+00, grad_2:-0.0000e+00
-// [2025-08-30 16:52:44.899] [ info] [ 18528]  数值梯度检查: model(100), grad(100), phiD, phiM, Fx
-// [2025-08-30 16:52:44.899] [ info] [ 18528]  -3.9431e+00, -1.5804e+01,1.0276e+05,0.0000e+00,1.0276e+05
-// [2025-08-30 16:52:44.899] [ info] [ 18528]  -3.9435e+00, -1.5800e+01,1.0276e+05,0.0000e+00,1.0276e+05
-// [2025-08-30 16:52:44.899] [ info] [ 18528]  -3.9427e+00, -1.5809e+01,1.0276e+05,0.0000e+00,1.0276e+05
         log(spdlog::level::info, "这个block 结束. 准备采用差分法检验一下当前的雅可比矩阵的计算是否有问题...,若处于正式的反演过程中,请注释掉这个block!!!");
 #endif 
 
@@ -613,27 +724,14 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
             log(spdlog::level::err, "The update direction is not a descent direction");
         }else{
             auto angle = 180.0/std::numbers::pi*Utils::calculateAngleCos(result_.currentGradient, result_.currentDx);
-            result_.gradient_step = result_.currentGradient.dot(result_.currentDx);//应该小于0
-            log(spdlog::level::info, "gradient_step : {:.5e}, ang:{:.3e}, DxNorm:{:.5e}, gradNorm:{:.5e}, ", result_.gradient_step, angle, result_.currentDx.norm(), result_.currentGradient.norm());
+            result_.gradient_dot_step = result_.currentGradient.dot(result_.currentDx);//应该小于0
+            log(spdlog::level::info, "gradient_dot_step : {:.5e}, ang:{:.3e}, DxNorm:{:.5e}, gradNorm:{:.5e}, ", result_.gradient_dot_step, angle, result_.currentDx.norm(), result_.currentGradient.norm());
         }
 
         //计算更新步长
         log(spdlog::level::info, "计算更新步长 by GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch...");
-        /*确定初始步长,采用曲率感知步长*/
-        // if (result_.linearSearchSuccess){
-        //     EigenDenseVector<Scalar> s = result_.currentModel - prev_model;
-        //     EigenDenseVector<Scalar> y = result_.currentGradient - prev_gradient ;
-        //     Scalar BB1 = s.dot(s) / (s.dot(y) + 1e-15); // BB1变体
-        //     Scalar BB2 = s.dot(y) / (y.dot(y) + 1e-15); // BB2变体
-        //     Scalar step_curvature = std::min(BB1, BB2);
-        //     step = std::min(step_curvature, config_->linearSearchStepMax); // 保守取小值
-        //     log(spdlog::level::info, "BB步长 step = {:.6e} choose: {:.6e}...", step_curvature, step);
-        // }else{
-        //     step = 1.0;
-        //     log(spdlog::level::info, "上次失败/初次迭代 step = {:.6e}...", step);
-        // }
         step=1.0; //初始步长为1.0
-        result_.linearSearchSuccess = GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch(*this, linearSearchParam, result_.currentModel, result_.currentDx, config_->linearSearchStepMax, step, config_->linearSearchStepExpand, result_.currentObjective, result_.currentGradient, result_.gradient_step, result_.nextModel, this->get_logger());
+        result_.linearSearchSuccess = GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch(*this, linearSearchParam, result_.currentModel, result_.currentDx, config_->linearSearchStepMax, step, config_->linearSearchStepExpand, result_.currentObjective, result_.currentGradient, result_.gradient_dot_step, result_.nextModel, this->get_logger());
         log(spdlog::level::info, "计算更新步长 by GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch finished...");
         //反演计算后回调 postIterationCallback
         for (const auto& callback : callbacks_) {
@@ -649,6 +747,22 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
             log(spdlog::level::warn, "Line search failed in iteration {}", iter+1);
             result_.currentModel = result_.model_History.back();
         }
+
+        //adjust lambdas
+        log(spdlog::level::info, "调整正则化参数");
+        //可以修正为回调函数  callBack_不进行收敛测试，直接进入下一次迭代
+        if(result_.linearSearchSuccess){//default 
+            for (int i=0; i<config_->lambdas.size(); i++){
+                log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*0.2);
+                config_->lambdas[i] *= 0.2;
+            }// end for lambda
+        }else{
+            for(int i=0; i<config_->lambdas.size(); i++){
+                log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*10.0);
+                config_->lambdas[i] *= 10.0;
+            }
+        }//endif
+
     }//invLoop
     return ;
 
@@ -962,12 +1076,11 @@ inline void LBFGS<Scalar>::iterationLoop()
             log(spdlog::level::err, "The update direction is not a descent direction");
         }else{
             auto angle = 180.0/std::numbers::pi*Utils::calculateAngleCos(result_.currentGradient, result_.currentDx);
-            result_.gradient_step = result_.currentGradient.dot(result_.currentDx);//应该小于0
-            log(spdlog::level::info, "gradient_step : {:.5e}, ang:{:.3e}, DxNorm:{:.5e}, gradNorm:{:.5e}, ", result_.gradient_step, angle, result_.currentDx.norm(), result_.currentGradient.norm());
+            result_.gradient_dot_step = result_.currentGradient.dot(result_.currentDx);//应该小于0
+            log(spdlog::level::info, "gradient_dot_step : {:.5e}, ang:{:.3e}, DxNorm:{:.5e}, gradNorm:{:.5e}, ", result_.gradient_dot_step, angle, result_.currentDx.norm(), result_.currentGradient.norm());
         }
 
-        
-        
+         
         /*确定初始步长*/
         log(spdlog::level::info, "计算初始步长 adaptive_initial_step...");
         std::vector<Scalar> candidateSteps;
@@ -981,7 +1094,7 @@ inline void LBFGS<Scalar>::iterationLoop()
         
         /*确定初始步长*/
         log(spdlog::level::info, "调用线搜索..., a*dx.norm():{:.6e}, X.norm():{:.6e}", stepInit*result_.currentDx.norm(), result_.currentModel.norm());
-        result_.linearSearchSuccess = GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch(*this, linearSearchParam, result_.currentModel, result_.currentDx, config_->linearSearchStepMax, stepInit, config_->linearSearchStepExpand, result_.currentObjective, result_.currentGradient, result_.gradient_step, result_.nextModel, this->get_logger());
+        result_.linearSearchSuccess = GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch(*this, linearSearchParam, result_.currentModel, result_.currentDx, config_->linearSearchStepMax, stepInit, config_->linearSearchStepExpand, result_.currentObjective, result_.currentGradient, result_.gradient_dot_step, result_.nextModel, this->get_logger());
 
         /*移动到新点*/
         log(spdlog::level::info, "move to new point ...");

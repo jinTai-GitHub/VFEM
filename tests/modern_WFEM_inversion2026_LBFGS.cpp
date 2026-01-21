@@ -182,8 +182,8 @@ int main(int argc, char *argv[]){
 #else
     if(rank==0) my_logger->info("启用了哪个BLAS后端? 似乎没有. Eigen BLAS backend : none");
 #endif
-#if false
-    Eigen::MatrixXd A = Eigen::MatrixXd::Random(5000,5000);
+#if true
+    Eigen::MatrixXd A = Eigen::MatrixXd::Random(1000,1000);
     auto  t0 = std::chrono::high_resolution_clock::now();
     Eigen::MatrixXd Ainv = A.partialPivLu().inverse();
     auto  t1 = std::chrono::high_resolution_clock::now();
