@@ -16,7 +16,7 @@
 
 void genReces(Eigen::MatrixXd& locs){
     // 生成接收点位置
-    int nPtx = 21, nPty = 21;
+    int nPtx = 5, nPty = 5;
     double dx = 150.0, dy=150.0;
     locs.resize(3, nPtx*nPty);
     locs.setZero();
@@ -108,11 +108,12 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 template <GeophysicsInversion::InversionScalar Scalar>
 void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    int nFreqs = 14, nPts;/*改了频率要改这里*/
+    int nFreqs = 1, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs <<  1, 2, 4, 8,
-            16, 32, 64, 128,
-            256, 512, 1024, 2048, 4096, 8192;
+    freqs<<1;
+    // freqs <<  1, 2, 4, 8,
+    //         16, 32, 64, 128,
+    //         256, 512, 1024, 2048, 4096, 8192;
     // for (int i = 0; i < nFreqs; ++i) {
     //     freqs(i) = 1<<i;
     // }

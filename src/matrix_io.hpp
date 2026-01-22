@@ -340,7 +340,13 @@ bool readMatrix(const std::string& filename, Eigen::MatrixX<Scalar>& data, bool 
     return true;
 }
 
-
+template <supportScalar Scalar>
+bool readMatrix(const std::string& filename, Eigen::VectorX<Scalar>& data, bool use_mmap = true){
+    Eigen::MatrixX<Scalar> mat;
+    if (!readMatrix(filename, mat, use_mmap)) return false;
+    data = Eigen::Map<Eigen::VectorX<Scalar>>(mat.data(), mat.rows()*mat.cols());
+    return true;
+}
 
 class MMapRAII {
 private:
@@ -612,5 +618,33 @@ class mmapSparseMatrix{
             raii_manager_.~MMapRAII();
         };
 };
+
+
+template<typename Scalar>
+inline bool simpleWriteSparseMatrix(const std::string& filename, const Eigen::SparseMatrix<Scalar>& spMatrix) {
+    mmapSparseMatrix<Scalar> mmapSpMat;
+    std::string stdString_filename = filename+".tmp";
+    Eigen::Map spMatMap(spMatrix.rows(), spMatrix.cols(),spMatrix.nonZeros(), spMatrix.outerIndexPtr(), spMatrix.innerIndexPtr(), spMatrix.valuePtr());
+    if(mmapSpMat.write(filename, spMatrix)){
+        std::rename(stdString_filename.c_str(), filename.c_str());
+        mmapSpMat.~mmapSparseMatrix();
+        return true;
+    }else{
+        mmapSpMat.~mmapSparseMatrix();
+        return false;
+    }
+}
+
+template<typename Scalar>
+inline bool simpleReadSparseMatrix(const std::string& filename, Eigen::SparseMatrix<Scalar>& spMatrix) {
+    auto mmapSPmatrix = std::make_shared<mmapSparseMatrix<Scalar>>(filename);
+    auto [spMatrixLoad, spMatrix_isValid] = mmapSPmatrix->mmapMatrix();
+    if (spMatrix_isValid) {
+        spMatrix = spMatrixLoad;/*这一步是很耗时的*/
+        return true;
+    }else {
+        return false;
+    }
+}
 
 #endif

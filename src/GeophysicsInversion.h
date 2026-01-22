@@ -144,7 +144,9 @@ struct InversionResult {
     EigenDenseVector<Scalar> currentModel;
     std::filesystem::path currentModelPath;
 
-    /*反演中的重要参数，重启计算不用，但是从外部观测结果，可能会用到，属于是 只写不读的类型？*/
+    /*反演中的重要参数，重启计算不用，但是从外部观测结果，可能会用到，属于是 只写不读的类型？
+    预测值，和梯度可以用来观测反演过程的变化趋势
+    */
     EigenDenseVector<Scalar> currentPreds,  currentGradient;
     std::filesystem::path currentPredsPath, currentGradientPath;
 
@@ -154,8 +156,8 @@ struct InversionResult {
     std::vector<Scalar> RMS_History;
 
     /*本次迭代的当前状态, 其他的一些不需要太多计算量就可以获得的矢量
-    包括：当前预测值, 残差，当前梯度, 负梯度, 当前更新方向,不存储了*/
-    EigenDenseVector<Scalar> currentPreds,  currentGradient, currentDx,currentResidual, currentNegaGradient;
+    包括：当前 残差，当前梯度, 负梯度, 当前更新方向,不存储了*/
+    EigenDenseVector<Scalar> currentDx, currentResidual, currentNegaGradient;
     
     /*线搜索中产生的，为了减少计算用到的，不存储了*/
     EigenDenseVector<Scalar> tempPreds_forLinearSearch, tempResidual_forLinearSearch,tempGradient_forLinearSearch,linSearch_try_model,nextModel;
@@ -178,32 +180,16 @@ public:
     using json = nlohmann::json; // 使用nlohmann::json命名空间
     InversionStateManager(std::string workspacePath){
         workSpacePath_ = std::filesystem::path(workspacePath);
-        stateFileDir_ = std::filesystem::path(workspacePath_) / "state";
-        dataFileDir_ = std::filesystem::path(workspacePath_) / "data";
+        stateFileDir_ = workSpacePath_ / "state";
+        dataFileDir_ = workSpacePath_ / "data";
+        runtimeConfigFilePath_ = workSpacePath_ / "runtime_config.json";
         if(!std::filesystem::exists(workSpacePath_)) std::filesystem::create_directories(workSpacePath_);
         if(!std::filesystem::exists(stateFileDir_)) std::filesystem::create_directories(stateFileDir_);
         if(!std::filesystem::exists(dataFileDir_)) std::filesystem::create_directories(dataFileDir_);
     };
     ~InversionStateManager() = default;
 
-
-    void saveStateToFile(const std::shared_ptr<InversionConfig<Scalar>>& config, const InversionResult<Scalar>& result){
-    /*保存config 和 results 中的数据到文件
-        1. 保存 config 到 configFilePath_ / config_iteration_{iter}.json
-        2. 保存 result 到 resultFilePath_ / result_iteration_{iter}.json
-    */
-        json stateJson, configJson, resultJson;
-        /*用一个时间戳来标识这次迭代的结果吧*/
-        std::string timeStamp = std::to_string(std::time(nullptr));
-        /*转成固定长度的字符串 4d*/
-        std::string iterStr = std::format("{:0>4}", result.iter_indice);
-        std::filesystem::path stateFilePath = stateFileDir_ / ("state_iteration_" + iterStr + timeStamp + ".json");
-        
-
-        configJson["timeStamp"] = timeStamp; // 获取当前时间戳
-        configJson["workspacePath"] = workSpacePath_.string();
-        configJson["configFilePath"] = configFilePath_.string();
-        configJson["resultFilePath"] = resultFilePath_.string();
+    void writeConfigToJson(std::shared_ptr<InversionConfig<Scalar>>& config, json& configJson, const std::string& timeStamp, const std::string& iterStr){
         configJson["parameters_adjusted"] = config->parameters_adjusted;
         /*反演参数*/
         configJson["iteration"] = config->currentIteration;
@@ -239,10 +225,12 @@ public:
         for(const auto& path : config->modelRefsFilePath){
             configJson["path_modelRefs"].push_back(path.string());
         }
-
+    };
+    
+    void writeResultToJson(const InversionResult<Scalar>& result, json& resultJson, const std::string& timeStamp, const std::string& iterStr){
         /*迭代结果, 状态，bool*/
-        resultJson["converged"] = config->converged;
-        resultJson["linearSearchSuccess"] = config->linearSearchSuccess;
+        resultJson["converged"] = result.converged;
+        resultJson["linearSearchSuccess"] = result.linearSearchSuccess;
         /*迭代结果, 数值*/
         resultJson["iter_indice"] = result.iter_indice;
         resultJson["currentObjective"] = result.currentObjective;
@@ -260,11 +248,11 @@ public:
         }
         
         /*迭代结果, 当前状态数组,因为这个是本次迭代新生成的，所以需要生成，然后赋值给results*/
-        result.currentModelPath = resultFilePath_ / ("Iter" + iterStr +"_" + timeStamp +"_currentModel.mtx");
-        result.currentPredsPath = resultFilePath_ / ("Iter" + iterStr +"_" + timeStamp +"_currentPreds.mtx");
-        result.currentGradientPath = resultFilePath_ / ("Iter" + iterStr +"_" + timeStamp +"_currentGradient.mtx");
-        result.modelHistoryPath.push_back(result.currentModelPath);
-        result.predsHistoryPath.push_back(result.currentPredsPath);
+        result.currentModelPath = dataFileDir_ / ("Iter" + iterStr +"_" + timeStamp +"_currentModel.mtx");
+        result.currentPredsPath = dataFileDir_ / ("Iter" + iterStr +"_" + timeStamp +"_currentPreds.mtx");
+        result.currentGradientPath = dataFileDir_ / ("Iter" + iterStr +"_" + timeStamp +"_currentGradient.mtx");
+        result.model_HistoryPaths.push_back(result.currentModelPath);
+        result.preds_HistoryPaths.push_back(result.currentPredsPath);
         result.gradient_HistoryPaths.push_back(result.currentGradientPath);
 
         /*现在应该全部的数据都具有了记录到json并保存*/
@@ -273,41 +261,323 @@ public:
         resultJson["path_currentGradient"] = result.currentGradientPath;
 
         /*历史记录中的哪些模型、预测值*/
-        for(const auto& path: result.modelHistoryPath){
+        for(const auto& path: result.model_HistoryPaths){
             resultJson["path_modelHistory"].push_back(path.string());
         }
-        for(const auto& path: result.predsHistoryPath){
+        for(const auto& path: result.preds_HistoryPaths){
             resultJson["path_predsHistory"].push_back(path.string());
         }
         for(const auto& path: result.gradient_HistoryPaths){
             resultJson["path_gradientHistory"].push_back(path.string());
         }
+    }
+
+    template <InversionScalar dtype>
+    bool updatePosibleConfig(dtype& config_data, json& configJson, const std::string &key){
+        if (configJson.contains(key)){
+            log(spdlog::level::info, "从Json读取数据: {} updated from {} to {}", key, config_data, configJson[key].get<dtype>());
+            config_data = configJson[key].get<dtype>();
+            return true;
+        }else{
+            return false;
+        }
+    }
+
+    void setConfigFromJson(std::shared_ptr<InversionConfig<Scalar>>& config, json& configJson){
+        /*读取config,判断是否有这个参数，有则更新到config里面并log*/
+        config->parameters_adjusted = configJson["parameters_adjusted"].get<bool>();
+        /*反演参数*/
+        updatePosibleConfig(config->currentIteration, configJson, "iteration");
+        updatePosibleConfig(config->convergenceTolerance, configJson, "convergenceTolerance");
+        updatePosibleConfig(config->RMS_threshold, configJson, "RMS_threshold");
+        updatePosibleConfig(config->maxIterations, configJson, "maxIterations");
+        updatePosibleConfig(config->saveIterationSteps, configJson, "saveIterationSteps");
         
+        /*线搜索参数*/
+        updatePosibleConfig(config->linearSearchStepInit, configJson, "ls_stepInit");
+        updatePosibleConfig(config->linearSearchStepExpand, configJson, "ls_stepExpand");
+        updatePosibleConfig(config->linearSearch_maxIter, configJson, "ls_maxIterations");
+        updatePosibleConfig(config->linearSearch_amijo_fTol,  configJson,"ls_amijo_fTol");
+        updatePosibleConfig(config->linearSearch_wolfe_tol,  configJson, "ls_wolfe_tol");
+        updatePosibleConfig(config->linearSearchStepMax,  configJson, "ls_stepMax");
+        updatePosibleConfig(config->linearSearchStepMin,  configJson, "ls_stepMin");
+
+        /*正则化参数*/
+        updatePosibleConfig(config->lambda_adjust_enabled,  configJson, "lambda_adjust_enabled");
+        updatePosibleConfig(config->lambda_adjustFactor_success,  configJson, "lambda_adjustFactor_success");
+        updatePosibleConfig(config->lambda_adjustFactor_fail,  configJson, "lambda_adjustFactor_fail");
+        if (configJson.contains("lambdas")){
+            config->lambdas.resize( configJson["lambdas"].size() );
+            for(size_t i=0; i<configJson["lambdas"].size(); ++i){
+                log(spdlog::level::info, "从Json读取数据: lambdas[{}] updated from {} to {}", i, config->lambdas[i], configJson["lambdas"][i].get<Scalar>());
+                config->lambdas[i] = configJson["lambdas"][i].get<Scalar>();
+            }
+        }
+
+        /*数据(矩阵，向量，保存路径即可, 不需要保存数据本身,)*/
+        std::string temStr;
+        updatePosibleConfig(config->isConfigDataAdjusted,  configJson, "isConfigDataAdjusted");
+        if (updatePosibleConfig(temStr,  configJson, "path_obsData")) config->observationsFilePath = std::filesystem::path(temStr);
+        if (updatePosibleConfig(temStr,  configJson, "path_initialModel")) config->initialModelFilePath = std::filesystem::path(temStr);
+        if (updatePosibleConfig(temStr,  configJson, "path_observationWeights")) config->observationWeightsFilePath = std::filesystem::path(temStr);
+
+        if (configJson.contains("path_modelConstraints")){
+            for(const auto& pathStr : configJson["path_modelConstraints"]){
+                config->modelConstraintsFilePath.push_back( std::filesystem::path(pathStr.get<std::string>()) );
+            }
+        }
+        if (configJson.contains("path_modelRefs")){
+            for(const auto& pathStr : configJson["path_modelRefs"]){
+                config->modelRefsFilePath.push_back( std::filesystem::path(pathStr.get<std::string>()) );
+            }
+        }
+        
+    }//endFunc
+
+    void loadResultFromJson(InversionResult<Scalar>& result, json& resultJson){
+        /*读取result*/
+        /*迭代结果, 状态，bool*/
+        result.converged = resultJson["converged"].get<bool>();
+        result.linearSearchSuccess = resultJson["linearSearchSuccess"].get<bool>();
+
+        /*迭代结果, 数值*/
+        result.iter_indice = resultJson["iter_indice"].get<int>();
+        result.currentObjective = resultJson["currentObjective"].get<Scalar>();
+        result.currentRMS = resultJson["currentRMS"].get<Scalar>();
+        result.current_phi_d = resultJson["current_phi_d"].get<Scalar>();
+        result.current_phi_m = resultJson["current_phi_m"].get<Scalar>();
+        result.gradient_dot_step = resultJson["gradient_dot_step"].get<Scalar>();
+
+        /*迭代结果, 迭代历史状态*/
+        result.RMS_History.clear();
+        result.phi_d_History.clear();
+        result.phi_m_History.clear();
+        result.objective_History.clear();
+        for(int iter=0; iter<resultJson["RMSHistory"].size(); ++iter){
+            result.RMS_History.push_back(resultJson["RMSHistory"][iter].get<Scalar>());
+            result.phi_d_History.push_back(resultJson["phiD_History"][iter].get<Scalar>());
+            result.phi_m_History.push_back(resultJson["phiM_History"][iter].get<Scalar>());
+            result.objective_History.push_back(resultJson["phi_History"][iter].get<Scalar>());
+        }
+        /*迭代结果, 当前状态数组,因为这个是本次迭代新生成的，所以需要生成，然后赋值给results*/
+        result.currentModelPath = resultJson["path_currentModel"].get<std::string>();
+        result.currentPredsPath = resultJson["path_currentPreds"].get<std::string>();
+        result.currentGradientPath = resultJson["path_currentGradient"].get<std::string>();
+        /*历史记录中的哪些模型、预测值*/
+        result.model_HistoryPaths.clear();
+        result.preds_HistoryPaths.clear();
+        result.gradient_HistoryPaths.clear();
+        for(int idx=0; idx<resultJson["path_modelHistory"].size(); ++idx){
+            result.model_HistoryPaths.push_back( resultJson["path_modelHistory"][idx].get<std::string>() );
+            result.preds_HistoryPaths.push_back( resultJson["path_predsHistory"][idx].get<std::string>() );
+            result.gradient_HistoryPaths.push_back( resultJson["path_gradientHistory"][idx].get<std::string>() );
+        }
+        
+        /*把数据读出来*/
+        readMatrix(result.currentModelPath.string(), result.currentModel);
+        readMatrix(result.currentPredsPath.string(), result.currentPreds);
+        readMatrix(result.currentGradientPath.string(), result.currentGradient);
+
+        /*把历史数据读出来*/
+        for(int idx=0; idx<result.model_HistoryPaths.size(); ++idx){
+            EigenDenseVector<Scalar> tempVec;
+            readMatrix(result.model_HistoryPaths[idx].string(), tempVec);
+            result.model_History.push_back(tempVec);
+            readMatrix(result.preds_HistoryPaths[idx].string(), tempVec);
+            result.preds_History.push_back(tempVec);
+            readMatrix(result.gradient_HistoryPaths[idx].string(), tempVec);
+            result.gradient_History.push_back(tempVec);
+        }
+        log(spdlog::level::info, "loadResultFromJson: 完成 迭代 {} 的加载", result.iter_indice);
+    }
+
+    void initConfigPath(std::shared_ptr<InversionConfig<Scalar>>& config){
+        /*
+        初始化路径,检测config中是否设置了路径,
+        如果没有，需要初始化后再使用,
+        总共有5类：
+        1. 初始模型 initialModelFilePath ==> initialModel, 是稠密矢量
+        2. 观测数据 observationsFilePath ==> observations, 是稠密矢量
+        3. 观测数据权重矩阵 weightsFilePath ==> observationWeights, 是稀疏矩阵
+        4. 模型约束项权重矩阵 modelConstraintsFilePath ==> modelConstraints, 是稀疏矩阵
+        5. 模型约束项参考模型 modelRefsFilePath ==> modelRefs, 是稠密矢量
+
+        执行功能: 
+        0. 数据不存在, 报错
+        1. 路径不存在(未初始化，为空), 数据存在, 则使用默认路径, 并将数据写入文件
+        3. 路径存在, 则直接读取数据
+        */
+        /*初始模型*/
+        /*TO DO 针对数据不存在，报错的代码*/
+
+        /*数据应该存在，负责按照路径写入数据*/
+        if(config->observationsFilePath.string().empty()) config->observationsFilePath = dataFileDir_ / "observations.mtx";
+        if(config->initialModelFilePath.string().empty()) config->initialModelFilePath = dataFileDir_ / "initialModel.mtx";
+        if(config->observationWeightsFilePath.string().empty()) config->observationWeightsFilePath = dataFileDir_ / "weightsWy.spmtx";
+
+        /*模型约束项参考模型*/
+        if(config->modelRefsFilePath.size()!= config->modelRefs.size()) {
+            log(spdlog::level::info, "模型参考项路径数量 {} 不等于 参考项数量 {},重新设置", config->modelRefsFilePath.size(), config->modelRefs.size());
+            config->modelRefsFilePath.clear();
+            for(int idx=0; idx<config->modelRefs.size(); ++idx){
+                std::string idx_2d = std::format("{:0>2}", idx);
+                config->modelRefsFilePath.push_back(dataFileDir_ / ("modelRefs_" + std::to_string(idx) + ".mtx"));
+                log(spdlog::level::info, "模型参考项路径:{}", config->modelRefsFilePath[idx].string());
+            }
+        }
+        /*模型约束项权重矩阵*/
+        if(config->modelConstraintsFilePath.size() != config->modelConstraints.size()) {
+            log(spdlog::level::info, "模型约束项路径数量 {} 不等于 约束项数量 {},重新设置", config->modelConstraintsFilePath.size(), config->modelConstraints.size());
+            config->modelConstraintsFilePath.clear();
+            for(int idx=0; idx<config->modelConstraints.size(), ++idx){
+                std::string idx_2d = std::format("{:0>2}", idx);
+                std::filesystem::path tempPath = dataFileDir_ / ("constraints_" + idx_2d + ".spmtx");
+                config->modelConstraintsFilePath.push_back(tempPath);
+                log(spdlog::level::info, "模型约束权重路径:{}", tempPath);
+            }
+        }
+
+        /*保存数据, 会覆盖*/
+        writeMatrix(config->observationsFilePath.string()+".tmp", config->observations);
+        std::filesystem::rename(config->observationsFilePath.string()+".tmp", config->observationsFilePath.string());
+        log(spdlog::level::info, "保存观测数据路径(initCongPath):{}", config->observationsFilePath.string());
+        
+        writeMatrix(config->initialModelFilePath.string()+".tmp", config->initialModel);
+        std::filesystem::rename(config->initialModelFilePath.string()+".tmp", config->initialModelFilePath.string());
+        log(spdlog::level::info, "保存初始模型路径(initCongPath):{}", config->initialModelFilePath.string());
+
+        for (int idx=0; idx<config->modelRefs.size(); ++idx){
+            writeMatrix(config->modelRefsFilePath[idx].string()+".tmp",config->modelRefs[idx]);
+            std::filesystem::rename(config->modelRefsFilePath[idx].string()+".tmp", config->modelRefsFilePath[idx].string());
+            log(spdlog::level::info, "保存模型参考项 {} 路径(initCongPath):{}", idx, config->modelRefsFilePath[idx].string());
+        }
+        
+
+        simpleWriteSparseMatrix(config->observationWeightsFilePath.string(),config->observationWeights);
+        log(spdlog::level::info, "保存观测数据权重矩阵路径(initCongPath):{}", config->observationWeightsFilePath.string());
+
+        for (int idx=0; idx<config->modelConstraints.size(); ++idx){
+            simpleWriteSparseMatrix(config->modelConstraintsFilePath[idx].string(),config->modelConstraints[idx]);
+            log(spdlog::level::info, "保存模型约束项权重矩阵 {} 路径(initCongPath):{}", idx, config->modelConstraintsFilePath[idx].string());
+        }
+        
+    }//endFunc
+
+    void saveState(std::shared_ptr<InversionConfig<Scalar>>& config, InversionResult<Scalar>& result){
+    /*保存config 和 results 中的数据到文件
+        1. 保存 config 到 configFilePath_ / config_iteration_{iter}.json
+        2. 保存 result 到 resultFilePath_ / result_iteration_{iter}.json
+    */
+        json stateJson, configJson, resultJson;
+        /*用一个时间戳来标识这次迭代的结果吧*/
+        std::string timeStamp = std::to_string(std::time(nullptr));
+        /*转成固定长度的字符串 4d*/
+        std::string iterStr = std::format("{:0>4}", result.iter_indice);
+        std::filesystem::path stateFilePath = stateFileDir_ / ("state_iteration_" + iterStr + timeStamp + ".json");
+
+        configJson["timeStamp"] = timeStamp; // 获取当前时间戳
+        configJson["workSpacePath"] = workSpacePath_.string();
+        configJson["runtimeConfigFilePath"] = runtimeConfigFilePath_.string();
+        configJson["stateFileDir"]  =  stateFileDir_.string();
+        configJson["dataFileDir"] = dataFileDir_.string();
+
+        /*观测数据，初始模型, 观测数据权重很重要,
+        检测这三个路径是否存在，如果不存在，则使用默认路径
+        */
+        initConfigPath(config);
+
+        configJson["observationsFilePath"] = config->observationsFilePath.string();
+        configJson["initialModelFilePath"] = config->initialModelFilePath.string();
+        configJson["observationWeightsFilePath"] = config->observationWeightsFilePath.string();
+        
+        /*再把数据写入json*/
+        for (int idx=0; idx<config->modelRefsFilePath.size(); ++idx){
+            configJson["modelRefsFilePath"].push_back(config->modelRefsFilePath[idx].string());
+            configJson["modelConstraintsFilePath"].push_back(config->modelConstraintsFilePath[idx].string());
+        }
+
+        writeConfigToJson( config, configJson, timeStamp, iterStr);
+        writeResultToJson( result, resultJson, timeStamp, iterStr);
+
         /*保存结果*/
         stateJson["config"] = configJson;
         stateJson["result"] = resultJson;
         std::ofstream stateFile(stateFilePath.string());
-        if (!stateFile.is_open()){
-            log(spdlog::level::error, "无法打开json文件保存反演状态");
-        }else{
-            log(spdlog::level::info, "保存反演状态到文件:{}",stateFilePath.string());
-            stateFile << stateJson.dump(4);
-        }
-        stateFile.close();
+        /*原子替换保存*/
+        std::ofstream tempStateFile(stateFilePath.string() + ".tmp");
+        tempStateFile << stateJson.dump(4);
+        tempStateFile.close();
+        std::filesystem::rename(stateFilePath.string() + ".tmp", stateFilePath.string());
 
         /*保存数据*/
         log(spdlog::level::info, "反演结果保存到文件:{}",result.currentModelPath.string());
-        writeMatrix(result.currentModelPath,result.currentModel.data(), result.currentModel.rows(), result.currentModel.cols());
+        writeMatrix(result.currentModelPath.string(),result.currentModel.data(), result.currentModel.rows(), result.currentModel.cols());
+        log(spdlog::level::info, "反演结果保存到文件:{}",result.currentPredsPath.string());
+        writeMatrix(result.currentPredsPath.string(),result.currentPreds.data(), result.currentPreds.rows(), result.currentPreds.cols());
         log(spdlog::level::info, "反演结果保存到文件:{}",result.currentGradientPath.string());
-        writeMatrix(result.currentPredsPath,result.currentPreds.data(), result.currentPreds.rows(), result.currentPreds.cols());
+        writeMatrix(result.currentGradientPath.string(),result.currentGradient.data(), result.currentGradient.rows(), result.currentGradient.cols());
         log(spdlog::level::info, "反演结果保存到文件:{}",result.currentGradientPath.string());
-        writeMatrix(result.currentResidualsPath,result.currentResiduals.data(), result.currentResiduals.rows(), result.currentResiduals.cols());
+        writeMatrix(result.currentGradientPath.string(),result.currentGradient.data(), result.currentGradient.rows(), result.currentGradient.cols());
         log(spdlog::level::info, "saveStateToFile: 完成 迭代 {} 的保存, 时间戳：{}", iterStr, timeStamp);
     };
+    
+    void initRunTimeConfig(std::shared_ptr<InversionConfig<Scalar>>& config){
+        /*runtimeConfig 在初次运行的时候可能不存在或者不知道有哪些参数，用来初始化*/
+        json modifiedJson, initDefaultJson, outJson;
+        std::string timeStamp = std::to_string(std::time(nullptr)); // 获取当前时间戳
+        std::string taskName = "timeStamp_"+timeStamp;
+        std::string iterStr = std::format("{:0>4}", result.iter_indice);
+        
+        /*检测文件是否存在，
+        若存在，看是否设置为需要从某些参数开始，是则读取，
+        若不存在，则创建一个新的文件，写入默认参数
+        */
+        if(std::filesystem::exists(runtimeConfigFilePath_.string())){
+            log(spdlog::level::info, "找到了运行参数调整文件:{}, initRunTimeConfig...", runtimeConfigFilePath_.string());
+            json inJson;
+            std::ifstream file(runtimeConfigFilePath_.string());
+            file >> inJson;
+            file.close();
+            if (inJson["use_default_as_init"]){
+                modifiedJson = inJson["default_parameters"];
+                log(spdlog::level::info, "从运行参数调整文件加载默认参数, use_default_as_init=true, 读取文件中的默认参数");
+                setConfigFromJson(config, modifiedJson);
+            }
+            if(inJson["modified_enabled"]){
+                modifiedJson = inJson["modified_parameters"];
+                log(spdlog::level::info, "从运行参数调整文件加载修改参数, modified_enabled=true, 读取修改的参数:");
+                setConfigFromJson(config, modifiedJson);
+            }  
+            return;
+        }
+        /*不存在已有的文件，那么创建一个方便后续的读取*/
+        outJson["use_default_as_init"] = true;
+        outJson["restart_description"] = "如果需要从某次迭代重启, 请把 restart_from_iteration_enabled 设为 true, 并指定 restart_iteration_index 为对应的迭代索引";
+        outJson["restart_from_iteration_enabled"] = false;
+        outJson["restart_iteration_index"] = 0;
+        outJson["modified_parameters"] = modifiedJson;
+        outJson["taskName"] = taskName;
+        outJson["timeStamp"] = timeStamp;
+        outJson["modified_enabled"] = false;
+        /*写入默认参数*/
+        modifiedJson["description"] = "把需要修改的参数仿照default_parameters的格式写在这里, 然后修改 modified_enabled 为 true 即可在迭代中读取修改的参数";
+        writeConfigToJson( config, initDefaultJson, timeStamp, iterStr);
+        outJson["modified_parameters"] = modifiedJson;
+        outJson["default_parameters"] = initDefaultJson;
+
+        /*保存结果, 原子*/
+        std::ofstream tempRuntimeConfigFile(runtimeConfigFilePath_.string() + ".tmp");
+        tempRuntimeConfigFile << outJson.dump(4);
+        tempRuntimeConfigFile.close();
+        std::filesystem::rename(runtimeConfigFilePath_.string() + ".tmp", runtimeConfigFilePath_.string());
+        log(spdlog::level::info, "初始化运行参数调整文件, initRunTimeConfig: 完成, 任务名字：{},时间戳：{}", taskName, timeStamp);
+    };
+
     void loadConfigFromFile(const std::string &filePath, std::shared_ptr<InversionConfig<Scalar>>& config){};
+
     void setStateFromFile(const std::string &filePath, std::shared_ptr<InversionConfig<Scalar>>& config, InversionResult<Scalar>& state){};
 private:
-    std::filesystem::path workSpacePath_, resultFilePath_, configFilePath_, dataFileDir_;/*存数据的文件夹*/
+    std::filesystem::path workSpacePath_, stateFileDir_, dataFileDir_;/*存数据的文件夹*/
     std::filesystem::path runtimeConfigFilePath_;/*运行时 实时调整的*/
     json state_;
 };
@@ -609,10 +879,12 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
     double step=1.0; //一般来说。初始步长为1总是好的。
     EigenDenseVector<Scalar> prev_model, prev_gradient; // 保存上一次的模型和梯度
     InversionStateManager<Scalar> stateManager_("./WFEMworkspace");
+    stateManager_.setLogger(this->getLogger());
+    stateManager_.initRunTimeConfig(config_);
     // 反演过程...
     for(int iter = 0; iter < config_->maxIterations; ++iter){
-        result.iter_indice= iter;
-        config_.currentIteration = iter;
+        result_.iter_indice= iter;
+        config_->currentIteration = iter;
         log(spdlog::level::info, "Iteration: {}", iter+1);
         //反演计算前回调 preIterationCallback
         for (const auto& callback : callbacks_) {
@@ -732,7 +1004,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         result_.RMS_History.push_back(result_.currentRMS);
         forwardModel_->saveModels(result_.model_History);//可以保存模型
         /* TO DO 是不是应该在这里保存结果，或者重启结果？  */
-        stateManager_->saveState(config_, result_);
+        stateManager_.saveState(config_, result_);
 
         //收敛检查前回调 preConvergenceCheckCallback
         for (const auto& callback : callbacks_) {
