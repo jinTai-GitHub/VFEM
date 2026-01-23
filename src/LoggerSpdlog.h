@@ -4,7 +4,9 @@
 #include "spdlog/spdlog.h"//日志库
 #include "spdlog/sinks/basic_file_sink.h"//文件日志
 #include "spdlog/sinks/stdout_color_sinks.h"//color need 应该是指多进程多线程之类的
+#include "spdlog/fmt/bundled/ranges.h" // 支持容器格式化
 
+/*通用vector的formatter  让 fmt 能用 range 格式打印 vector, 可以调用 log(spdlog::level::level_enum lvl, const char* fmt, std::vector<T> vector);*/
 
 namespace logsNS{
     class Logger{

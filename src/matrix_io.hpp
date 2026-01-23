@@ -639,7 +639,7 @@ template<typename Scalar>
 inline bool simpleReadSparseMatrix(const std::string& filename, Eigen::SparseMatrix<Scalar>& spMatrix) {
     auto mmapSPmatrix = std::make_shared<mmapSparseMatrix<Scalar>>(filename);
     auto [spMatrixLoad, spMatrix_isValid] = mmapSPmatrix->mmapMatrix();
-    if (spMatrix_isValid) {
+    if (spMatrix_isValid()) {
         spMatrix = spMatrixLoad;/*这一步是很耗时的*/
         return true;
     }else {
