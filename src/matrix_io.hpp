@@ -621,11 +621,11 @@ class mmapSparseMatrix{
 
 
 template<typename Scalar>
-inline bool simpleWriteSparseMatrix(const std::string& filename, const Eigen::SparseMatrix<Scalar>& spMatrix) {
+inline bool simpleWriteSparseMatrix(const std::string& filename, Eigen::SparseMatrix<Scalar>& spMatrix) {
     mmapSparseMatrix<Scalar> mmapSpMat;
     std::string stdString_filename = filename+".tmp";
-    Eigen::Map spMatMap(spMatrix.rows(), spMatrix.cols(),spMatrix.nonZeros(), spMatrix.outerIndexPtr(), spMatrix.innerIndexPtr(), spMatrix.valuePtr());
-    if(mmapSpMat.write(filename, spMatrix)){
+    Eigen::Map<Eigen::SparseMatrix<Scalar>> spMatMap(spMatrix.rows(), spMatrix.cols(), spMatrix.nonZeros(), spMatrix.outerIndexPtr(), spMatrix.innerIndexPtr(), spMatrix.valuePtr());
+    if(mmapSpMat.write(spMatMap,filename)){
         std::rename(stdString_filename.c_str(), filename.c_str());
         mmapSpMat.~mmapSparseMatrix();
         return true;

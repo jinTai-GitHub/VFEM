@@ -39,7 +39,7 @@ inline std::shared_ptr<spdlog::logger> Logger::get_logger() noexcept{
 
 inline std::shared_ptr<spdlog::logger> Logger::getLogger() noexcept
 {
-    return std::shared_ptr<spdlog::logger>();
+    return logger_;
 }
 
 template <typename... Args>
