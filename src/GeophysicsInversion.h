@@ -108,6 +108,9 @@ struct InversionConfig {
     /*反应是否被外部调整过参数*/
     bool parameters_adjusted = false;
 
+    /*SMW 增加的单位阵权重*/
+    Scalar SMW_weight = 1e-3;
+
     /*迭代控制*/
     bool saveIterationSteps = true;
     int maxIterations = 100, currentIteration = 0;
@@ -239,6 +242,9 @@ public:
 
     void writeConfigToJson(std::shared_ptr<InversionConfig<Scalar>>& config, json& configJson, const std::string& timeStamp, const std::string& iterStr){
         configJson["parameters_adjusted"] = config->parameters_adjusted;
+        /*SMW求解器权重*/
+        configJson["SMW_weight"] = config->SMW_weight;
+
         /*反演参数*/
         configJson["iteration"] = config->currentIteration;
         configJson["convergenceTolerance"] = config->convergenceTolerance;
@@ -275,17 +281,17 @@ public:
 
 
         /*保存数据, 会覆盖掉旧的*/
-        log(spdlog::level::info, "保存观测数据到路径(initCongPath):{} ,...", config->observationsFilePath);
+        log(spdlog::level::info, "保存观测数据到路径(writeConfigToJson):{} ,...", config->observationsFilePath);
         writeMatrix(config->observationsFilePath+".tmp", config->observations.data(), config->observations.size(), 1);
         std::filesystem::rename(config->observationsFilePath+".tmp", config->observationsFilePath);
         
-        log(spdlog::level::info, "保存初始模型路径(initCongPath):{} ,...", config->initialModelFilePath);
+        log(spdlog::level::info, "保存初始模型路径(writeConfigToJson):{} ,...", config->initialModelFilePath);
         writeMatrix(config->initialModelFilePath+".tmp", config->initialModel.data(), config->initialModel.size(), 1);
         std::filesystem::rename(config->initialModelFilePath+".tmp", config->initialModelFilePath);
         
 
         for (int idx=0; idx<config->modelRefs.size(); ++idx){
-            log(spdlog::level::info, "保存模型参考项 {} 路径(initCongPath):{} ,...", idx, config->modelRefsFilePath[idx]);
+            log(spdlog::level::info, "保存模型参考项 {} 路径(writeConfigToJson):{} ,...", idx, config->modelRefsFilePath[idx]);
             writeMatrix(config->modelRefsFilePath[idx]+".tmp",config->modelRefs[idx].data(), config->modelRefs[idx].size(), 1);
             std::filesystem::rename(config->modelRefsFilePath[idx]+".tmp", config->modelRefsFilePath[idx]);
             
@@ -293,12 +299,12 @@ public:
         
         
         simpleWriteSparseMatrix(config->observationWeightsFilePath,config->observationWeights);
-        log(spdlog::level::info, "保存观测数据权重矩阵路径(initCongPath):{}", config->observationWeightsFilePath);
+        log(spdlog::level::info, "保存观测数据权重矩阵路径(writeConfigToJson):{}", config->observationWeightsFilePath);
 
         for (int idx=0; idx<config->modelConstraints.size(); ++idx){
             
             simpleWriteSparseMatrix(config->modelConstraintsFilePath[idx],config->modelConstraints[idx]);
-            log(spdlog::level::info, "保存模型约束项权重矩阵 {} 路径(initCongPath):{}", idx, config->modelConstraintsFilePath[idx]);
+            log(spdlog::level::info, "保存模型约束项权重矩阵 {} 路径(writeConfigToJson):{}", idx, config->modelConstraintsFilePath[idx]);
         }
     };
     
@@ -371,7 +377,6 @@ public:
         if (configJson.contains(key)){
             log(spdlog::level::info, "从Json读取数据(updatePosibleConfig): {} updated: {} => {}", key, config_data, configJson[key].get<dtype>());
             config_data = configJson[key].get<dtype>();
-            log(spdlog::level::info, "从Json读取数据(updatePosibleConfig): {} updated: {} => {}", key, config_data, configJson[key].get<dtype>());
             return true;
         }else{
             if(isForceUpdate) log(spdlog::level::err, "从Json读取数据(updatePosibleConfig): {} 未找到, not Found", key);
@@ -382,6 +387,8 @@ public:
     void updateConfigFromJson(std::shared_ptr<InversionConfig<Scalar>>& config, json& configJson, bool isForceUpdate = false){
         /*读取config,判断是否有这个参数，有则更新到config里面并log*/
         updatePosibleConfig(config->isConfigDataAdjusted,  configJson, "isConfigDataAdjusted", isForceUpdate);
+        /*SMW 对角阵权重*/
+        updatePosibleConfig(config->SMW_weight,  configJson, "SMW_weight", isForceUpdate);
         /*反演参数*/
         updatePosibleConfig(config->currentIteration, configJson, "iteration",isForceUpdate);
         updatePosibleConfig(config->convergenceTolerance, configJson, "convergenceTolerance",isForceUpdate);
@@ -412,6 +419,9 @@ public:
 
         /*数据(矩阵，向量，保存路径即可, 不需要保存数据本身,)*/
         std::string temStr;
+        config->observationsFilePath.clear();
+        config->modelConstraintsFilePath.clear();
+        config->modelRefsFilePath.clear();
         updatePosibleConfig(config->isConfigDataAdjusted,  configJson, "isConfigDataAdjusted" ,isForceUpdate);
         updatePosibleConfig(config->observationsFilePath,  configJson, "path_obsData" ,isForceUpdate);
         updatePosibleConfig(config->initialModelFilePath,  configJson, "path_initialModel" ,isForceUpdate);
@@ -439,17 +449,20 @@ public:
         log(spdlog::level::info, "读取初始模型文件: {}", config->initialModelFilePath);
         readMatrix(config->initialModelFilePath, config->initialModel);
         log(spdlog::level::info, "读取观测权重文件: {}", config->observationWeightsFilePath);
-        simpleReadSparseMatrix(config->initialModelFilePath, config->observationWeights);
+        simpleReadSparseMatrix(config->observationWeightsFilePath, config->observationWeights);
+        
+        
+        config->modelRefs.clear();
         for (int i = 0; i < config->modelRefsFilePath.size(); i++){
             EigenDenseVector<Scalar> tempVec;
-            log(spdlog::level::info, "读取模型参考文件 []: {}", i, config->modelRefsFilePath[i]);
+            log(spdlog::level::info, "读取模型参考文件 [{}]: {}", i, config->modelRefsFilePath[i]);
             readMatrix(config->modelRefsFilePath[i], tempVec);
             config->modelRefs.push_back(tempVec);
         }
-
+        config->modelConstraints.clear();
         for (int i = 0; i < config->modelConstraintsFilePath.size(); i++){
             EigenSparseMatrix<Scalar> tempSPMat;
-            log(spdlog::level::info, "读取模型权重矩阵文件 []: {}", i, config->modelConstraintsFilePath[i]);
+            log(spdlog::level::info, "读取模型权重矩阵文件 [{}]: {}", i, config->modelConstraintsFilePath[i]);
             simpleReadSparseMatrix(config->modelConstraintsFilePath[i], tempSPMat);
             config->modelConstraints.push_back(tempSPMat);
         }
@@ -470,6 +483,10 @@ public:
         updatePosibleConfig(result.current_phi_m, resultJson, "current_phi_m" ,isForceUpdate);
         updatePosibleConfig(result.gradient_dot_step, resultJson, "gradient_dot_step" ,isForceUpdate);
         /*迭代结果, 迭代历史状态*/
+        result.RMS_History.clear();
+        result.phi_d_History.clear();
+        result.phi_m_History.clear();
+        result.objective_History.clear();
         updatePosibleConfig(result.RMS_History, resultJson, "RMSHistory" ,isForceUpdate);
         updatePosibleConfig(result.phi_d_History, resultJson, "phiD_History" ,isForceUpdate);
         updatePosibleConfig(result.phi_m_History, resultJson, "phiM_History" ,isForceUpdate);
@@ -480,6 +497,9 @@ public:
         updatePosibleConfig(result.currentPredsPath, resultJson, "path_currentPreds" ,isForceUpdate);
         updatePosibleConfig(result.currentGradientPath, resultJson, "path_currentGradient" ,isForceUpdate);
         /*历史记录中的哪些模型、预测值*/
+        result.model_HistoryPaths.clear();
+        result.preds_HistoryPaths.clear();
+        result.gradient_HistoryPaths.clear();
         updatePosibleConfig(result.model_HistoryPaths, resultJson, "path_modelHistory" ,isForceUpdate);
         updatePosibleConfig(result.preds_HistoryPaths, resultJson, "path_predsHistory" ,isForceUpdate);
         updatePosibleConfig(result.gradient_HistoryPaths, resultJson, "path_gradientHistory" ,isForceUpdate);
@@ -493,14 +513,14 @@ public:
         result.model_History.clear();
         for(int idx=0; idx<result.model_HistoryPaths.size(); ++idx){
             EigenDenseVector<Scalar> tempVec;
-            log(spdlog::level::info, "loadResultFromJson: 加载 迭代 {} 的模型", idx);
+            log(spdlog::level::info, "loadResultFromJson_: 加载 迭代 {} 的模型", idx);
             readMatrix(result.model_HistoryPaths[idx], tempVec);
             result.model_History.push_back(tempVec);
         }
         result.preds_History.clear();
         for(int idx=0; idx<result.preds_HistoryPaths.size(); ++idx){
             EigenDenseVector<Scalar> tempVec;
-            log(spdlog::level::info, "loadResultFromJson: 加载 迭代 {} 的预测值", idx);
+            log(spdlog::level::info, "loadResultFromJson_: 加载 迭代 {} 的预测值", idx);
             readMatrix(result.preds_HistoryPaths[idx], tempVec);
             result.preds_History.push_back(tempVec);
         }
@@ -508,12 +528,12 @@ public:
         result.gradient_History.clear();
         for(int idx=0; idx<result.gradient_HistoryPaths.size(); ++idx){
             EigenDenseVector<Scalar> tempVec;
-            log(spdlog::level::info, "loadResultFromJson: 加载 迭代 {} 的梯度", idx);
+            log(spdlog::level::info, "loadResultFromJson_: 加载 迭代 {} 的梯度", idx);
             readMatrix(result.gradient_HistoryPaths[idx], tempVec);
             result.gradient_History.push_back(tempVec);
         }
 
-        log(spdlog::level::info, "完成 迭代 {} 的加载 (loadResultFromJson). ", result.iter_indice);
+        log(spdlog::level::info, "完成 迭代 {} 的加载 (loadResultFromJson_). ", result.iter_indice);
     }
 
     void removeLastHistory(std::shared_ptr<InversionConfig<Scalar>>& config, InversionResult<Scalar>& result){
@@ -545,7 +565,7 @@ public:
         file >> stateJson;
         file.close();
         configJson = stateJson["config"];/*保存在config*/
-        resultsJson = stateJson["results"];//保存在results
+        resultsJson = stateJson["result"];//保存在results
 
         /*stateJson*/
         taskName = stateJson["taskName"];//任务名称
@@ -785,6 +805,21 @@ namespace Utils {
     auto calculateAngleCos(const EigenDenseVector<Scalar>& a, const EigenDenseVector<Scalar>& b);
 
     template <InversionScalar Scalar>
+    bool checkDirectionAndLog(const InversionResult<Scalar>& result_, const std::shared_ptr<spdlog::logger> logger){
+        /*检查更新方向是否是下降方向*/
+        if (!Utils::isDescentDirection(result_.currentGradient, result_.currentDx)) {
+            logger->log(spdlog::level::err, "下降方向检查: 不是下降方向, (grad@dx>0)!!!!!!");
+            return false;
+        }else{
+            auto angle = 180.0/std::numbers::pi*Utils::calculateAngleCos(result_.currentGradient, result_.currentDx);
+            auto grad_dx = result_.currentGradient.dot(result_.currentDx);
+            logger->log(spdlog::level::info, "下降方向检查: 是下降方向, grad@dx: {:.5e}, 夹角(0~90,越小越好):{:.2f}, DxNorm:{:.5e}, gradNorm:{:.5e}", grad_dx, angle, result_.currentDx.norm(), result_.currentGradient.norm());
+            return true;
+        }
+    };
+
+
+    template <InversionScalar Scalar>
     Scalar adaptive_initial_step(
         std::vector<Scalar> &candidateSteps,
         const EigenDenseVector<Scalar> &currentX, 
@@ -978,17 +1013,21 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
     MPI_Comm comm = MPI_COMM_WORLD;
     MPI_Comm_rank(comm, &rank_);
     MPI_Comm_size(comm, &size_);
-    GSpp::lsParam<double> linearSearchParam = GSpp::lsParam();// 默认 LINESEARCH_BACKTRACKING_STRONG_WOLFE
-    linearSearchParam.max_linesearch = 10;
-    linearSearchParam.ftol = 1e-6;
-    linearSearchParam.wolfe = 0.90;
-    double step=1.0; //一般来说。初始步长为1总是好的。
+    
     EigenDenseVector<Scalar> prev_model, prev_gradient; // 保存上一次的模型和梯度
     InversionStateManager<Scalar> stateManager_("./workspace/WFEM");
     stateManager_.set_logger(this->getLogger());
     stateManager_.initRunTimeConfig(config_, result_);
+
+    GSpp::lsParam<double> linearSearchParam = GSpp::lsParam();// 默认 LINESEARCH_BACKTRACKING_STRONG_WOLFE
+    linearSearchParam.max_linesearch = config_->linearSearch_maxIter;
+    linearSearchParam.ftol = config_->linearSearch_amijo_fTol;
+    linearSearchParam.wolfe = config_->linearSearch_wolfe_tol;
+
     // 反演过程...
-    for(int iter = result_.iter_indice; iter < config_->maxIterations; ++iter){
+    int start_indice = result_.iter_indice;
+    bool init_lambda = result_.iter_indice ==0; /*若iter大于0, 则不是完全初始状态开始的，应该已经设置过lambda了*/
+    for(int iter = start_indice; iter < config_->maxIterations; ++iter){
         result_.iter_indice= iter;
         config_->currentIteration = iter;
         log(spdlog::level::info, "Iteration: {}", iter+1);
@@ -999,11 +1038,11 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
 
         //获取雅可比矩阵和预测值
         log(spdlog::level::info, "获取雅可比矩阵和预测值");
-        if(iter == 0){
+        if(iter == start_indice){
             //调用forwardModel_指向对象的operator()函数
             (*forwardModel_)(result_.currentModel, result_.currentPreds);/*计算预测值*/
             (*forwardModel_).computeJacobian(result_.jacobian);/*计算雅可比矩阵*/
-            reguStrategy_->initialize(config_, result_.jacobian);//初始化正则化因子
+            if (init_lambda) {reguStrategy_->initialize(config_, result_.jacobian);};//初始化正则化因子
             result_.currentResidual = result_.currentPreds - config_->observations; //计算初始残差
         }else if (result_.linearSearchSuccess){
             result_.jacobian = result_.tempJacobian_forLinearSearch;
@@ -1066,7 +1105,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         }
         
         simpleA_upper = simpleA.template triangularView<Eigen::Upper>();
-        simpleA_upper += 1e-3*simpleA.template triangularView<Eigen::Upper>().template triangularView<Eigen::Lower>();
+        simpleA_upper += config_->SMW_weight*simpleA.template triangularView<Eigen::Upper>().template triangularView<Eigen::Lower>();
         result_.currentNegaGradient = -result_.currentGradient;
         auto smwSolverPtr = std::make_shared<SMWpp::ShermanMorrisonWoodburySolver<Scalar>>(comm);
         smwSolverPtr->set_logger(this->get_logger());
@@ -1081,19 +1120,14 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         Eigen::VectorXd resAx= simpleA*result_.currentDx + result_.jacobian.adjoint()*config_->observationWeights.adjoint()* (config_->observationWeights*result_.jacobian*result_.currentDx);
         log(spdlog::level::info,"计算更新方向 残差 residual : Adx.norm = {:.6e}, b.norm = {:.6e}, Dx.norm = {:.6e}, Ax-b.norm = {:.6e}", resAx.norm(), result_.currentNegaGradient.norm(), result_.currentDx.norm(), (resAx - result_.currentNegaGradient).norm());
 
-        //下降方向检查， chechk if the update direction is a descent direction
-        log(spdlog::level::info, "下降方向检查， chechk if the update direction is a descent direction");
-        if (!Utils::isDescentDirection(result_.currentGradient, result_.currentDx)) {
-            log(spdlog::level::err, "The update direction is not a descent direction");
-        }else{
-            auto angle = 180.0/std::numbers::pi*Utils::calculateAngleCos(result_.currentGradient, result_.currentDx);
-            result_.gradient_dot_step = result_.currentGradient.dot(result_.currentDx);//应该小于0
-            log(spdlog::level::info, "gradient_dot_step : {:.5e}, ang:{:.3e}, DxNorm:{:.5e}, gradNorm:{:.5e}, ", result_.gradient_dot_step, angle, result_.currentDx.norm(), result_.currentGradient.norm());
-        }
-
+        //下降方向检查，isDescentDirection chechk if the update direction is a descent direction
+        result_.gradient_dot_step = result_.currentGradient.dot(result_.currentDx);
+        Utils::checkDirectionAndLog(result_, this->getLogger());
+        
+        
         //计算更新步长
         log(spdlog::level::info, "计算更新步长 by GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch...");
-        step=1.0; //初始步长为1.0
+        double step=config_->linearSearchStepInit;
         result_.linearSearchSuccess = GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch(*this, linearSearchParam, result_.currentModel, result_.currentDx, config_->linearSearchStepMax, step, config_->linearSearchStepExpand, result_.currentObjective, result_.currentGradient, result_.gradient_dot_step, result_.nextModel, this->get_logger());
         log(spdlog::level::info, "计算更新步长 by GSpp::LineSearchNocedalWright<Scalar>::GSppLineSearch finished...");
         //反演计算后回调 postIterationCallback
@@ -1116,13 +1150,13 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         //可以修正为回调函数  callBack_不进行收敛测试，直接进入下一次迭代
         if(result_.linearSearchSuccess){//default 
             for (int i=0; i<config_->lambdas.size(); i++){
-                log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*0.2);
-                config_->lambdas[i] *= 0.2;
+                log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*config_->lambda_adjustFactor_success);
+                config_->lambdas[i] *= config_->lambda_adjustFactor_success;
             }// end for lambda
         }else{
             for(int i=0; i<config_->lambdas.size(); i++){
-                log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*10.0);
-                config_->lambdas[i] *= 10.0;
+                log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*config_->lambda_adjustFactor_fail);
+                config_->lambdas[i] *= config_->lambda_adjustFactor_fail;
             }
         }//endif
 
@@ -1329,13 +1363,13 @@ inline void LBFGS<Scalar>::iterationLoop()
             //可以修正为回调函数  callBack_不进行收敛测试，直接进入下一次迭代
             if(result_.linearSearchSuccess){//default 
                 for (int i=0; i<config_->lambdas.size(); i++){
-                    log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*0.2);
-                    config_->lambdas[i] *= 0.2;
+                    log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*config_->lambda_adjustFactor_success);
+                    config_->lambdas[i] *= config_->lambda_adjustFactor_success;
                 }// end for lambda
             }else{
                 for(int i=0; i<config_->lambdas.size(); i++){
-                    log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*10.0);
-                    config_->lambdas[i] *= 10.0;
+                    log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*config_->lambda_adjustFactor_fail);
+                    config_->lambdas[i] *= config_->lambda_adjustFactor_fail;
                 }
             }//endif
         }
@@ -1434,15 +1468,9 @@ inline void LBFGS<Scalar>::iterationLoop()
         EigenDenseVector<Scalar> negaGradient = -result_.currentGradient;
         LBFGS_dx(this->_sList, this->_yList, negaGradient, result_.currentDx);
 
-        log(spdlog::level::info, "下降方向检查是否是下降方向: grad.dot(dx) < 0 ?,dx.size:{}, dx.norm:{:.4e}",  result_.currentDx.size(),result_.currentDx.norm());
-        if (!Utils::isDescentDirection(result_.currentGradient, result_.currentDx)) {
-            log(spdlog::level::err, "The update direction is not a descent direction");
-        }else{
-            auto angle = 180.0/std::numbers::pi*Utils::calculateAngleCos(result_.currentGradient, result_.currentDx);
-            result_.gradient_dot_step = result_.currentGradient.dot(result_.currentDx);//应该小于0
-            log(spdlog::level::info, "gradient_dot_step : {:.5e}, ang:{:.3e}, DxNorm:{:.5e}, gradNorm:{:.5e}, ", result_.gradient_dot_step, angle, result_.currentDx.norm(), result_.currentGradient.norm());
-        }
-
+        /*检查更新方向是否为下降方向 gradient_dot_step 小于0 则是下降方向*/
+        result_.gradient_dot_step = result_.currentGradient.dot(result_.currentDx);
+        Utils::checkDirectionAndLog(result_, this->getLogger());
          
         /*确定初始步长*/
         log(spdlog::level::info, "计算初始步长 adaptive_initial_step...");
