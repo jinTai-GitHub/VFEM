@@ -110,7 +110,7 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     int nFreqs = 1, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs <<  1;
+    freqs << 1000 ;
     Eigen::MatrixXd locs;
     genReces(locs);
     nPts = locs.cols();
