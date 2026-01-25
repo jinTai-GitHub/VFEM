@@ -12,8 +12,6 @@
 // #include <nlohmann/json.hpp>
 #include <cstdlib> // 包含exit函数所需的头文件
 
-
-
 void genReces(Eigen::MatrixXd& locs){
     // 生成接收点位置
     int nPtx = 21, nPty = 21;

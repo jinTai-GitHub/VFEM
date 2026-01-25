@@ -117,7 +117,7 @@ struct InversionConfig {
     Scalar convergenceTolerance = 1e-6, RMS_threshold = 1e-6;
     /*正则化控制*/
     bool lambda_adjust_enabled = true;
-    Scalar lambda_adjustFactor_success = 0.2,/*成功后,缩小正则化项权重*/
+    Scalar lambda_adjustFactor_success = 0.7,/*成功后,缩小正则化项权重*/
         lambda_adjustFactor_fail = 10.0 /* 失败后增大正则化项权重*/;
 
     /*线搜索控制*/

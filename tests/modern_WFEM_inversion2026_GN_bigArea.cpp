@@ -96,7 +96,7 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     auto funInvArea = [&invArea](double x,double y,double z) -> double {
         if (x>invArea[0] && x<invArea[1] && y>invArea[2] && y<invArea[3] && z>invArea[4] && z<invArea[5]) return -1.0;
         return 1.0;
-    }
+    };
 
 
     octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.01, terrin, 7, funTerrin);
@@ -124,7 +124,7 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     int nFreqs = 3, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs <<  1, 64 4096;
+    freqs <<  1, 64, 4096;
     Eigen::MatrixXd locs;
     genReces(locs);
     nPts = locs.cols();
