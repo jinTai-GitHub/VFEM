@@ -202,7 +202,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
         log(spdlog::level::info, "smwpp: lowRankA.rows()<1000, use Eigen::PartialPivLU 求解 问题 A = RHS");
         Eigen::PartialPivLU<EigenDenseMatrix> lu(lowRankA);
         rhsX3 = lu.solve(rhs);
-        log(spdlog::level::info, "smwpp: Eigen::PartialPivLU, (Ax-b).norm/b.norm()={.3e}", (lowRankA*rhsX3 - rhs).norm() / rhs.norm());
+        log(spdlog::level::info, "smwpp: Eigen::PartialPivLU, (Ax-b).norm/b.norm()={:.3e}", (lowRankA*rhsX3 - rhs).norm() / rhs.norm());
     }
     log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.A.shape:({},{}), timeCost:{:.3f}", 
         lowRankA.rows(), lowRankA.cols(), evalTimeInfoChrono("smwpp: solve eq03 by Eigen.")/1e6);

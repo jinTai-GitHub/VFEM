@@ -32,9 +32,9 @@ void genReces(Eigen::MatrixXd& locs){
 
 template <GeophysicsInversion::InversionScalar Scalar>
 void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
-    int64_t maxDepth=20; int64_t minDepth=4;
+    int64_t maxDepth=20; int64_t minDepth=5;
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    double terrin[6] = {-8000, 8000, -8000, 8000, 0, 8000};
+    double terrin[6] = {-8000, 8000, -8000, 8000, 0.001, 8000};
     double anomaly[6] = {-512, 512, -512, 512, 512-128, 512+128};
     double anomalyB[6] = {-512, 0, -512, 512, 512-128, 512+128};
 
@@ -74,9 +74,9 @@ void set_FWD_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 
 template <GeophysicsInversion::InversionScalar Scalar>
 void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
-    int64_t maxDepth=20; int64_t minDepth=4;
+    int64_t maxDepth=20; int64_t minDepth=5;
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    double terrin[6] = {-8000, 8000, -8000, 8000, 0, 8000};
+    double terrin[6] = {-8000, 8000, -8000, 8000, 0.001, 8000};
     double invArea[6] = {-1000, 1000, -1000, 1000, 0, 1000};
     double anomaly[6] = {-512, 512, -512, 512, 512-128, 512+128};
     double anomalyB[6] = {-512, 0, -512, 512, 512-128, 512+128};
@@ -99,8 +99,8 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     };
 
 
-    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.01, terrin, 7, funTerrin);
-    octree.subdivideWithMetralFunc((uint64_t)6, (uint64_t)6, 0.1, invArea, 6, funInvArea, 6);
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, terrin, 6, funTerrin);
+    octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.1, invArea, 6, funInvArea, 7);
 
     Eigen::MatrixXd locs;
     genReces(locs);
@@ -122,9 +122,9 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 template <GeophysicsInversion::InversionScalar Scalar>
 void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    int nFreqs = 2, nPts;/*改了频率要改这里*/
+    int nFreqs = 1, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs <<  1, 64;
+    freqs << 1;
     Eigen::MatrixXd locs;
     genReces(locs);
     nPts = locs.cols();
@@ -200,18 +200,18 @@ int main(int argc, char *argv[]){
 #endif 
 
     //Grid and Physics
-    double halfXYZ = 2.0*std::pow(2,10);
+    double halfXYZ = 3.0*std::pow(2,10);
     vec3 halfSize(halfXYZ, halfXYZ, halfXYZ);
     vec3 center(0., 0., 0.);
     int64_t maxDepth=20;//6
-    int64_t minDepth=4;
+    int64_t minDepth=5;
     auto physicsPtr = std::make_shared<PhysicsFDEM<double>>(center, 1e-6, halfSize, maxDepth, minDepth);
     physicsPtr->set_logger(spdlog::get(GLOBAL_LOGGER_JINTAI));
     physicsPtr->octreeVFEM.logger = spdlog::get(GLOBAL_LOGGER_JINTAI);
     physicsPtr->setWorkType(1);//设置工作模式，0：AEM，1：WFEM
     //init_Grid
 
-    double mayMods[6] = {-1000, 1000, -1000, 1000, 0, 1000};
+    double mayMods[6] = {-1000, 1000, -1000, 1000, 100, 1000};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;

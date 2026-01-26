@@ -2309,6 +2309,13 @@ void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xHistory, con
     }
 
     /*单元真实属性（不一定准就是了）*/
+    fprintf(file, "SCALARS cellSizeX double 1\n");//标量数据，名称，类型，每点数据数量
+    fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
+    for(auto leafCellPtr : this->totalLeafCellPtr){
+        fprintf(file, "%.2f\n", 2*leafCellPtr->halfSize.x);//输出标量数据
+    }    
+
+    /*单元真实属性（不一定准就是了）*/
     fprintf(file, "SCALARS cell_EC double 1\n");//标量数据，名称，类型，每点数据数量
     fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
     for(auto leafCellPtr : this->totalLeafCellPtr){
