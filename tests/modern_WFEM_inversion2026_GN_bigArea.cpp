@@ -106,7 +106,7 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 
     octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, terrin, 6, funTerrin);
     octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.1, invArea, 6, funInvArea, 7);
-    // octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.1, invTop, 6, funInvTop, 8);
+    octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.1, invTop, 6, funInvTop, 8);
 
     Eigen::MatrixXd locs;
     genReces(locs);
@@ -217,7 +217,7 @@ int main(int argc, char *argv[]){
     physicsPtr->setWorkType(1);//设置工作模式，0：AEM，1：WFEM
     //init_Grid
 
-    double mayMods[6] = {-1000, 1000, -1000, 1000, 50, 1000};
+    double mayMods[6] = {-1000, 1000, -1000, 1000, 100, 1000};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;

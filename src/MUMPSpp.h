@@ -137,7 +137,7 @@ public:
 
     /// @brief 返回当前JOB状态: true: 正常; false: 异常
     bool checkJOBstate();
-    void analyzeAndFactorize(bool outLogFlag=false);
+    void analyzeAndFactorize(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX", bool outLogFlag=false);
     bool solve();
 
     // --------------------------
@@ -386,35 +386,23 @@ inline bool ParallelMumpsSolver<Scalar>::checkJOBstate(){
 }
 
 template <typename Scalar>
-inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize(bool outLogFlag=false)
+inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX", bool outLogFlag=false)
 {
     // 生成程序当前路径
     if (my_rank_==0) {
+        std::filesystem::path oocDirPath = std::filesystem::path(oocDir);
         if( mumps_struct_.n >800000 || mumps_struct_.nnz > 10000000){
             this->icntl[22] = 1; // Out-of-core factorization and solve phases.
-            /*检测是否有环境变量 MUMPS_OOC_TMPDIR 和 MUMPS_OOC_PREFIX*/
-            if (getenv("MUMPS_OOC_TMPDIR") != NULL){
-                strcpy(mumps_struct_.ooc_tmpdir, getenv("MUMPS_OOC_TMPDIR"));
-            }else{/*如果没有环境变量，就在当前路径下创建一个*/
-                std::filesystem::path currentPath = std::filesystem::current_path();
-                std::filesystem::path ooc_tmpdir = currentPath / "mumps_ooc_tmpdir";
-                if (!std::filesystem::exists(ooc_tmpdir)) std::filesystem::create_directory(ooc_tmpdir);
-                strcpy(mumps_struct_.ooc_tmpdir, ooc_tmpdir.string().c_str());
-            }
-            if (getenv("MUMPS_OOC_PREFIX") != NULL){
-                strcpy(mumps_struct_.ooc_prefix, getenv("MUMPS_OOC_PREFIX"));
-            }else{
-                strcpy(mumps_struct_.ooc_prefix, "mumps_temp_");
-            }
-            this->log(spdlog::level::info, "n >800000 || nnz > 10000000, Out-of-core factorization and solve phases.");
-            this->log(spdlog::level::info, "    files in {}, prefix: {}", mumps_struct_.ooc_tmpdir, mumps_struct_.ooc_prefix);
+            if (!std::filesystem::exists(oocDirPath)) std::filesystem::create_directory(oocDirPath);
+            strcpy(mumps_struct_.ooc_tmpdir, oocDirPath.string().c_str());
+            strcpy(mumps_struct_.ooc_prefix, oocPrefix.c_str());
+            this->log(spdlog::level::info, "n:{}, nnz:{}, 启用核外存储(OOC)模式...",mumps_struct_.n, mumps_struct_.nnz);
+            this->log(spdlog::level::info, "    OOC: files in {}, prefix: {}", mumps_struct_.ooc_tmpdir, mumps_struct_.ooc_prefix);
         }
         MPI_Bcast(&this->icntl[22], 1, MPI_INT, 0, MPI_COMM_WORLD);//广播，只在主进程上设置矩阵
     }else{
-        //只在host 设置 icntl_22, 这里只是用它来装数值
-        MPI_Bcast(&this->icntl[22], 1, MPI_INT, 0, MPI_COMM_WORLD);
-    }; // 只在主进程上设置矩阵
-
+        MPI_Bcast(&this->icntl[22], 1, MPI_INT, 0, MPI_COMM_WORLD);//只在host 设置 icntl_22, 这里只是用它来装数值
+    }
     if(this->icntl[22]==1){/*如果是核外模式，同步路径，前缀*/
         MPI_Bcast(mumps_struct_.ooc_tmpdir, 1024, MPI_CHAR, 0, MPI_COMM_WORLD);//广播，只在主进程上设置矩阵
         MPI_Bcast(mumps_struct_.ooc_prefix, 256, MPI_CHAR, 0, MPI_COMM_WORLD);//广播，只在主进程上设置矩阵
