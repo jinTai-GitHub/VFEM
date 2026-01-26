@@ -59,6 +59,7 @@ public:
     virtual void computeJacobian(EigenDenseMatrix<Scalar>& jacobianOut) = 0;
     virtual void computeGradient(const EigenDenseVector<Scalar>& residual, EigenDenseVector<Scalar>& gradientOut) = 0;
     virtual void saveModels(const std::vector<EigenDenseVector<Scalar>>& model_History) = 0;
+    virtual void saveModels(const std::vector<EigenDenseVector<Scalar>>& model_History, const std::vector<EigenDenseVector<Scalar>>& grad_History) =0; 
 };
 
 
@@ -109,7 +110,7 @@ struct InversionConfig {
     bool parameters_adjusted = false;
 
     /*SMW 增加的单位阵权重*/
-    Scalar SMW_weight = 1e-3;
+    Scalar SMW_weight = 1e-10;
 
     /*迭代控制*/
     bool saveIterationSteps = true;
@@ -1071,7 +1072,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         result_.phi_m_History.push_back(result_.current_phi_m);// 模型拟合项 目标函数值
         result_.objective_History.push_back(result_.currentObjective);//计算目标函数值。 残差二范数 + 正则化项
         result_.RMS_History.push_back(result_.currentRMS);
-        forwardModel_->saveModels(result_.model_History);//可以保存模型
+        forwardModel_->saveModels(result_.model_History, result_.gradient_History);//可以保存模型
         /* TO DO 是不是应该在这里保存结果，或者重启结果？  */
         log(spdlog::level::info, "记录参数,保存到工作空间 state to config and data, iter:{:4d}...", iter);
         stateManager_.saveState(config_, result_);

@@ -142,6 +142,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     //eq01 and eq02
     EigenDenseMatrix rhsAndU = EigenDenseMatrix(rhs_.rows(), rhs_.cols() + matU_.cols());
     rhsAndU << rhs_, matU_;
+    EigenDenseMatrix RHS_temp = rhsAndU;
     mumpsSolverPtr_->setMatrix(matA_);
     mumpsSolverPtr_->analyzeAndFactorize();
     int groupsNum = rhsAndU.cols() / size_ + (rhsAndU.cols() % size_ == 0 ? 0 : 1);
@@ -157,6 +158,12 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
         assert(isAllRight && "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
     }
     mumpsSolverPtr_.reset();//重置指针，重要，因为别的节点计算完成就退出删除了
+    Eigen::SparseMatrix<Scalar> matAFull = matA_;
+    Eigen::SparseMatrix<Scalar, Eigen::ColMajor> matA_T = matA_.transpose();
+    matAFull += matA_T;  // 显式 eval
+    matAFull -= matA_.diagonal().sparseView().eval();
+    log(spdlog::level::info, "smwpp: solve eq01 & eq02, AX-b.norm/b.norm()={:.3e}", (matAFull*rhsAndU - RHS_temp).norm() / RHS_temp.norm());
+
     //eq03
     log(spdlog::level::info, "smwpp: 开始计算 eq03 lowRankA by Eigen...");
     evalTimeInfoChrono("smwpp: solve eq03 by Eigen.");
@@ -185,7 +192,8 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
 
         // 3. 检查收敛性
         if (cg.info() == Eigen::Success) {
-            log(spdlog::level::info, "CG converged in {} iterations", cg.iterations());
+            double residual = (lowRankA * rhsX3 - rhs).norm() / rhs.norm();
+            log(spdlog::level::info, "CG converged in {} iterations, (Ax-b).norm/b.norm={:.3e}", cg.iterations(), residual);
         } else {
             log(spdlog::level::warn, "CG did not converge");
         }
@@ -194,9 +202,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
         log(spdlog::level::info, "smwpp: lowRankA.rows()<1000, use Eigen::PartialPivLU 求解 问题 A = RHS");
         Eigen::PartialPivLU<EigenDenseMatrix> lu(lowRankA);
         rhsX3 = lu.solve(rhs);
-
-        // log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.A.shape:({},{}), A.cond:{:.3e}, timeCost:{:.3f}", 
-        // lowRankA.rows(), lowRankA.cols(), 1.0/lu.rcond(), evalTimeInfoChrono("smwpp: solve eq03 by Eigen.")/1e6);
+        log(spdlog::level::info, "smwpp: Eigen::PartialPivLU, (Ax-b).norm/b.norm()={.3e}", (lowRankA*rhsX3 - rhs).norm() / rhs.norm());
     }
     log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.A.shape:({},{}), timeCost:{:.3f}", 
         lowRankA.rows(), lowRankA.cols(), evalTimeInfoChrono("smwpp: solve eq03 by Eigen.")/1e6);

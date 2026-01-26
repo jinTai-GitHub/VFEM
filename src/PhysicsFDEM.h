@@ -12,7 +12,8 @@ public:
     OctreeVFEMmpi octreeVFEM;
     PhysicsFDEM(vec3 center, COMPLEX128_t EC, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth);
     // save inversion models
-    void saveModels (const std::vector<EigenDenseVector>& model_History) override; 
+    void saveModels (const std::vector<EigenDenseVector>& model_History) override;
+    void saveModels (const std::vector<EigenDenseVector>& model_History, const std::vector<EigenDenseVector>& grad_History) override; 
 
     /*计算yPred,并返回目标函数值*/
     void operator()(const EigenDenseVector& xIn, EigenDenseVector& yPredOut) override; 
@@ -59,6 +60,25 @@ inline void PhysicsFDEM<Scalar>::saveModels(const std::vector<PhysicsFDEM<Scalar
         model_History_complex.push_back(model.cast<COMPLEX128_t>());
     }
     octreeVFEM.saveSteps(model_History_complex, invStep-1, this->workType);
+    return;
+}
+
+template <GeophysicsInversion::InversionScalar Scalar>
+inline void PhysicsFDEM<Scalar>::saveModels(const std::vector<EigenDenseVector> &model_History, const std::vector<EigenDenseVector> &grad_History)
+{
+    std::vector<Eigen::VectorXcd> xHisZ, gradHisZ, dxHisZ;
+    int invStep = model_History.size();
+    for (auto& model : model_History){
+        xHisZ.push_back(model.cast<COMPLEX128_t>());
+    }
+    for (auto& grad : grad_History){
+        gradHisZ.push_back(grad.cast<COMPLEX128_t>());
+    }
+    dxHisZ.push_back(xHisZ[0].array().log10());
+    for (int i=1; i<xHisZ.size(); i++){
+        dxHisZ.push_back(xHisZ[i].array().log10()-xHisZ[i-1].array().log10());
+    }
+    octreeVFEM.saveSteps(xHisZ, gradHisZ, dxHisZ, invStep-1, this->workType);
     return;
 }
 

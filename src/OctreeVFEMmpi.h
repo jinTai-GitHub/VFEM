@@ -155,8 +155,12 @@ class OctreeVFEMmpi: public Octree{
     
     void eval_Es_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen);
     void eval_EsCell_new(double *inLocPtr, uint64_t locLen, COMPLEX128_t *outField, uint64_t outPtrLen, OcTreeCell* &cellPtr); //计算单个单元的电场
+    //保存反演结果，到vtk(可视化), methodType=0: AEM，methodType=1: WFEM
+    void saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps, const int &methodType=0);
+    void saveSteps(const std::vector<Eigen::VectorXcd> &xHistory, 
+                    const std::vector<Eigen::VectorXcd> &gradHistory,
+                    const std::vector<Eigen::VectorXcd> &dxHistory, const int &invStps, const int &methodType=0);
 
-    void saveSteps(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps, const int &methodType=0);//保存反演结果，到vtk(可视化), methodType=0: AEM，methodType=1: WFEM
     void saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps);//保存反演结果，到vtk(可视化)
 
     //将单元的材料参数更新从网格中更新到materials[MODEL]，materials[TOTAL]中
