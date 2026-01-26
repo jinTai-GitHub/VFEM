@@ -57,6 +57,7 @@ namespace SMWpp {
         void setMatVt(const EigenDenseMatrix& difficultMatVt);
         void setRhs(const EigenDenseMatrix& rhs);
         void setRhs(const EigenDenseVector& rhs);
+        void setTolerance(const double& tol){ SMW_errorTol = tol; };
         void getSolution(EigenDenseMatrix& solution);
         void getSolution(EigenDenseVector& solution);
         void solveHost(); // 求解方程组,主机端
@@ -66,6 +67,8 @@ namespace SMWpp {
     private:
         MPI_Comm comm_;
         int rank_, size_, MUMPS_PAR_ = 1, MUMPS_SYM_=2;
+        int continueSolve_ = 2026012601, breakSolve_ = 2026012602;
+        double SMW_errorTol=1e-6;
         EigenSparseMatrix matA_;
         EigenDenseMatrix matU_, matVt_, rhs_, solution_;
         std::shared_ptr<MUMPSpp::ParallelMumpsSolver<Scalar>> mumpsSolverPtr_;
@@ -146,33 +149,56 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     mumpsSolverPtr_->setMatrix(matA_);
     mumpsSolverPtr_->analyzeAndFactorize();
     int groupsNum = rhsAndU.cols() / size_ + (rhsAndU.cols() % size_ == 0 ? 0 : 1);
+    
     int nCols;//每次求解多少列
     //通知其他节点总共有多少次求解
+    evalTimeInfoChrono("MUMPS 求解1-2");
     MPI_Bcast(&groupsNum, 1, MPI_INT, 0, comm_);
-    for (int i = 0; i < groupsNum; i++) {//求解
-        nCols = (i<(groupsNum-1)) ? size_ : rhsAndU.cols() - i * size_;
-        if(isOutPutLog) log(spdlog::level::info,"smwpp: solve eq01 & eq02,   total cols:{}, groupsNum:{}/{}, cols:{}", rhsAndU.cols(), i+1,  groupsNum, nCols);
-        mumpsSolverPtr_->setRhs(Eigen::Map<EigenDenseMatrix>(rhsAndU.data()+i*size_*rhsAndU.rows(), rhsAndU.rows(), nCols));
-        bool isAllRight = mumpsSolverPtr_->solve();
-        if(!isAllRight) log(spdlog::level::err, "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
-        assert(isAllRight && "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
-    }
-    mumpsSolverPtr_.reset();//重置指针，重要，因为别的节点计算完成就退出删除了
+    
+    /*这一段代码用来生成完整的矩阵，用来检查结果好不好*/
     Eigen::SparseMatrix<Scalar> matAFull = matA_;
     Eigen::SparseMatrix<Scalar, Eigen::ColMajor> matA_T = matA_.transpose();
     matAFull += matA_T;  // 显式 eval
     matAFull -= matA_.diagonal().sparseView().eval();
-    log(spdlog::level::info, "smwpp: solve eq01 & eq02, AX-b.norm/b.norm()={:.3e}", (matAFull*rhsAndU - RHS_temp).norm() / RHS_temp.norm());
+
+    /*循环中多次求解需要的中间变量*/
+    EigenDenseMatrix Ainv_g_U = EigenDenseMatrix::Zero(rhsAndU.rows(), rhsAndU.cols());
+    EigenDenseMatrix residual;
+    double rhsAndU_norm = rhsAndU.norm(),resNorm_ratio;
+    while (true)
+    {/*这一步求解可能算不准，多求解几个循环，就会好很多*/
+        MPI_Bcast(&this->continueSolve_, 1, MPI_INT, 0, comm_);
+        EigenDenseMatrix RHS_res= rhsAndU-matA_*Ainv_g_U;
+        for (int i = 0; i < groupsNum; i++) {//求解
+            nCols = (i<(groupsNum-1)) ? size_ : RHS_res.cols() - i * size_;
+            if(isOutPutLog) log(spdlog::level::info,"smwpp: solve eq01 & eq02,   total cols:{}, groupsNum:{}/{}, cols:{}", rhsAndU.cols(), i+1,  groupsNum, nCols);
+            mumpsSolverPtr_->setRhs(Eigen::Map<EigenDenseMatrix>(RHS_res.data()+i*size_*RHS_res.rows(), RHS_res.rows(), nCols));
+            bool isAllRight = mumpsSolverPtr_->solve();
+            if(!isAllRight) log(spdlog::level::err, "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
+            assert(isAllRight && "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
+        }//endfunc
+        Ainv_g_U += RHS_res;
+        residual = rhsAndU-matA_*Ainv_g_U;
+        resNorm_ratio = residual.norm()/rhsAndU_norm;
+        log(spdlog::level::info, "smwpp: 求解RHS1和2, (AX-b).norm/b.norm()={:.3e}", resNorm_ratio);
+        if (resNorm_ratio < this->SMW_errorTol){
+            MPI_Bcast(&this->breakSolve_, 1, MPI_INT, 0, comm_);
+            break;
+        } 
+    }
+    log(spdlog::level::info, "smwpp: MUMPS 求解1-2, 耗时:{:.3f}", evalTimeInfoChrono("MUMPS 求解1-2")/1e6);
+    mumpsSolverPtr_.reset();//重置指针，重要，因为别的节点计算完成就退出删除了
+    rhsAndU.resize(0, 0);
 
     //eq03
     log(spdlog::level::info, "smwpp: 开始计算 eq03 lowRankA by Eigen...");
     evalTimeInfoChrono("smwpp: solve eq03 by Eigen.");
     /* 初始化低阶矩阵 lowRankA = I + Vt*RHS2*/
     EigenDenseMatrix lowRankA = EigenDenseMatrix::Identity(matU_.cols(), matU_.cols())
-    +matVt_*rhsAndU.block(0, rhs_.cols(), matU_.rows(), matU_.cols());
+    +matVt_*Ainv_g_U.block(0, rhs_.cols(), matU_.rows(), matU_.cols());
 
     EigenDenseMatrix AH_RHS,rhsX3, rhs;
-    rhs = matVt_*rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols());
+    rhs = matVt_*Ainv_g_U.block(0, 0, rhs_.rows(), rhs_.cols());
     if (lowRankA.rows()>=1000){
         // 条件数很大
         log(spdlog::level::info, "smwpp: lowRankA.rows()>=1000, use Eigen::ConjugateGradient 共轭梯度法 求解 问题 A = RHS");
@@ -207,7 +233,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     log(spdlog::level::info, "smwpp: finished solve eq03 by Eigen.A.shape:({},{}), timeCost:{:.3f}", 
         lowRankA.rows(), lowRankA.cols(), evalTimeInfoChrono("smwpp: solve eq03 by Eigen.")/1e6);
     // solution = vecX1 - matX2*vecX3
-    solution_ = rhsAndU.block(0, 0, rhs_.rows(), rhs_.cols()) - rhsAndU.block(0, rhs_.cols(), matU_.rows(), matU_.cols())*rhsX3;
+    solution_ = Ainv_g_U.block(0, 0, rhs_.rows(), rhs_.cols()) - Ainv_g_U.block(0, rhs_.cols(), matU_.rows(), matU_.cols())*rhsX3;
 }
 
 template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::solveWorkerInit() {
@@ -221,10 +247,16 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
 template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::solveWorker() {
     assert(rank_ != 0 && "rank_ == 0 为主机节点, 不能调用solveWorker, 而应该调用 solveHost");
     mumpsSolverPtr_->analyzeAndFactorize();//分析矩阵, 预处理矩阵
-    int groupNum;//等待任务
+    int groupNum, taskID;//等待任务
     MPI_Bcast(&groupNum, 1, MPI_INT, 0, comm_);//获取求解次数
-    for (int i = 0; i < groupNum; i++) {
-        mumpsSolverPtr_->solve();
+    while(true){
+        MPI_Bcast(&taskID, 1, MPI_INT, 0, comm_);
+        if (taskID == this->breakSolve_) break;
+        if (taskID == this->continueSolve_){
+            for (int i = 0; i < groupNum; i++) {
+                mumpsSolverPtr_->solve();
+            }
+        }
     }
 }
 

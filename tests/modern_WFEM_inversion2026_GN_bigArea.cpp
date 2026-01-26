@@ -77,9 +77,10 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     int64_t maxDepth=20; int64_t minDepth=5;
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     double terrin[6] = {-8000, 8000, -8000, 8000, 0.001, 8000};
-    double invArea[6] = {-1000, 1000, -1000, 1000, 0, 1000};
+    double invArea[6] = {-1000, 1000, -1000, 1000, 50, 1000};
     double anomaly[6] = {-512, 512, -512, 512, 512-128, 512+128};
     double anomalyB[6] = {-512, 0, -512, 512, 512-128, 512+128};
+    double invTop[6] = {-1000, 1000, -1000, 1000, 50, 100};
 
     auto funTerrin = [&terrin](double x,double y,double z) -> double {
         if (z>terrin[4] && z<terrin[5]) return -1.0;
@@ -97,10 +98,15 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
         if (x>invArea[0] && x<invArea[1] && y>invArea[2] && y<invArea[3] && z>invArea[4] && z<invArea[5]) return -1.0;
         return 1.0;
     };
+    auto funInvTop = [&invTop](double x,double y,double z) -> double {
+        if (x>invTop[0] && x<invTop[1] && y>invTop[2] && y<invTop[3] && z>invTop[4] && z<invTop[5]) return -1.0;
+        return 1.0;
+    };
 
 
     octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.01, terrin, 6, funTerrin);
     octree.subdivideWithMetralFunc((uint64_t)7, (uint64_t)7, 0.1, invArea, 6, funInvArea, 7);
+    // octree.subdivideWithMetralFunc((uint64_t)8, (uint64_t)8, 0.1, invTop, 6, funInvTop, 8);
 
     Eigen::MatrixXd locs;
     genReces(locs);
@@ -122,9 +128,9 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 template <GeophysicsInversion::InversionScalar Scalar>
 void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    int nFreqs = 1, nPts;/*改了频率要改这里*/
+    int nFreqs = 2, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs << 1;
+    freqs << 1, 64;
     Eigen::MatrixXd locs;
     genReces(locs);
     nPts = locs.cols();
@@ -191,7 +197,7 @@ int main(int argc, char *argv[]){
 #else
     if(rank==0) my_logger->info("启用了哪个BLAS后端? 似乎没有. Eigen BLAS backend : none");
 #endif
-#if true
+#if false
     Eigen::MatrixXd A = Eigen::MatrixXd::Random(1000,1000);
     auto  t0 = std::chrono::high_resolution_clock::now();
     Eigen::MatrixXd Ainv = A.partialPivLu().inverse();
@@ -211,7 +217,7 @@ int main(int argc, char *argv[]){
     physicsPtr->setWorkType(1);//设置工作模式，0：AEM，1：WFEM
     //init_Grid
 
-    double mayMods[6] = {-1000, 1000, -1000, 1000, 100, 1000};
+    double mayMods[6] = {-1000, 1000, -1000, 1000, 50, 1000};
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;

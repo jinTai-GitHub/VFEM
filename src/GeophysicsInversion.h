@@ -111,6 +111,7 @@ struct InversionConfig {
 
     /*SMW 增加的单位阵权重*/
     Scalar SMW_weight = 1e-10;
+    Scalar SMW_errorTol = 1e-6;
 
     /*迭代控制*/
     bool saveIterationSteps = true;
@@ -245,6 +246,7 @@ public:
         configJson["parameters_adjusted"] = config->parameters_adjusted;
         /*SMW求解器权重*/
         configJson["SMW_weight"] = config->SMW_weight;
+        configJson["SMW_errorTol"] = config->SMW_errorTol;
 
         /*反演参数*/
         configJson["iteration"] = config->currentIteration;
@@ -390,6 +392,7 @@ public:
         updatePosibleConfig(config->isConfigDataAdjusted,  configJson, "isConfigDataAdjusted", isForceUpdate);
         /*SMW 对角阵权重*/
         updatePosibleConfig(config->SMW_weight,  configJson, "SMW_weight", isForceUpdate);
+        updatePosibleConfig(config->SMW_errorTol,  configJson, "SMW_errorTol", isForceUpdate);
         /*反演参数*/
         updatePosibleConfig(config->currentIteration, configJson, "iteration",isForceUpdate);
         updatePosibleConfig(config->convergenceTolerance, configJson, "convergenceTolerance",isForceUpdate);
@@ -1060,14 +1063,16 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         result_.current_phi_m = reguStrategy_->computeObjective(config_, result_.currentModel);
         result_.currentObjective = result_.current_phi_d + result_.current_phi_m; //计算目标函数值。 残差二范数 + 正则化项
 
-        result_.currentGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*result_.currentResidual;
+        EigenDenseVector<Scalar> dataGradient = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*result_.currentResidual;
+        result_.currentGradient = dataGradient;/*数据拟合项梯度*/
         result_.currentGradient += reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
         result_.currentRMS = std::sqrt((config_->observationWeights*result_.currentResidual).squaredNorm() / config_->observations.size());
 
         log(spdlog::level::info, "记录反演参数,保存模型...");
         result_.model_History.push_back(result_.currentModel);
         result_.preds_History.push_back(result_.currentPreds);
-        result_.gradient_History.push_back(result_.currentGradient);
+        log(spdlog::level::info, "记录反演参数,保存的是数据拟合项梯度...");
+        result_.gradient_History.push_back(dataGradient);
         result_.phi_d_History.push_back(result_.current_phi_d);// 数据拟合项 目标函数值
         result_.phi_m_History.push_back(result_.current_phi_m);// 模型拟合项 目标函数值
         result_.objective_History.push_back(result_.currentObjective);//计算目标函数值。 残差二范数 + 正则化项
@@ -1114,12 +1119,13 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         smwSolverPtr->setMatU(result_.jacobian.adjoint()*config_->observationWeights.adjoint());
         smwSolverPtr->setMatVt(real_imag_transform.asDiagonal()*config_->observationWeights*result_.jacobian);/*U*RI*Vt是海瑟矩阵*/
         smwSolverPtr->setRhs(result_.currentNegaGradient); // 设置方程组的右侧向量
+        smwSolverPtr->setTolerance(config_->SMW_errorTol); // 设置SMW中直接求解器的精度
         smwSolverPtr->solveHost(); // 求解方程组
         smwSolverPtr->getSolution(result_.currentDx); // 获取解
         log(spdlog::level::info, "计算更新方向 smwSolver 结束,计算残差...");
         /*更新方向误差*/
         Eigen::VectorXd resAx= simpleA*result_.currentDx + result_.jacobian.adjoint()*config_->observationWeights.adjoint()* (config_->observationWeights*result_.jacobian*result_.currentDx);
-        log(spdlog::level::info,"计算更新方向 残差 residual : Adx.norm = {:.6e}, b.norm = {:.6e}, Dx.norm = {:.6e}, Ax-b.norm = {:.6e}", resAx.norm(), result_.currentNegaGradient.norm(), result_.currentDx.norm(), (resAx - result_.currentNegaGradient).norm());
+        log(spdlog::level::info,"计算更新方向 残差 residual : Adx.norm = {:.6e}, b.norm = {:.6e}, Dx.norm = {:.6e}, (Ax-b).norm/b.norm = {:.6e}", resAx.norm(), result_.currentNegaGradient.norm(), result_.currentDx.norm(), (resAx - result_.currentNegaGradient).norm()/result_.currentNegaGradient.norm());
 
         //下降方向检查，isDescentDirection chechk if the update direction is a descent direction
         result_.gradient_dot_step = result_.currentGradient.dot(result_.currentDx);
