@@ -188,7 +188,6 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
     yPred = 2.0* yPred.array().inverse();
     jacobianOut =( yPred.asDiagonal() * jacobianOut);
 #endif
-    log(spdlog::level::info, "check jacobianOut.norm:{}...", jacobianOut.norm());
     return;
 }
 

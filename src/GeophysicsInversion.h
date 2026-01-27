@@ -1111,9 +1111,23 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         auto smwSolverPtr = std::make_shared<SMWpp::ShermanMorrisonWoodburySolver<Scalar>>(comm);
         smwSolverPtr->set_logger(this->get_logger());
         smwSolverPtr->setMatA(simpleA_upper, matA_SYM);
+#if true
         smwSolverPtr->setMatU(result_.jacobian.adjoint()*config_->observationWeights.adjoint());
         smwSolverPtr->setMatVt(real_imag_transform.asDiagonal()*config_->observationWeights*result_.jacobian);/*U*RI*Vt是海瑟矩阵*/
         smwSolverPtr->setRhs(result_.currentNegaGradient); // 设置方程组的右侧向量
+#else
+        int dataOneFreq = config_->observations.size() / 4;
+        int complexDataLen = config_->observations.size()/2;
+        int modSize = result_.currentModel.size();
+        Eigen::MatrixXd MatVt(2*dataOneFreq, modSize);
+        MatVt.block(0, 0, dataOneFreq, modSize) = (config_->observationWeights*result_.jacobian).block(0, 0, dataOneFreq, modSize);
+        MatVt.block(dataOneFreq, 0, dataOneFreq, modSize) = (config_->observationWeights*result_.jacobian).block(dataOneFreq+complexDataLen, 0, dataOneFreq, modSize);
+        Eigen::VectorXd grad1 = -MatVt*result_.currentResidual;
+        grad1 -=reguStrategy_->computeGradient(config_, result_.currentModel);//计算目标函数对模型的梯度
+        smwSolverPtr->setMatU(MatVt.adjoint());
+        smwSolverPtr->setMatVt(MatVt);/*U*RI*Vt是海瑟矩阵*/
+        smwSolverPtr->setRhs(grad1); // 设置方程组的右侧向量
+#endif
         smwSolverPtr->solveHost(); // 求解方程组
         smwSolverPtr->getSolution(result_.currentDx); // 获取解
         log(spdlog::level::info, "计算更新方向 smwSolver 结束,计算残差...");

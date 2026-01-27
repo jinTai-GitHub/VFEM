@@ -1223,7 +1223,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                         matSysWFEM_Upper.rows(), matSysWFEM_Upper.cols(),matSysWFEM_Upper.nonZeros(),matSysWFEM_Upper.outerIndexPtr(),matSysWFEM_Upper.innerIndexPtr(),matSysWFEM_Upper.valuePtr());
                     Eigen::MatrixXcd saveX = writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols);
                     std::filesystem::path save_SOLVER_TEST("./SOLVER_TEST");
-                    if (rank==mpiRoot && !std::filesystem::exists(save_SOLVER_TEST)) std::filesystem::create_directory(save_SOLVER_TEST);
+                    if (rank==mpiRoot && !std::filesystem::exists(save_SOLVER_TEST)) std::filesystem::create_directories(save_SOLVER_TEST);
                     std::filesystem::path save_rhs_full_name = save_SOLVER_TEST / "rhs_.mtx";
                     std::filesystem::path save_system_full_name = save_SOLVER_TEST / "system_upper.spmtx";
                     std::string savexName = "x_atFreq_"+std::to_string(int(current_MPI_Frequency))+".mtx";
@@ -2774,7 +2774,7 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjo
         eval_Rhs_WFEM(this->matRhsWFEM, this->matPrimaryFieldWFEM, this->freqsWFEM);//计算全部频率下的WFEM的右端项
 
         this->logger->info("evalMatrixL_Loc_WFEM...");
-        evalMatrixL_Loc_WFEM(this->receLocsWFEM, this->receFieldsWFEM, this->matLLocWFEM, true);//计算全部接收点下的WFEM的矩阵L_right_mat
+        evalMatrixL_Loc_WFEM(this->receLocsWFEM, this->receFieldsWFEM, this->matLLocWFEM, false);//计算全部接收点下的WFEM的矩阵L_right_mat
         this->logger->info("evalMatrixL_Freq_WFEM...");
         evalMatrixL_Freq_WFEM(this->receLocsWFEM, this->receFieldsWFEM, this->freqsWFEM, this->matLfreqWFEM);//计算全部频率下的WFEM的矩阵L_left_vec
 
@@ -3165,7 +3165,7 @@ void OctreeVFEMmpi::genJacobi_WFEM(const MPI_Comm &comm, const std::string &save
     for (int idFreq = 0; idFreq < freqsSize; idFreq++){
         /*  获取插值矩阵L，以及一些相关信息  */
         if (rank==0) {
-            this->logger->trace("eval adjoint for freq_indice:{}...", idFreq);
+            if(isOutPutLog) this->logger->trace("伴随正演第{}个频率", idFreq);
             if(isOutPutLog) this->logger->trace("evalMatrixL_WFEM...");
             /*不在之前保存 matLWFEM ，重新算一下吧，应该计算量不大的*/
             this->evalMatrixL_WFEM(matLWFEM, this->matLLocWFEM, this->matLfreqWFEM.col(idFreq));

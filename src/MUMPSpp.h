@@ -339,7 +339,7 @@ inline void ParallelMumpsSolver<Scalar>::saveState(const std::string &save_dir, 
     
     /*检查现在是否是核外模式,留下核外模式的文件*/
     if (my_rank_ == 0 && this->icntl[22] == 1) {
-        this->log(spdlog::level::info, "JOB 7: Out-of-core files will not be delete.");
+        // this->log(spdlog::level::info, "MUMPS saveState: JOB 7: Out-of-core files will not be delete.");
         this->icntl[34] =1; // 1: do not delete files, default is 0, means delete files
         /*核外模型要不要考虑也检查并删除呢？*/
     }
@@ -393,21 +393,19 @@ inline bool ParallelMumpsSolver<Scalar>::checkJOBstate(){
 template <typename Scalar>
 inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorizeOLD(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX", bool outLogFlag=false)
 {
-#if true
+#if false
     this->analyze(oocDir, oocPrefix, outLogFlag);
     this->factorize(oocDir, oocPrefix, outLogFlag);
 #else
-    outLogFlag=false;
     // 生成程序当前路径
     if (my_rank_==0) {
         std::filesystem::path oocDirPath = std::filesystem::path(oocDir);
         if( mumps_struct_.n >800000 || mumps_struct_.nnz > 10000000){
             this->icntl[22] = 1; // Out-of-core factorization and solve phases.
-            if (!std::filesystem::exists(oocDirPath)) std::filesystem::create_directory(oocDirPath);
+            if (!std::filesystem::exists(oocDirPath)) std::filesystem::create_directories(oocDirPath);
             strcpy(mumps_struct_.ooc_tmpdir, oocDirPath.string().c_str());
             strcpy(mumps_struct_.ooc_prefix, oocPrefix.c_str());
-            this->log(spdlog::level::info, "n:{}, nnz:{}, 启用核外存储(OOC)模式...",mumps_struct_.n, mumps_struct_.nnz);
-            this->log(spdlog::level::info, "    OOC: files in {}, prefix: {}", mumps_struct_.ooc_tmpdir, mumps_struct_.ooc_prefix);
+            this->log(spdlog::level::info, "n:{}, nnz:{}, 启用核外存储(OOC)模式于: {}...",mumps_struct_.n, mumps_struct_.nnz,mumps_struct_.ooc_tmpdir);
         }
         MPI_Bcast(&this->icntl[22], 1, MPI_INT, 0, MPI_COMM_WORLD);//广播，只在主进程上设置矩阵
     }else{
@@ -461,11 +459,13 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorizeOLD(const std::strin
 template <typename Scalar>
 inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize(const std::string &oocDir, const std::string &oocPrefix, const std::string &analyzeDir, const std::string &analyzePrefix, bool outLogFlag)
 {
-    outLogFlag=true;
+    // this->analyzeAndFactorizeOLD(oocDir, oocPrefix, outLogFlag);
+
     if (my_rank_==0 && outLogFlag) this->log(spdlog::level::info, "MUMPS: Analyzing...Dir:{}, Prefix: {}", analyzeDir, analyzePrefix);
     this->analyze(analyzeDir, analyzePrefix, outLogFlag);
     if (my_rank_==0 && outLogFlag) this->log(spdlog::level::info, "MUMPS: Factorizing...Dir: {}, Prefix: {}", oocDir, oocPrefix);
     this->factorize(oocDir, oocPrefix, outLogFlag);
+
     return;
 }
 
@@ -479,19 +479,33 @@ inline void ParallelMumpsSolver<Scalar>::analyze(const std::string &saveStateDir
     3. 如何判断加载的对不对？
     */
     bool saveStateFlag = true;
-    outLogFlag = true;
-    log(spdlog::level::info, "MUMPS: Analyzing...dir:{}, prefix:{}", saveStateDir, saveStatePrefix);
     if (my_rank_==0) {
         /*需要save analysis 的state*/
-        log(spdlog::level::info, "MUMPS: Analyzing...");
+        if(outLogFlag) log(spdlog::level::info, "MUMPS: Analyzing...dir:{}, prefix:{}", saveStateDir, saveStatePrefix);
         std::filesystem::path anaSavePath = std::filesystem::path(saveStateDir);
-        if (!std::filesystem::exists(anaSavePath)) {
-            log(spdlog::level::info, "MUMPS: Analyzing...dir:{} not exist, create dir...", anaSavePath.string());
-            std::filesystem::create_directory(anaSavePath);
-            log(spdlog::level::info, "MUMPS: Analyzing...dir:{} created.", anaSavePath.string());
+        if (!std::filesystem::exists(anaSavePath) || !std::filesystem::is_directory(anaSavePath)) {
+            /* 若不存在文件夹, 要保存，为true*/
             saveStateFlag = true;
+            log(spdlog::level::info, "MUMPS: Analyzing...dir:{} not exist, create dir...", anaSavePath.string());
+            std::filesystem::create_directories(anaSavePath);
         }else{
-            saveStateFlag = false;
+            /*若存在文件夹，检查文件夹中是否存在前缀为 saveStatePrefix 的文件,
+            1. 加载全部的文件，检查前缀是否符合
+            */
+            int count = 0;
+            for (const auto& entry : std::filesystem::directory_iterator(anaSavePath)){
+                if (entry.is_regular_file() 
+                && entry.path().filename().string().starts_with(saveStatePrefix) 
+                && entry.path().filename().string().ends_with(".info")){
+                    count++;
+                }
+            }
+            if (count ==this->nprocs_) {
+                if(outLogFlag) log(spdlog::level::info, "MUMPS: Analyzing. 找到.info文件数量{} ==size({}), 不需要分析..", count, this->nprocs_);
+                saveStateFlag = false;/*需要找到数量匹配的文件*/
+            }else{
+                log(spdlog::level::info, "MUMPS: Analyzing. 找到.info文件数量{} !=size({}), 需要分析..", count, this->nprocs_);
+            }
         }
         MPI_Bcast(&saveStateFlag, 1, MPI_C_BOOL, 0, MPI_COMM_WORLD);//只在host 设置 icntl_22, 这里只是用它来装数值
     }else{
@@ -535,11 +549,10 @@ inline void ParallelMumpsSolver<Scalar>::factorize(const std::string &oocDir, co
         std::filesystem::path oocDirPath = std::filesystem::path(oocDir);
         if( mumps_struct_.n >800000 || mumps_struct_.nnz > 10000000){
             this->icntl[22] = 1; // Out-of-core factorization and solve phases.
-            if (!std::filesystem::exists(oocDirPath)) std::filesystem::create_directory(oocDirPath);
+            if (!std::filesystem::exists(oocDirPath)) std::filesystem::create_directories(oocDirPath);
             strcpy(mumps_struct_.ooc_tmpdir, oocDirPath.string().c_str());
             strcpy(mumps_struct_.ooc_prefix, oocPrefix.c_str());
-            this->log(spdlog::level::info, "n:{}, nnz:{}, 启用核外存储(OOC)模式...",mumps_struct_.n, mumps_struct_.nnz);
-            this->log(spdlog::level::info, "    OOC: files in {}, prefix: {}", mumps_struct_.ooc_tmpdir, mumps_struct_.ooc_prefix);
+            if(outLogFlag) this->log(spdlog::level::info, "    n:{}, nnz:{}, 启用核外存储(OOC)模式于：{}...",mumps_struct_.n, mumps_struct_.nnz,mumps_struct_.ooc_tmpdir);
         }
         MPI_Bcast(&this->icntl[22], 1, MPI_INT, 0, MPI_COMM_WORLD);//广播，只在主进程上设置矩阵
     }else{

@@ -7,7 +7,7 @@ auto OctreeVFEMmpi::getEp_AEM_RW(const MPI_Comm &comm, AEMSourceInfo &sourceInfo
     MPI_Comm_rank(comm, &rank);
     /*检查文件夹是否存在, 不存在则创建*/
     std::filesystem::path save_dir_path(save_dir);
-    if (rank==mpiRoot && !std::filesystem::exists(save_dir_path)) std::filesystem::create_directory(save_dir_path);
+    if (rank==mpiRoot && !std::filesystem::exists(save_dir_path)) std::filesystem::create_directories(save_dir_path);
 
     /*计算出本文件名字，组合多个信息来生成文件名，避免因为改参数导致文件读写错误*/
     int EpSize = this->totalIndexEdgeNum;
@@ -33,7 +33,7 @@ auto OctreeVFEMmpi::getIE_AEM_RW(const MPI_Comm &comm, AEMSourceInfo &sourceInfo
     int rank, mpiRoot = 0;
     MPI_Comm_rank(comm, &rank);
     std::filesystem::path save_dir_path(save_dir);
-    if (rank==mpiRoot && !std::filesystem::exists(save_dir_path)) std::filesystem::create_directory(save_dir_path);
+    if (rank==mpiRoot && !std::filesystem::exists(save_dir_path)) std::filesystem::create_directories(save_dir_path);
 
     /*计算出本文件名字，组合多个信息来生成文件名，避免因为改参数导致文件读写错误*/
     uint32_t IEmatCols = this->unZipSize, IEpxMatRows = this->modelSize;
