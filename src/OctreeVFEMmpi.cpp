@@ -1102,7 +1102,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
             evalTimeInfoChrono("analyzeAndFactorize");
             if (isOutPutLog) this->logger->trace("analyzeAndFactorize...");
             mumpsPPSolver.setMatrix(matSysWFEM_Upper);
-            mumpsPPSolver.analyzeAndFactorize(save_freq_dir.string(), "mumps_ooc", (save_root_dir/"Analyze").string(), this->analyzePrefix); //mpi并行求解器，分析并计算LU分解
+            mumpsPPSolver.analyzeAndFactorize(save_freq_dir.string(), "mumps_ooc", (save_root_dir/("Analyze")).string(), this->analyzePrefix); //mpi并行求解器，分析并计算LU分解
 
             if (isOutPutLog) this->logger->trace("analyzeAndFactorize finished...");
             time_AnaFacorize = evalTimeInfoChrono("analyzeAndFactorize");
@@ -2990,7 +2990,7 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm &comm, const std::string &sav
             mumpsPPSolver.setMatrix(matSysWFEM_Upper);
 
             if (isOutPutLog) this->logger->trace("analyzeAndFactorize...");
-            mumpsPPSolver.analyzeAndFactorize(save_freq_dir.string(), "mumps_ooc", (save_root_dir/"Analyze").string(), this->analyzePrefix); //mpi并行求解器，分析并计算LU分解
+            mumpsPPSolver.analyzeAndFactorize(save_freq_dir.string(), "mumps_ooc", (save_root_dir/("Analyze")).string(), this->analyzePrefix); //mpi并行求解器，分析并计算LU分解
 
 
             if (isOutPutLog) this->logger->trace("saveState to {}", save_freq_dir.string());

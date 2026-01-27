@@ -137,11 +137,11 @@ public:
 
     /// @brief 返回当前JOB状态: true: 正常; false: 异常
     bool checkJOBstate();
-    void analyze(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX", bool outLogFlag=false);
+    void analyze(const std::string& saveStateDir="./MUMPS_OOC_TMPDIR", const std::string& saveStatePrefix="MUMPS_OOC_PREFIX", bool outLogFlag=false);
     void factorize(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX", bool outLogFlag=false);
     void analyzeAndFactorize(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX",
-        const std::string& analyzeDir="./MUMPS_ANALYZA_TMPDIR", const std::string& analyzePrefix="MUMPS_ANALYZA_PREFIX",
-        bool outLogFlag=false);
+    const std::string& analyzeDir="./MUMPS_ANALYZE_TMPDIR", const std::string& analyzePrefix="MUMPS_ANALYZE_PREFIX",
+    bool outLogFlag=false);
     void analyzeAndFactorizeOLD(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX", bool outLogFlag=false);
     bool solve();
 
@@ -461,6 +461,7 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorizeOLD(const std::strin
 template <typename Scalar>
 inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize(const std::string &oocDir, const std::string &oocPrefix, const std::string &analyzeDir, const std::string &analyzePrefix, bool outLogFlag)
 {
+    outLogFlag=true;
     if (my_rank_==0 && outLogFlag) this->log(spdlog::level::info, "MUMPS: Analyzing...Dir:{}, Prefix: {}", analyzeDir, analyzePrefix);
     this->analyze(analyzeDir, analyzePrefix, outLogFlag);
     if (my_rank_==0 && outLogFlag) this->log(spdlog::level::info, "MUMPS: Factorizing...Dir: {}, Prefix: {}", oocDir, oocPrefix);
@@ -478,11 +479,16 @@ inline void ParallelMumpsSolver<Scalar>::analyze(const std::string &saveStateDir
     3. 如何判断加载的对不对？
     */
     bool saveStateFlag = true;
+    outLogFlag = true;
+    log(spdlog::level::info, "MUMPS: Analyzing...dir:{}, prefix:{}", saveStateDir, saveStatePrefix);
     if (my_rank_==0) {
         /*需要save analysis 的state*/
+        log(spdlog::level::info, "MUMPS: Analyzing...");
         std::filesystem::path anaSavePath = std::filesystem::path(saveStateDir);
         if (!std::filesystem::exists(anaSavePath)) {
+            log(spdlog::level::info, "MUMPS: Analyzing...dir:{} not exist, create dir...", anaSavePath.string());
             std::filesystem::create_directory(anaSavePath);
+            log(spdlog::level::info, "MUMPS: Analyzing...dir:{} created.", anaSavePath.string());
             saveStateFlag = true;
         }else{
             saveStateFlag = false;
