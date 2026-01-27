@@ -3,7 +3,7 @@
 
 #include "GeophysicsInversion.h"
 #include "OctreeVFEMmpi.h"
-#define LN_OBSDATA true
+#define LN_OBSDATA false
 
 template <GeophysicsInversion::InversionScalar Scalar>
 class PhysicsFDEM : public GeophysicsInversion::PhysicsStrategy<Scalar>{

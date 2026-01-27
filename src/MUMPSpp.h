@@ -137,7 +137,12 @@ public:
 
     /// @brief 返回当前JOB状态: true: 正常; false: 异常
     bool checkJOBstate();
-    void analyzeAndFactorize(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX", bool outLogFlag=false);
+    void analyze(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX", bool outLogFlag=false);
+    void factorize(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX", bool outLogFlag=false);
+    void analyzeAndFactorize(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX",
+        const std::string& analyzeDir="./MUMPS_ANALYZA_TMPDIR", const std::string& analyzePrefix="MUMPS_ANALYZA_PREFIX",
+        bool outLogFlag=false);
+    void analyzeAndFactorizeOLD(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX", bool outLogFlag=false);
     bool solve();
 
     // --------------------------
@@ -386,8 +391,13 @@ inline bool ParallelMumpsSolver<Scalar>::checkJOBstate(){
 }
 
 template <typename Scalar>
-inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX", bool outLogFlag=false)
+inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorizeOLD(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX", bool outLogFlag=false)
 {
+#if true
+    this->analyze(oocDir, oocPrefix, outLogFlag);
+    this->factorize(oocDir, oocPrefix, outLogFlag);
+#else
+    outLogFlag=false;
     // 生成程序当前路径
     if (my_rank_==0) {
         std::filesystem::path oocDirPath = std::filesystem::path(oocDir);
@@ -442,12 +452,137 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize(const std::string& 
         COUNT_INFOG0_9++;
     }
     assert(this->is_factorized_); // 分解阶段必须成功
+
+#endif
+    return;
+    
+}
+
+template <typename Scalar>
+inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize(const std::string &oocDir, const std::string &oocPrefix, const std::string &analyzeDir, const std::string &analyzePrefix, bool outLogFlag)
+{
+    if (my_rank_==0 && outLogFlag) this->log(spdlog::level::info, "MUMPS: Analyzing...Dir:{}, Prefix: {}", analyzeDir, analyzePrefix);
+    this->analyze(analyzeDir, analyzePrefix, outLogFlag);
+    if (my_rank_==0 && outLogFlag) this->log(spdlog::level::info, "MUMPS: Factorizing...Dir: {}, Prefix: {}", oocDir, oocPrefix);
+    this->factorize(oocDir, oocPrefix, outLogFlag);
+    return;
+}
+
+template <typename Scalar>
+inline void ParallelMumpsSolver<Scalar>::analyze(const std::string &saveStateDir, const std::string &saveStatePrefix, bool outLogFlag)
+{/*
+    这里实现一个analysis 单独的调用，因为分析阶段只与矩阵的结构有关，所以最好是单独调用，避免每次求解都重新分析
+    只要网格不更新，analysis阶段就不需要重新调用.本函数实现功能：
+    1. 分析指定路径，是否有保存(saveState)的结果, 若有则直接加载.
+    2. 若没有，则进行analysis，并保存(saveState)结果
+    3. 如何判断加载的对不对？
+    */
+    bool saveStateFlag = true;
+    if (my_rank_==0) {
+        /*需要save analysis 的state*/
+        std::filesystem::path anaSavePath = std::filesystem::path(saveStateDir);
+        if (!std::filesystem::exists(anaSavePath)) {
+            std::filesystem::create_directory(anaSavePath);
+            saveStateFlag = true;
+        }else{
+            saveStateFlag = false;
+        }
+        MPI_Bcast(&saveStateFlag, 1, MPI_C_BOOL, 0, MPI_COMM_WORLD);//只在host 设置 icntl_22, 这里只是用它来装数值
+    }else{
+        MPI_Bcast(&saveStateFlag, 1, MPI_C_BOOL, 0, MPI_COMM_WORLD);//只在host 设置 icntl_22, 这里只是用它来装数值
+    }
+
+    this->icntl[1]=-1; //<=0 : no printing 6:
+    this->icntl[2]=-1; //<=0 : no printing
+    this->icntl[3]=-1; //<=0 : no printing
+    this->icntl[4]= 4;//infomation output intel 1~4, 1:only Error, 4:all, default is 2
+
+    this->icntl[5]=0; //(default)assembled format. input Matrix is assembled
+    this->icntl[18]=0; //the input matrix is centralized on the host
+    /* Call the MUMPS package (analyse, factorization and solve). */
+    this->icntl[28]=0;//0:auto; 1:sequential computation; 2:parallel computation
+    this->icntl[29]=0;//0:auto; 1:PT-SCOTCH; 2:ParMetis
+    this->icntl[16]=0;//设置线程数量，设置为0是自动设置
+
+    /*analyze*/
+    if (!saveStateFlag){
+        if (my_rank_==0 && outLogFlag) this->log(spdlog::level::info, "MUMPS: 读取分析文件, 从 {}...", saveStateDir);
+        this->restoreState(saveStateDir, saveStatePrefix);
+        this->is_analyzed_ = true;
+        this->is_factorized_ = false;/*修正 restoreState给置为的true */
+    }else{
+        if (my_rank_==0 && outLogFlag) this->log(spdlog::level::info, "MUMPS: Analyzing...");
+        this->icntl[8] = 0; /* 不应用缩放, 因为缩放会用到矩阵A的元素值，而不应用可以只用A的行列号, No scaling applied/computed.*/ 
+        mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::ANALYSIS);
+        MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
+        this->is_analyzed_ = this->checkJOBstate();
+        assert(this->is_analyzed_); // 分析阶段必须成功
+        if (my_rank_==0 && outLogFlag) this->log(spdlog::level::info, "MUMPS:Analysis 完成, 保存到: save to: {}...", saveStateDir);
+        this->saveState(saveStateDir, saveStatePrefix);
+    }//if (saveStateFlag)
+}
+
+template <typename Scalar>
+inline void ParallelMumpsSolver<Scalar>::factorize(const std::string &oocDir, const std::string &oocPrefix, bool outLogFlag)
+{
+    if (my_rank_==0) {
+        std::filesystem::path oocDirPath = std::filesystem::path(oocDir);
+        if( mumps_struct_.n >800000 || mumps_struct_.nnz > 10000000){
+            this->icntl[22] = 1; // Out-of-core factorization and solve phases.
+            if (!std::filesystem::exists(oocDirPath)) std::filesystem::create_directory(oocDirPath);
+            strcpy(mumps_struct_.ooc_tmpdir, oocDirPath.string().c_str());
+            strcpy(mumps_struct_.ooc_prefix, oocPrefix.c_str());
+            this->log(spdlog::level::info, "n:{}, nnz:{}, 启用核外存储(OOC)模式...",mumps_struct_.n, mumps_struct_.nnz);
+            this->log(spdlog::level::info, "    OOC: files in {}, prefix: {}", mumps_struct_.ooc_tmpdir, mumps_struct_.ooc_prefix);
+        }
+        MPI_Bcast(&this->icntl[22], 1, MPI_INT, 0, MPI_COMM_WORLD);//广播，只在主进程上设置矩阵
+    }else{
+        MPI_Bcast(&this->icntl[22], 1, MPI_INT, 0, MPI_COMM_WORLD);//只在host 设置 icntl_22, 这里只是用它来装数值
+    }
+    if(this->icntl[22]==1){/*如果是核外模式，同步路径，前缀*/
+        MPI_Bcast(mumps_struct_.ooc_tmpdir, 1024, MPI_CHAR, 0, MPI_COMM_WORLD);//广播，只在主进程上设置矩阵
+        MPI_Bcast(mumps_struct_.ooc_prefix, 256, MPI_CHAR, 0, MPI_COMM_WORLD);//广播，只在主进程上设置矩阵
+    }
+
+    this->icntl[1]=-1; //<=0 : no printing 6:
+    this->icntl[2]=-1; //<=0 : no printing
+    this->icntl[3]=-1; //<=0 : no printing
+    this->icntl[4]= 4;//infomation output intel 1~4, 1:only Error, 4:all, default is 2
+
+    this->icntl[5]=0; //(default)assembled format. input Matrix is assembled
+    this->icntl[18]=0; //the input matrix is centralized on the host
+    /* Call the MUMPS package (analyse, factorization and solve). */
+    this->icntl[28]=0;//0:auto; 1:sequential computation; 2:parallel computation
+    this->icntl[29]=0;//0:auto; 1:PT-SCOTCH; 2:ParMetis
+    this->icntl[16]=0;//设置线程数量，设置为0是自动设置
+
+
+    assert(this->is_analyzed_ && "MUMPS analyze failed"); // 分析阶段必须成功
+    if (my_rank_==0 && outLogFlag) {this->log(spdlog::level::info, "MUMPS: Factorizing...");};
+
+    this->icntl[8] = 77; /* 不应用缩放, 因为缩放会用到矩阵A的元素值，而不应用可以只用A的行列号, No scaling applied/computed.*/ 
+
+    mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::FACTORLIZE);
+    MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
+    this->is_factorized_ = this->checkJOBstate();
+    // 根据返回的错误进行处理 INFOG(1)=-9
+    int COUNT_INFOG0_9 = 0;//INFOG(1)=-9, try to increase ICNTL(14),
+    while (mumps_struct_.infog[0]==-9 && COUNT_INFOG0_9 < 5) {//通过增大ICNTL(14) (最大5次)的值可能有帮助 解决 infog[0]=-9
+        this->icntl[14] = this->icntl[14] * 2;
+        if (my_rank_ == 0) this->log(spdlog::level::warn, "MUMPS job=2 factorising... error: INFOG(1)=-9, try to increase ICNTL(14) to {}", this->icntl[14]);
+        mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::FACTORLIZE); //re-factorize-1
+        MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);//re-factorize-2
+        this->is_factorized_ = this->checkJOBstate();//re-factorize-3
+        COUNT_INFOG0_9++;
+    }
+    assert(this->is_factorized_); // 分解阶段必须成功
     return;
 }
 
 template <typename Scalar>
 inline bool ParallelMumpsSolver<Scalar>::solve(){
     assert(this->is_analyzed_ && this->is_factorized_ && "MUMPS analyze or factorize failed"); // 分析、分解阶段必须成功
+    this->icntl[27]=-32; /*每次求解多少列， default: -32, in-core 最大32列， out-core 最大64列 */
     mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::SOLVE);
     MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
     this->is_solved_ = this->checkJOBstate();

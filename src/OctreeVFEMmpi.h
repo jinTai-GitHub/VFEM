@@ -10,6 +10,7 @@
 #include <filesystem>
 class OctreeVFEMmpi: public Octree{
     public:
+    std::string analyzePrefix="analyze_defaultprefix"; //分析文件前缀
     Eigen::Vector3d sourceDipoleLoc, sourceDipoleDir, receiverLoc, receiverDir;
     bool isMagDipole; //是否是磁偶极子,磁性源
     double magMoment;

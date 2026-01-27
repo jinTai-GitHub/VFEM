@@ -79,10 +79,12 @@ void OctreeVFEMmpi::updateIndex()
     vertexPtrList.clear();
     int rank;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    this->analyzePrefix = "mumps_C"+std::to_string(this->totalLeafCellPtr.size())+"E"+std::to_string(this->totalIndexEdgeNum) + "V"+std::to_string(this->totalVertexNum);
     if(rank==0){
         this->logger->info("octree.updateIndex: grid totalCell Num: {}", this->totalLeafCellPtr.size());
         this->logger->info("octree.updateIndex: finished set edge Index, total Edge num: {}", this->totalIndexEdgeNum);
         this->logger->info("octree.updateIndex: finished set vertex Index, total vertex num: {}", this->totalVertexNum);
+        this->logger->info("analyzePrefix: {}", this->analyzePrefix);
     }
 }
 
@@ -1100,7 +1102,8 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
             evalTimeInfoChrono("analyzeAndFactorize");
             if (isOutPutLog) this->logger->trace("analyzeAndFactorize...");
             mumpsPPSolver.setMatrix(matSysWFEM_Upper);
-            mumpsPPSolver.analyzeAndFactorize(save_freq_dir.string(), "mumps_ooc"); //mpi并行求解器，分析并计算LU分解
+            mumpsPPSolver.analyzeAndFactorize(save_freq_dir.string(), "mumps_ooc", (save_root_dir/"Analyze").string(), this->analyzePrefix); //mpi并行求解器，分析并计算LU分解
+
             if (isOutPutLog) this->logger->trace("analyzeAndFactorize finished...");
             time_AnaFacorize = evalTimeInfoChrono("analyzeAndFactorize");
 
@@ -2987,7 +2990,8 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm &comm, const std::string &sav
             mumpsPPSolver.setMatrix(matSysWFEM_Upper);
 
             if (isOutPutLog) this->logger->trace("analyzeAndFactorize...");
-            mumpsPPSolver.analyzeAndFactorize(save_freq_dir.string(), "mumps_ooc"); //mpi并行求解器，分析并计算LU分解
+            mumpsPPSolver.analyzeAndFactorize(save_freq_dir.string(), "mumps_ooc", (save_root_dir/"Analyze").string(), this->analyzePrefix); //mpi并行求解器，分析并计算LU分解
+
 
             if (isOutPutLog) this->logger->trace("saveState to {}", save_freq_dir.string());
             mumpsPPSolver.saveState(save_freq_dir.string(), save_prefix);
