@@ -128,9 +128,9 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 template <GeophysicsInversion::InversionScalar Scalar>
 void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    int nFreqs = 2, nPts;/*改了频率要改这里*/
+    int nFreqs = 1, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs << 1, 64;
+    freqs << 1;
     Eigen::MatrixXd locs;
     genReces(locs);
     nPts = locs.cols();
@@ -366,11 +366,16 @@ int main(int argc, char *argv[]){
         configPtr->observations.resize(configDataSize*2);
         configPtr->observations.segment(0, configDataSize) = physicsPtr->octreeVFEM.yObs.real();
         configPtr->observations.segment(configDataSize, configDataSize) = physicsPtr->octreeVFEM.yObs.imag();
+
         configPtr->initialModel.resize(configModSize);
         configPtr->initialModel = logXinit;
          /*wait modified 还没有加噪声，就设置的0.01的方差*/
         configPtr->observationWeights = (100.0/configPtr->observations.array().abs()).matrix().asDiagonal();
-
+#if LN_OBSDATA
+        Eigen::VectorXd Jlny_y_inv = 0.5*configPtr->observations.array(); /*雅可比矩阵的逆矩阵 J = (2*x)/(x**2) = 2/x, Jinv = x/2 */
+        configPtr->observations = configPtr->observations.array().square().log();
+        configPtr->observationWeights = configPtr->observationWeights*Jlny_y_inv.asDiagonal();/*Wy = Wx*Jinv*/
+#endif 
 
         configPtr->modelRefs.push_back(logXref);
         configPtr->modelRefs.push_back(logXref);

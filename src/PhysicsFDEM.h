@@ -3,6 +3,7 @@
 
 #include "GeophysicsInversion.h"
 #include "OctreeVFEMmpi.h"
+#define LN_OBSDATA true
 
 template <GeophysicsInversion::InversionScalar Scalar>
 class PhysicsFDEM : public GeophysicsInversion::PhysicsStrategy<Scalar>{
@@ -124,12 +125,19 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
     yPredOut.segment(       0, yObsSize) = yPredsComplex.real();//场值
     yPredOut.segment(yObsSize, yObsSize) = yPredsComplex.imag();//场值
 
+#if LN_OBSDATA
+/* 把观测数据转为 y = ln(y**2)
+    J = 1/(y**2) * (2*y) * J
+*/
+    yPredOut = yPredOut.array().square().log();
+#endif 
     return;
 }
 
 template <GeophysicsInversion::InversionScalar Scalar>
 inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDenseMatrix &jacobianOut){
     Eigen::VectorXcd yPredsComplex, vec_EC_partial_lnEC;
+    PhysicsFDEM<Scalar>::EigenDenseVector yPred;
     std::string save_mmap_dir = "./tempData";
     std::string save_mmap_prefix = "mmap_files";
     int yObsSize,modelSize;
@@ -172,6 +180,14 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
     jacobianOut.setZero();
     jacobianOut.block(0, 0, yObsSize, modelSize) = matJacobiComplex.real();
     jacobianOut.block(yObsSize, 0, yObsSize, modelSize) = matJacobiComplex.imag();
+
+#if LN_OBSDATA
+    yPred.resize(yObsSize*2);
+    yPred.segment(       0, yObsSize) = yPredsComplex.real();//场值
+    yPred.segment(yObsSize, yObsSize) = yPredsComplex.imag();//场值
+    yPred = 2.0* yPred.array().inverse();
+    jacobianOut =( yPred.asDiagonal() * jacobianOut);
+#endif
     log(spdlog::level::info, "check jacobianOut.norm:{}...", jacobianOut.norm());
     return;
 }
