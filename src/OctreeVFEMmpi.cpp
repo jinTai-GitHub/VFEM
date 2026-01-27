@@ -3244,7 +3244,8 @@ void OctreeVFEMmpi::genJacobi_WFEM(const MPI_Comm &comm, const std::string &save
                 MPI_Bcast(matVt_cols.data(), LtROWS*COLS_THIS_LOOP, complex_type, mpiBcastRoot, comm);
                 MPI_Bcast(EpEs_sum.data(), EpEs_sum.size(), complex_type, mpiBcastRoot, comm);
                 evalDistributedJacobian(jacobi_rowHost, matVt_cols, comm, frequency, EpEs_sum, 1);
-                this->jacobiWFEM.block(start_col, 0, COLS_THIS_LOOP, this->modelSize) = jacobi_rowHost;
+                
+                this->jacobiWFEM.block(start_col+idFreq*LtCOLS, 0, COLS_THIS_LOOP, this->modelSize) = jacobi_rowHost;
 
             }//end for Loop eval adjoint
         }

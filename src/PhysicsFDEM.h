@@ -180,7 +180,8 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
     jacobianOut.setZero();
     jacobianOut.block(0, 0, yObsSize, modelSize) = matJacobiComplex.real();
     jacobianOut.block(yObsSize, 0, yObsSize, modelSize) = matJacobiComplex.imag();
-
+    log(spdlog::level::info, "雅可比norm, J1.norm:{:.4e},J2.norm:{:.4e}...", matJacobiComplex.block(0,0, yObsSize, modelSize).norm(), matJacobiComplex.block(yObsSize,0, yObsSize, modelSize).norm());
+    log(spdlog::level::info, "预测值norm, y1.norm:{:.4e},y2.norm:{:.4e}...", yPredsComplex.block(0,0, yObsSize, 1).norm(), yPredsComplex.block(yObsSize,0, yObsSize, 1).norm());
 #if LN_OBSDATA
     yPred.resize(yObsSize*2);
     yPred.segment(       0, yObsSize) = yPredsComplex.real();//场值
