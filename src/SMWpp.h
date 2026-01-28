@@ -173,7 +173,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
             nCols = (i<(groupsNum-1)) ? size_ : RHS_res.cols() - i * size_;
             if(isOutPutLog) log(spdlog::level::info,"smwpp: solve eq01 & eq02,   total cols:{}, groupsNum:{}/{}, cols:{}", rhsAndU.cols(), i+1,  groupsNum, nCols);
             mumpsSolverPtr_->setRhs(Eigen::Map<EigenDenseMatrix>(RHS_res.data()+i*size_*RHS_res.rows(), RHS_res.rows(), nCols));
-            bool isAllRight = mumpsSolverPtr_->solve();
+            bool isAllRight = mumpsSolverPtr_->solveRefined(20);
             if(!isAllRight) log(spdlog::level::err, "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
             assert(isAllRight && "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
         }//endfunc
@@ -186,6 +186,8 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
             break;
         } 
     }
+
+    
     log(spdlog::level::info, "smwpp: MUMPS 求解1-2, 耗时:{:.3f}", evalTimeInfoChrono("MUMPS 求解1-2")/1e6);
     mumpsSolverPtr_.reset();//重置指针，重要，因为别的节点计算完成就退出删除了
     rhsAndU.resize(0, 0);
@@ -199,7 +201,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
 
     EigenDenseMatrix AH_RHS,rhsX3, rhs;
     rhs = matVt_*Ainv_g_U.block(0, 0, rhs_.rows(), rhs_.cols());
-    if (lowRankA.rows()>=1000){
+    if (lowRankA.rows()>=2000){
         // 条件数很大
         log(spdlog::level::info, "smwpp: lowRankA.rows()>=1000, use Eigen::ConjugateGradient 共轭梯度法 求解 问题 A = RHS");
         // 1. 首先尝试正则化改善条件数
@@ -212,7 +214,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
         Eigen::ConjugateGradient<EigenDenseMatrix, Eigen::Lower|Eigen::Upper, 
                                 Eigen::DiagonalPreconditioner<Scalar>> cg;
         cg.setMaxIterations(1000);
-        cg.setTolerance(1e-8);
+        cg.setTolerance(1e-12);
 
         rhsX3 = cg.compute(lowRankA).solve(rhs);
 

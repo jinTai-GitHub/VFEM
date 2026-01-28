@@ -144,6 +144,7 @@ public:
     bool outLogFlag=false);
     void analyzeAndFactorizeOLD(const std::string& oocDir="./MUMPS_OOC_TMPDIR", const std::string& oocPrefix="MUMPS_OOC_PREFIX", bool outLogFlag=false);
     bool solve();
+    bool solveRefined(const int& intcl_10=0);
 
     // --------------------------
     // 信息,结果获取
@@ -600,6 +601,29 @@ inline void ParallelMumpsSolver<Scalar>::factorize(const std::string &oocDir, co
 
 template <typename Scalar>
 inline bool ParallelMumpsSolver<Scalar>::solve(){
+    assert(this->is_analyzed_ && this->is_factorized_ && "MUMPS analyze or factorize failed"); // 分析、分解阶段必须成功
+    this->icntl[27]=-32; /*每次求解多少列， default: -32, in-core 最大32列， out-core 最大64列 */
+    mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::SOLVE);
+    MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
+    this->is_solved_ = this->checkJOBstate();
+    assert(this->is_solved_ && "MUMPS solve failed"); // 解算阶段必须成功
+    return true;
+}
+
+template <typename Scalar>
+inline bool ParallelMumpsSolver<Scalar>::solveRefined(const int& intcl_10)
+{
+    /*在求解截断增加refined, 功能.
+    1. intcl_10 <0: 固定修复迭代次数, 不使用收敛条件
+    2. intcl_10 ==0: 不使用修复迭代
+    3. intcl_10 >0: 使用收敛条件, 最大迭代次数为intcl_10, 修复迭代次数为intcl_10
+    CNTL(2) 收敛条件
+    1. CNTL(2) <0: 默认,values < 0 are treated as √ε, where ε holds the machine precision and depends on the arithmetic version.
+    2. CNTL(2) >=0: 使用该值作为收敛条件
+    */
+    this->icntl[10] = intcl_10;
+    // double *cntl = this->mumps_struct_.cntl;
+    // cntl[2-1] = epsilon_cntl2;
     assert(this->is_analyzed_ && this->is_factorized_ && "MUMPS analyze or factorize failed"); // 分析、分解阶段必须成功
     this->icntl[27]=-32; /*每次求解多少列， default: -32, in-core 最大32列， out-core 最大64列 */
     mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::SOLVE);
