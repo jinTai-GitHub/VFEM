@@ -128,9 +128,9 @@ void set_INV_Grid(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
 template <GeophysicsInversion::InversionScalar Scalar>
 void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
-    int nFreqs = 2, nPts;/*改了频率要改这里*/
+    int nFreqs = 3, nPts;/*改了频率要改这里*/
     Eigen::VectorXd freqs(nFreqs);
-    freqs << 1, 64;
+    freqs << 1, 10, 100;
     Eigen::MatrixXd locs;
     genReces(locs);
     nPts = locs.cols();
@@ -197,11 +197,13 @@ int main(int argc, char *argv[]){
 #else
     if(rank==0) my_logger->info("启用了哪个BLAS后端? 似乎没有. Eigen BLAS backend : none");
 #endif
-#if false
+#if true
+    if(rank==0) my_logger->info("测试Eigen3 稠密矩阵求逆. 1000x1000 inverse  开始...");
     Eigen::MatrixXd A = Eigen::MatrixXd::Random(1000,1000);
     auto  t0 = std::chrono::high_resolution_clock::now();
     Eigen::MatrixXd Ainv = A.partialPivLu().inverse();
     auto  t1 = std::chrono::high_resolution_clock::now();
+
     my_logger->info("测试Eigen3 稠密矩阵求逆. 1000x1000 inverse  : {} s", std::chrono::duration<double>(t1-t0).count());
 #endif 
 
