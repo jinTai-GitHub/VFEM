@@ -180,9 +180,9 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
     jacobianOut.setZero();
     jacobianOut.block(0, 0, yObsSize, modelSize) = matJacobiComplex.real();
     jacobianOut.block(yObsSize, 0, yObsSize, modelSize) = matJacobiComplex.imag();
-    int yComSize = yObsSize/2;
-    log(spdlog::level::info, "雅可比norm, J1.norm:{:.4e},J2.norm:{:.4e}...", matJacobiComplex.block(0,0, yComSize, modelSize).norm(), matJacobiComplex.block(yComSize,0, yComSize, modelSize).norm());
-    log(spdlog::level::info, "预测值norm, y1.norm:{:.4e},y2.norm:{:.4e}...", yPredsComplex.block(0,0, yComSize, 1).norm(), yPredsComplex.block(yComSize,0, yComSize, 1).norm());
+    // int yComSize = yObsSize/2;
+    // log(spdlog::level::info, "雅可比norm, J1.norm:{:.4e},J2.norm:{:.4e}...", matJacobiComplex.block(0,0, yComSize, modelSize).norm(), matJacobiComplex.block(yComSize,0, yComSize, modelSize).norm());
+    // log(spdlog::level::info, "预测值norm, y1.norm:{:.4e},y2.norm:{:.4e}...", yPredsComplex.block(0,0, yComSize, 1).norm(), yPredsComplex.block(yComSize,0, yComSize, 1).norm());
 #if LN_OBSDATA
     yPred.resize(yObsSize*2);
     yPred.segment(       0, yObsSize) = yPredsComplex.real();//场值
