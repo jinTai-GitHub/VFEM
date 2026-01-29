@@ -629,6 +629,9 @@ inline bool ParallelMumpsSolver<Scalar>::solveRefined(const int& intcl_10)
     mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::SOLVE);
     MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
     this->is_solved_ = this->checkJOBstate();
+    // if(this->is_solved_ && my_rank_==0){
+    //     log(spdlog::level::info, "MUMPS refined 求解, intcl[10]:{}, omega1:{:.2e}, omega2:{:.2e}, cntl[2]:{:.2e},", intcl_10, this->mumps_struct_.rinfog[7-1], this->mumps_struct_.rinfog[8-1], this->mumps_struct_.cntl[2-1]);
+    // }
     assert(this->is_solved_ && "MUMPS solve failed"); // 解算阶段必须成功
     return true;
 }
