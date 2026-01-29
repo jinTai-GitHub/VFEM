@@ -150,7 +150,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     EigenDenseMatrix RHS_temp = rhsAndU;
     mumpsSolverPtr_->setMatrix(matA_);
     mumpsSolverPtr_->analyzeAndFactorize();
-    int onceSolveNum = 2*size_;
+    int onceSolveNum = 1;//2*size_;
     int groupsNum = rhsAndU.cols() / onceSolveNum + (rhsAndU.cols() % onceSolveNum == 0 ? 0 : 1);
     
     int nCols;//每次求解多少列
@@ -173,7 +173,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     while (true){/*这一步求解可能算不准，多求解几个循环，就会好很多*/
         refinedTimes++;
         MPI_Bcast(&this->continueSolve_, 1, MPI_INT, 0, comm_);
-        EigenDenseMatrix RHS_res= rhsAndU-matA_*Ainv_g_U;
+        EigenDenseMatrix RHS_res= rhsAndU-matAFull*Ainv_g_U;
         for (int i = 0; i < groupsNum; i++) {//求解
             int startCol = i * onceSolveNum;/*起始列*/
             int remainCols = rhsAndU.cols() - startCol;/*剩下多少列*/
@@ -187,13 +187,15 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
             assert(isAllRight && "smwpp: solve equation 1-2: error occured, MUMPS求解错了, 请检查MUMPS输出");
         }//endfunc
         Ainv_g_U += RHS_res;
-        residual = rhsAndU-matA_*Ainv_g_U;
+        residual = rhsAndU-matAFull*Ainv_g_U;
         resNorm_ratio = residual.norm()/rhsAndU_norm;
-        // log(spdlog::level::info, "smwpp: 求解RHS1和2, (AX-b).norm/b.norm()={:.3e}", resNorm_ratio);
-        if (resNorm_ratio < this->SMW_errorTol){
-            MPI_Bcast(&this->breakSolve_, 1, MPI_INT, 0, comm_);
-            break;
-        } 
+        log(spdlog::level::info, "smwpp: 求解RHS1和2, (AX-b).norm/b.norm()={:.3e}", resNorm_ratio);
+        // if (resNorm_ratio < this->SMW_errorTol){
+        //     MPI_Bcast(&this->breakSolve_, 1, MPI_INT, 0, comm_);
+        //     break;
+        // } 
+        MPI_Bcast(&this->breakSolve_, 1, MPI_INT, 0, comm_);
+        break;
     }
 
     log(spdlog::level::info, "smwpp: MUMPS 求解1-2, 耗时:{:.3f}, 求解次数:{}, (AX-b).norm/b.norm()={:.3e}", evalTimeInfoChrono("MUMPS 求解1-2")/1e6, refinedTimes, resNorm_ratio);
@@ -322,13 +324,13 @@ inline void ShermanMorrisonWoodburySolver<Scalar>::solveHost(const std::vector<E
             int nCols = (remainCols >= onceSolveNum) ? onceSolveNum : remainCols;
             if(isOutPutLog) log(spdlog::level::info,"smwpp: solve equation 1-2, 共 {} 列, 第{}/{}组, 本组 {} 列", 
                                                     rhsAndU.cols(), i+1,  groupsNum, nCols);
-            mumpsSolverPtr_->setRhs(Eigen::Map<EigenDenseMatrix>(RHS_res.data()+startCol*RHS_res.rows(), RHS_res.rows(), nCols));
+            mumpsSolverPtr_->setRhs(Eigen::Map<EigenDenseMatrix>(residual.data()+startCol*residual.rows(), residual.rows(), nCols));
             /* 一次求解多列, MUMPS自动关闭了solveRefined, */
             bool isAllRight = mumpsSolverPtr_->solveRefined(20);
             if(!isAllRight) log(spdlog::level::err, "smwpp: solve equation 1-2: error occured, MUMPS求解错了, 请检查MUMPS输出");
             assert(isAllRight && "smwpp: solve equation 1-2: error occured, MUMPS求解错了, 请检查MUMPS输出");
         }//endfunc
-        Ainv_g_U += RHS_res;/*X=X+dx*/
+        Ainv_g_U += residual;/*X=X+dx*/
         residual = rhsAndU-matAFull*Ainv_g_U;/*更新残差*/
         resNorm_ratio = residual.norm()/rhsAndU_norm;/*计算相对误差*/
         // log(spdlog::level::info, "smwpp: 求解RHS1和2, (AX-b).norm/b.norm()={:.3e}", resNorm_ratio);
@@ -344,7 +346,7 @@ inline void ShermanMorrisonWoodburySolver<Scalar>::solveHost(const std::vector<E
     residual.resize(0, 0);
 
     /*开始回代*/
-    int RHS_SIZE = RHS.rows()*RHS.cols(), int remainCols;
+    int RHS_SIZE = RHS.rows()*RHS.cols(); int remainCols;
     EigenDenseMatrix I_lowRank = EigenDenseMatrix::Identity(Ucols, Ucols);
     for (int i = Ulist.size()-1; i >= 0; --i) {
         /* 已经有了 [X1, X2] = G(i-1)*[RHS, U(i)],
