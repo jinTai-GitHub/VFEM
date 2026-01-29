@@ -64,6 +64,7 @@ namespace SMWpp {
         //工作端节点
         void solveWorkerInit(); // 求解方程组,工作端
         void solveWorker(); // 求解方程组,工作端
+
     private:
         MPI_Comm comm_;
         int rank_, size_, MUMPS_PAR_ = 1, MUMPS_SYM_=2;
@@ -201,7 +202,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
 
     EigenDenseMatrix AH_RHS,rhsX3, rhs;
     rhs = matVt_*Ainv_g_U.block(0, 0, rhs_.rows(), rhs_.cols());
-    if (lowRankA.rows()>=2000){
+    if (lowRankA.rows()>=4000){
         // 条件数很大
         log(spdlog::level::info, "smwpp: lowRankA.rows()>=1000, use Eigen::ConjugateGradient 共轭梯度法 求解 问题 A = RHS");
         // 1. 首先尝试正则化改善条件数
