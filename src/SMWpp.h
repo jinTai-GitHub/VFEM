@@ -201,7 +201,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
 
     EigenDenseMatrix AH_RHS,rhsX3, rhs;
     rhs = matVt_*Ainv_g_U.block(0, 0, rhs_.rows(), rhs_.cols());
-    if (lowRankA.rows()>=2000){
+    if (lowRankA.rows()>=4000){
         // 条件数很大
         log(spdlog::level::info, "smwpp: lowRankA.rows()>=1000, use Eigen::ConjugateGradient 共轭梯度法 求解 问题 A = RHS");
         // 1. 首先尝试正则化改善条件数
