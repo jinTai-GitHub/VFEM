@@ -69,7 +69,8 @@ set(SOURCE_FILES
     # "./modern_WFEM_inversion2026.cpp"     # 替换为实际源文件名
     # "./modern_WFEM_inversion2026_LBFGS.cpp"
     # "modern_WFEM_inversion2026_GN.cpp"
-    "modern_WFEM_inversion2026_GN_bigArea.cpp"
+    # "modern_WFEM_inversion2026_GN_bigArea.cpp"
+    "modern_WFEM_inversion2026_GN_underground.cpp"
     # "./modern_WFEM_validity.cpp"     # 替换为实际源文件名
     # "./modern_AEM_validity.cpp"     # 替换为实际源文件名
     # "./modern_AEM_inversion01.cpp"     # 替换为实际源文件名

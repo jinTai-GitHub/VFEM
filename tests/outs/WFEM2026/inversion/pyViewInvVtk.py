@@ -59,13 +59,31 @@ invGrid_mordenvtk = LegacyVTKReader(registrationName='invGrid_morden.vtk', FileN
 
 
 # create a new 'Clip'
-clipGround = Clip(registrationName='Ground', Input=invGrid_mordenvtk)
+clipGround1 = Clip(registrationName='GroundBot', Input=invGrid_mordenvtk)
+clipGround1.ClipType = 'Plane'
+clipGround1.HyperTreeGridClipper = 'Plane'
+clipGround1.Scalars = ['CELLS', 'cell_depth']
+clipGround1.Value = 7.5
+clipGround1.ClipType.Origin = [0.0, 0.0, 0.0]
+clipGround1.ClipType.Normal = [0.0, 0.0, -1.0]
+
+clipGround2 = Clip(registrationName='GroundLeft', Input=clipGround1)
+clipGround2.ClipType = 'Plane'
+clipGround2.HyperTreeGridClipper = 'Plane'
+clipGround2.Scalars = ['CELLS', 'cell_depth']
+clipGround2.Value = 7.5
+clipGround2.ClipType.Origin = [-2000.0, 0.0, 0.0]
+clipGround2.ClipType.Normal = [-1.0, 0.0, 0.0]
+
+
+clipGround = Clip(registrationName='GroundRight', Input=clipGround2)
 clipGround.ClipType = 'Plane'
 clipGround.HyperTreeGridClipper = 'Plane'
 clipGround.Scalars = ['CELLS', 'cell_depth']
 clipGround.Value = 7.5
-clipGround.ClipType.Origin = [0.0, 0.0, 0.0]
-clipGround.ClipType.Normal = [0.0, 0.0, -1.0]
+clipGround.ClipType.Origin = [2000.0, 0.0, 0.0]
+clipGround.ClipType.Normal = [1.0, 0.0, 0.0]
+
 
 areaBottom = Clip(registrationName='areaBottom', Input=invGrid_mordenvtk)
 areaBottom.ClipType = 'Plane'
@@ -83,7 +101,32 @@ areaBottom2.Value = 7.5
 areaBottom2.ClipType.Origin = [0.0, 0.0, 1200.0]
 areaBottom2.ClipType.Normal = [0.0, 0.0, 1.0] 
 
-areaBotFinal = Clip(registrationName='areaBotFinal', Input=areaBottom2)
+areaBottom3 = Clip(registrationName='areaBottom3', Input=areaBottom2)
+areaBottom3.ClipType = 'Plane'
+areaBottom3.HyperTreeGridClipper = 'Plane'
+areaBottom3.Scalars = ['CELLS', 'cell_depth']
+areaBottom3.Value = 7.5
+areaBottom3.ClipType.Origin = [-2000.0, 0.0, 0.0]
+areaBottom3.ClipType.Normal = [-1.0, 0.0, 0.0] 
+
+
+areaBottom4 = Clip(registrationName='areaBottom4', Input=areaBottom3)
+areaBottom4.ClipType = 'Plane'
+areaBottom4.HyperTreeGridClipper = 'Plane'
+areaBottom4.Scalars = ['CELLS', 'cell_depth']
+areaBottom4.Value = 7.5
+areaBottom4.ClipType.Origin = [2000.0, 0.0, 0.0]
+areaBottom4.ClipType.Normal = [1.0, 0.0, 0.0] 
+
+areaBottom5 = Clip(registrationName='areaBottom4', Input=areaBottom4)
+areaBottom5.ClipType = 'Plane'
+areaBottom5.HyperTreeGridClipper = 'Plane'
+areaBottom5.Scalars = ['CELLS', 'cell_depth']
+areaBottom5.Value = 7.5
+areaBottom5.ClipType.Origin = [0.0, -2000.0, 0.0]
+areaBottom5.ClipType.Normal = [0.0, -1.0, 0.0] 
+
+areaBotFinal = Clip(registrationName='areaBotFinal', Input=areaBottom5)
 areaBotFinal.ClipType = 'Plane'
 areaBotFinal.HyperTreeGridClipper = 'Plane'
 areaBotFinal.Scalars = ['CELLS', 'cell_depth']
@@ -99,7 +142,15 @@ clip_negay_pre.Value = 7.5
 clip_negay_pre.ClipType.Origin = [0.0, 0.0, 1000.0]
 clip_negay_pre.ClipType.Normal = [0.0, 0.0, 1.0] # 把y大于0的单元裁剪掉
 
-clip_negay = Clip(registrationName='negaY', Input=clip_negay_pre)
+clip_negay_pre1 = Clip(registrationName='negaY1', Input=clip_negay_pre)
+clip_negay_pre1.ClipType = 'Plane'
+clip_negay_pre1.HyperTreeGridClipper = 'Plane'
+clip_negay_pre1.Scalars = ['CELLS', 'cell_depth']
+clip_negay_pre1.Value = 7.5
+clip_negay_pre1.ClipType.Origin = [0.0, -2000.0, 0.0]
+clip_negay_pre1.ClipType.Normal = [0.0, -1.0, 0.0] #
+
+clip_negay = Clip(registrationName='negaY', Input=clip_negay_pre1)
 clip_negay.ClipType = 'Plane'
 clip_negay.HyperTreeGridClipper = 'Plane'
 clip_negay.Scalars = ['CELLS', 'cell_depth']
@@ -168,40 +219,40 @@ calLnX_bot = Calculator(registrationName='calLnX_bot', Input=areaBotFinal)
 calLnX_bot.AttributeType = 'Cell Data'
 calLnX_bot.Function = 'log10(cell_EC)'
 
-calLnX_negay_inv = Calculator(registrationName='calLnX_negay', Input=clip_negay)
+calLnX_negay_inv = Calculator(registrationName='calLnX_negay_inv', Input=clip_negay)
 calLnX_negay_inv.AttributeType = 'Cell Data'
-calLnX_negay_inv.Function = 'log10(cell_xInv_35)'
+calLnX_negay_inv.Function = '"lg(X)014"'
 
 calLnX_ana_inv = Calculator(registrationName='calLnX_ana', Input=anaFinal)
 calLnX_ana_inv.AttributeType = 'Cell Data'
-calLnX_ana_inv.Function = 'log10(cell_xInv_35)'
+calLnX_ana_inv.Function = '"lg(X)014"'
 
 calLnX_bot_inv = Calculator(registrationName='calLnX_bot', Input=areaBotFinal)
 calLnX_bot_inv.AttributeType = 'Cell Data'
-calLnX_bot_inv.Function = 'log10(cell_xInv_35)'
+calLnX_bot_inv.Function = '"lg(X)014"'
 
 
 # ----------------------------------------------------------------
 # setup the visualization in view 'renderView1'
 # ----------------------------------------------------------------
 # get 2D transfer function for 'Result'
-resultTF2D = GetTransferFunction2D('calLnX_negay')
+resultTF2D = GetTransferFunction2D('calLnX_negay_inv')
 resultTF2D.ScalarRangeInitialized = 1
 resultTF2D.Range = [-2.3, -1.7, 0.0, 1.0]
 
 # get color transfer function/color map for 'Result'
-resultLUT = GetColorTransferFunction('calLnX_negay')
+resultLUT = GetColorTransferFunction('calLnX_negay_inv')
 resultLUT.TransferFunction2D = resultTF2D
 resultLUT.RGBPoints = [-2.166051647731258, 0.231373, 0.298039, 0.752941, -1.9782535014919709, 0.865003, 0.865003, 0.865003, -1.7904553552526838, 0.705882, 0.0156863, 0.14902]
 resultLUT.ScalarRangeInitialized = 1.0
 
 # get opacity transfer function/opacity map for 'calLnX_negay'
-resultPWF = GetOpacityTransferFunction('calLnX_negay')
+resultPWF = GetOpacityTransferFunction('calLnX_negay_inv')
 resultPWF.Points = [-2.166051647731258, 0.0, 0.5, 0.0, -1.7904553552526838, 1.0, 0.5, 0.0]
 resultPWF.ScalarRangeInitialized = 1
 
 # show data from cal_lnX
-for showVar in [calLnX_negay, calLnX_ana, calLnX_bot,calLnX_negay_inv, calLnX_ana_inv, calLnX_bot_inv]:
+for showVar in [calLnX_negay_inv, calLnX_ana_inv, calLnX_bot_inv, calLnX_negay, calLnX_ana, calLnX_bot]:
     calculator2Display = Show(showVar, renderView1, 'UnstructuredGridRepresentation')
     # trace defaults for the display properties.
     calculator2Display.Representation = 'Surface With Edges'

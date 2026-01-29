@@ -64,6 +64,7 @@ namespace SMWpp {
         //工作端节点
         void solveWorkerInit(); // 求解方程组,工作端
         void solveWorker(); // 求解方程组,工作端
+
     private:
         MPI_Comm comm_;
         int rank_, size_, MUMPS_PAR_ = 1, MUMPS_SYM_=2;
