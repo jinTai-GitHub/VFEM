@@ -6,6 +6,7 @@ tempData/
 mumps_ooc_tmpdir/
 getIE_AEM_RW/
 getEp_AEM_RW/
+goodResults/
 CMakeCache.txt
 # 忽略所有 .txt 文件
 *.txt

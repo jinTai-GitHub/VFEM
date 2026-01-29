@@ -174,7 +174,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
             nCols = (i<(groupsNum-1)) ? size_ : RHS_res.cols() - i * size_;
             if(isOutPutLog) log(spdlog::level::info,"smwpp: solve eq01 & eq02,   total cols:{}, groupsNum:{}/{}, cols:{}", rhsAndU.cols(), i+1,  groupsNum, nCols);
             mumpsSolverPtr_->setRhs(Eigen::Map<EigenDenseMatrix>(RHS_res.data()+i*size_*RHS_res.rows(), RHS_res.rows(), nCols));
-            bool isAllRight = mumpsSolverPtr_->solveRefined(20);
+            bool isAllRight = mumpsSolverPtr_->solve();
             if(!isAllRight) log(spdlog::level::err, "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
             assert(isAllRight && "smwpp: solve step01: An error has occured, please check error code returned by MUMPS.");
         }//endfunc
