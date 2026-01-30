@@ -62,6 +62,7 @@ namespace SMWpp {
         void getSolution(EigenDenseVector& solution);
         void solveHost(); // 求解方程组,主机端
         void solveHost(const std::vector<EigenDenseMatrix> & Ulist, const std::vector<EigenDenseMatrix> & Vtlist, const EigenDenseMatrix & RHS, EigenDenseMatrix & Xout);
+        void solveHostBlocked(const EigenDenseMatrix& U, const EigenDenseMatrix& V, const EigenDenseMatrix& RHS, EigenDenseMatrix & Xout, const int& blockSize=1000);
         //工作端节点
         void solveWorkerInit(); // 求解方程组,工作端
         void solveWorker(); // 求解方程组,工作端
@@ -362,6 +363,143 @@ inline void ShermanMorrisonWoodburySolver<Scalar>::solveHost(const std::vector<E
         log(spdlog::level::info, "smwpp: 回代, i={}", i);
     }
 }
+
+template<SupportedScalar Scalar>
+inline void ShermanMorrisonWoodburySolver<Scalar>::solveHostBlocked(const EigenDenseMatrix& U, const EigenDenseMatrix& V, const EigenDenseMatrix& RHS, EigenDenseMatrix & Xout, const int& blockSize)
+{
+    /*这里V不以转置的形式输入， U,V 形状应该相同, U*/
+    log(spdlog::level::info, "块smwpp: 开始计算, U.shape:({},{}), V.shape:({},{}), RHS.shape:({},{}), blockSize={}",
+         U.rows(), U.cols(), V.rows(), V.cols(), RHS.rows(), RHS.cols(), blockSize);
+    if (V.rows() != U.rows()) log(spdlog::level::err, "块smwpp: V.rows({}) != U.rows({})", V.rows(), U.rows());
+    if (V.cols() != U.cols()) log(spdlog::level::err, "块smwpp: V.cols({}) != U.cols({})", V.cols(), U.cols());
+    if (U.rows() != RHS.rows()) log(spdlog::level::err, "块smwpp: U.rows({}) != RHS.rows({})", U.rows(), RHS.rows());
+    
+
+    /*
+    求解 (A + \sum_{i=1}^{n} U_i V_i^T) X = RHS
+    其中 A 是一个简单矩阵，容易求逆的.
+    步骤如下:
+    下面的表述中,有 Gi = Hi^{-1}, 即Gi 是Hi的逆矩阵
+    1. 令 初始化 H0 = A, (G0 = A^{-1}), i=1, 
+    2. 解 G(i) = G(i-1) + G(i-1)*U(i) * [I + Vt(i)* G(i-1) * U(i)]^{-1} * Vt(i) * G(i-1)
+        令 K(i) = [I + Vt(i)* G(i-1) * U(i)]^{-1}
+        则 G(i) = G(i-1) + G(i-1)*U(i) * K(i) * Vt(i) * G(i-1).
+    3. 计算 X = G(i)*g = G(i-1)*g + G(i-1)*U(i) * K(i) * Vt(i) * G(i-1)*g
+        3.1 解 H(i-1)*X1 = g;                             即 X1 = G(i-1)*g
+        3.2 解 H(i-1)*X2 = U(i);                          即 X2 = G(i-1)*U(i)
+        3.3 解 [I + Vt(i)* X2 ]*X3 = Vt(i)*X1;  即 X3 = K(i)*Vt(i)*X1
+        3.4 计算 X = X1 + X2*X3, 即 X = G(i)*g = G(i-1)*g + G(i-1)*U(i) * K(i) * Vt(i) * G(i-1)*g
+    4. 不断循环3, 每次减少i,知道最后i=0, 即 H0*X = g,
+    5. 以矩阵形式看，求解步骤 X = G(i)*g :
+        5.1 解 [X1, X2] = G(i-1)*[g, U(i)],
+        5.2 解 [X3] = [I + Vt(i)* X2 ]^{-1} * Vt(i)*X1,
+    */
+
+    /*找来其他节点并 初始化 MUMPS求解器 */
+    bool isOutPutLog = false;
+    if(isOutPutLog) log(spdlog::level::info, "smwpp: 开始计算 rank {} 发布任务给节点...", rank_);
+    int task_data_type = SMWpp::TypeMapper<Scalar>();
+    int task = SMWpp::MPI_TASK_SHIFT + task_data_type;
+    //广播任务
+    MPI_Bcast(&task, 1, MPI_INT, 0, comm_); //通知其他节点开始计算
+    //广播MUMPS参数
+    MPI_Bcast(&MUMPS_PAR_, 1, MPI_INT, 0, comm_);//通知其他节点 MUMPS_PAR_
+    MPI_Bcast(&MUMPS_SYM_, 1, MPI_INT, 0, comm_);//通知其他节点 MUMPS_SYM_
+    /*初始化 MUMPS求解器*/
+    mumpsSolverPtr_ = std::make_shared<MUMPSpp::ParallelMumpsSolver<Scalar>>(comm_, MUMPS_SYM_,MUMPS_PAR_);
+    mumpsSolverPtr_->setLogger(this->logger_);
+    mumpsSolverPtr_->setMatrix(matA_);
+    mumpsSolverPtr_->analyzeAndFactorize();
+
+    /*初始化一个用来检查的矩阵A*/
+    Eigen::SparseMatrix<Scalar> matAFull = matA_;
+    Eigen::SparseMatrix<Scalar, Eigen::ColMajor> matA_T = matA_.transpose();
+    matAFull += matA_T;  // 显式 eval
+    matAFull -= matA_.diagonal().sparseView().eval();
+    matA_T.resize(0,0);
+
+    /*增广矩阵 [RHS, U1, U2, ...] */
+    EigenDenseMatrix rhsAndU = EigenDenseMatrix(RHS.rows(), RHS.cols() + U.cols());
+    rhsAndU << RHS, U;
+
+    evalTimeInfoChrono("MUMPS 求解1-2");
+    
+    int onceSolveNum = 1;//每次求解多少列
+    int groupsNum = rhsAndU.cols() / onceSolveNum + (rhsAndU.cols() % onceSolveNum == 0 ? 0 : 1);
+    MPI_Bcast(&groupsNum, 1, MPI_INT, 0, comm_);
+    // MUMPS 求解 A*[X0, X1, X2, ...,Xn] = [RHS, U1, U2, ..., Un]
+    /*循环中多次求解需要的中间变量*/
+    EigenDenseMatrix Ainv_g_U = EigenDenseMatrix::Zero(rhsAndU.rows(), rhsAndU.cols());/*解就在这里*/
+    EigenDenseMatrix residual = rhsAndU;/*迭代求解残差，初始值就是右端项*/
+    double rhsAndU_norm = rhsAndU.norm(), resNorm_ratio;
+    int refinedTimes = 0;
+    log(spdlog::level::info, "smwpp: 求解 A*[X0, X1, X2, ...,Xn] = [RHS, U1, U2, ..., Un], tol={:.3e}", this->SMW_errorTol);
+    while (true){/*这一步求解可能算不准，多求解几个循环，就会好很多*/
+        refinedTimes++;
+        MPI_Bcast(&this->continueSolve_, 1, MPI_INT, 0, comm_);
+        for (int i = 0; i < groupsNum; i++) {//求解
+            int startCol = i * onceSolveNum;/*起始列*/
+            int remainCols = rhsAndU.cols() - startCol;/*剩下多少列*/
+            int nCols = (remainCols >= onceSolveNum) ? onceSolveNum : remainCols;
+            if(isOutPutLog) log(spdlog::level::info,"smwpp: solve equation 1-2, 共 {} 列, 第{}/{}组, 本组 {} 列", 
+                                                    rhsAndU.cols(), i+1,  groupsNum, nCols);
+            mumpsSolverPtr_->setRhs(Eigen::Map<EigenDenseMatrix>(residual.data()+startCol*residual.rows(), residual.rows(), nCols));
+            /* 一次求解多列, MUMPS自动关闭了solveRefined, */
+            bool isAllRight = mumpsSolverPtr_->solveRefined(20);
+            if(!isAllRight) log(spdlog::level::err, "smwpp: solve equation 1-2: error occured, MUMPS求解错了, 请检查MUMPS输出");
+            assert(isAllRight && "smwpp: solve equation 1-2: error occured, MUMPS求解错了, 请检查MUMPS输出");
+        }//endfunc
+        Ainv_g_U += residual;/*X=X+dx*/
+        residual = rhsAndU-matAFull*Ainv_g_U;/*更新残差*/
+        resNorm_ratio = residual.norm()/rhsAndU_norm;/*计算相对误差*/
+        // log(spdlog::level::info, "smwpp: 求解RHS1和2, (AX-b).norm/b.norm()={:.3e}", resNorm_ratio);
+        MPI_Bcast(&this->breakSolve_, 1, MPI_INT, 0, comm_);
+        break;
+    }
+    log(spdlog::level::info, "smwpp: MUMPS 求解增广矩阵完成, 耗时:{:.3f}, 求解次数:{}, (AX-b).norm/b.norm()={:.3e}", 
+        evalTimeInfoChrono("MUMPS 求解1-2")/1e6, refinedTimes, resNorm_ratio);
+    mumpsSolverPtr_.reset();//重置指针，重要，因为别的节点计算完成就退出删除了
+    rhsAndU.resize(0, 0);
+    residual.resize(0, 0);
+
+    /*开始回代*/
+    evalTimeInfoChrono("回代");
+    int RHS_SIZE = RHS.rows()*RHS.cols();
+    int remainCols = Ainv_g_U.cols();
+    int solveNum = U.cols()/blockSize + (U.cols() % blockSize == 0 ? 0 : 1), solvedCols = 0 /*已经完成求解的列数量*/;
+    EigenDenseMatrix lowRankA;
+    Eigen::Map<EigenDenseMatrix> outRHS(Ainv_g_U.data(), RHS.rows(), RHS.cols()); /*假设U中每个矩阵一样大*/
+    double RHSnorm, RHSprevnorm = outRHS.norm(), refinedRatio;
+    for (int i = solveNum-1; i >= 0; --i) {
+        /* 已经有了 [X1, X2] = G(i-1)*[RHS, U(i)],
+           其中 RHS = [g, U1, U2, ..., U(i-1)],
+           X3 = [I + Vt(i)* X2 ]^{-1} * Vt(i)*X1,
+        */
+        int remainUcols = remainCols - RHS.cols();/*RHS中U的列数量*/
+        int solveCols = (blockSize >= remainUcols) ? remainUcols : blockSize;/*本次迭代求解的列数量, 即U(i)的列数量*/
+        solvedCols += solveCols; /*已经求解完成的列数量*/
+        int X2_startCol = Ainv_g_U.cols() - solvedCols;/*X2的起始列*/
+        int Vblock_startCol = V.cols() - solvedCols;/*Vblock的起始列*/
+        remainCols -= solveCols;/*RHS中减去本次求解的列数量剩下的 RHS = [g, U1, U2, ..., U(i-1)] 的列数量, 也就是X1的列数量*/
+        Eigen::Map<EigenDenseMatrix> X2(Ainv_g_U.data()+U.rows()*X2_startCol, U.rows(), solveCols);/*假设U中每个矩阵一样大*/
+        Eigen::Map<EigenDenseMatrix> X1(Ainv_g_U.data(), U.rows(), remainCols);/*假设U中每个矩阵一样大*/
+        Eigen::Map<const EigenDenseMatrix> VBlock(V.data()+Vblock_startCol*U.rows(), U.rows(), solveCols);/*假设U中每个矩阵一样大*/
+        EigenDenseMatrix VtX2 = VBlock.transpose()*X2;
+        lowRankA = VtX2 + EigenDenseMatrix::Identity(solveCols, solveCols);/*低秩稠密矩阵*/
+        Eigen::PartialPivLU<EigenDenseMatrix> luX3(lowRankA);
+        X1 -= X2 * luX3.solve(VBlock.transpose()*X1);/* X1 假设修正量 out = X1 -X2*X3 => X1+=X2*X3 */
+        /*logInfos*/
+        RHSnorm = outRHS.norm();
+        refinedRatio = (RHSprevnorm - RHSnorm)/(RHSprevnorm+1e-10);
+        RHSprevnorm = RHSnorm;
+        log(spdlog::level::info, "smwpp: 回代, i={}, RHS.norm:{:.3e}, refinedRatio:{:.3e}", i, RHSnorm, refinedRatio);
+    }
+    /*回代完成*/
+    log(spdlog::level::info, "smwpp: 回代完成, 耗时:{:.3f}", evalTimeInfoChrono("回代")/1e6);
+    /*返回结果*/
+    Xout = outRHS;
+}//endSolveHost
+
 
 template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scalar>::solveWorkerInit() {
     //初始化MUMPS// 从MPI接收  MUMPS_PAR_, MUMPS_SYM_

@@ -1118,8 +1118,16 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
         smwSolverPtr->setMatU(result_.jacobian.adjoint()*config_->observationWeights.adjoint());
         smwSolverPtr->setMatVt(real_imag_transform.asDiagonal()*config_->observationWeights*result_.jacobian);/*U*RI*Vt是海瑟矩阵*/
         smwSolverPtr->setRhs(result_.currentNegaGradient); // 设置方程组的右侧向量
+#if true
+        Eigen::MatrixXd result;
+        Eigen::MatrixXd Umatrix= result_.jacobian.adjoint()*config_->observationWeights.adjoint();
+        Eigen::MatrixXd RHS = result_.currentNegaGradient;
+        smwSolverPtr->solveHostBlocked(Umatrix,Umatrix, RHS, result, 21*7);
+        result_.currentDx = result;
+#else
         smwSolverPtr->solveHost(); // 求解方程组
         smwSolverPtr->getSolution(result_.currentDx); // 获取解
+#endif
         log(spdlog::level::info, "计算更新方向 smwSolver 结束,计算残差...");
         /*更新方向误差*/
         Eigen::VectorXd resAx= simpleA*result_.currentDx + result_.jacobian.adjoint()*config_->observationWeights.adjoint()* (config_->observationWeights*result_.jacobian*result_.currentDx);
