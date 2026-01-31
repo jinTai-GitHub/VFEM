@@ -462,9 +462,35 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize(const std::string &
 {
     // this->analyzeAndFactorizeOLD(oocDir, oocPrefix, outLogFlag);
 
+
+/* 尝试使用BLR特性来加速,
+    1.必须在 分析阶段前设置 icntl[35]=1,2,3来准备一些数据，然后在分解阶段可以任意设置.
+    2.cntl[7] 是控制BLR, 截断QR分解的误差参数。默认是: 0.0 (full precision (i.e., no approximation)). 
+    3.icntl[36] 控制BLR方法, 默认0是Standard UFSC (推荐), 1是UCFS variant with low-rank updates accumulation (LUA)
+    4.icntl[37] 控制BLR的是否压缩, 默认0不压缩，若内存不太够用了，可以考虑1(压缩，但是会增加分解阶段计算量)
+    5.icntl[38] LU因子压缩率, 0-1000, 默认600, 1000 不压缩, 0完全压缩, 默认600意味着压缩后是满秩时60%的大小.
+    6.icntl[39] contribution blocks压缩率, 0-1000, 默认500, 1000 不压缩, 0完全压缩, 默认500意味着压缩后是满秩时60%的大小.
+*/
+#define USE_BLR 1
+#if USE_BLR
+    /*35 要在分析前预先设置来准备*/
+    this->icntl[35]=2; //0: 不启用, 1:启用BLR特性, 自动调整, 2:启用BLR特性并在求解阶段也应用, 采用低秩存储。
+
+    /*38,39 要在分析分解时设置*/
+    this->icntl[38]=600; //LU因子压缩率, 0-1000, 默认600, 1000 不压缩, 0完全压缩, 默认600意味着压缩后是满秩时60%的大小.
+    this->icntl[39]=500; //contribution blocks压缩率, 0-1000, 默认500, 1000 不压缩, 0完全压缩, 默认500意味着压缩后是满秩时60%的大小.
+#endif
+
     if (my_rank_==0 && outLogFlag) this->log(spdlog::level::info, "MUMPS: Analyzing...Dir:{}, Prefix: {}", analyzeDir, analyzePrefix);
     this->analyze(analyzeDir, analyzePrefix, outLogFlag);
     if (my_rank_==0 && outLogFlag) this->log(spdlog::level::info, "MUMPS: Factorizing...Dir: {}, Prefix: {}", oocDir, oocPrefix);
+
+#if USE_BLR
+    /*7,36,37 在分解阶段设置*/
+    this->mumps_struct_.cntl[7-1]=0.0; //BLR截断误差参数, 0.0是full precision (i.e., no approximation), 1e-10是默认值
+    this->icntl[36]=0; //0: Standard UFSC (推荐), 1:UCFS variant with low-rank updates accumulation (LUA)
+    this->icntl[37]=0; //0: 不压缩, 1:压缩, 但是会增加分解阶段计算量
+#endif
     this->factorize(oocDir, oocPrefix, outLogFlag);
 
     return;
