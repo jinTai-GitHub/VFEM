@@ -417,10 +417,14 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorizeOLD(const std::strin
         MPI_Bcast(mumps_struct_.ooc_prefix, 256, MPI_CHAR, 0, MPI_COMM_WORLD);//广播，只在主进程上设置矩阵
     }
 
-    this->icntl[1]=-1; //<=0 : no printing 6:
-    this->icntl[2]=-1; //<=0 : no printing
-    this->icntl[3]=-1; //<=0 : no printing
-    this->icntl[4]= 4;//infomation output intel 1~4, 1:only Error, 4:all, default is 2
+    // this->icntl[1]=-1; //<=0 : no printing 6:
+    // this->icntl[2]=-1; //<=0 : no printing
+    // this->icntl[3]=-1; //<=0 : no printing
+    // this->icntl[4]= 4;//infomation output intel 1~4, 1:only Error, 4:all, default is 2
+    this->icntl[1] = 6;
+    this->icntl[2] = 6;
+    this->icntl[3] = 6;
+    this->icntl[4] = 6;
 
     this->icntl[5]=0; //(default)assembled format. input Matrix is assembled
     this->icntl[18]=0; //the input matrix is centralized on the host
@@ -471,10 +475,10 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize(const std::string &
     5.icntl[38] LU因子压缩率, 0-1000, 默认600, 1000 不压缩, 0完全压缩, 默认600意味着压缩后是满秩时60%的大小.
     6.icntl[39] contribution blocks压缩率, 0-1000, 默认500, 1000 不压缩, 0完全压缩, 默认500意味着压缩后是满秩时60%的大小.
 */
-#define USE_BLR 1
+#define USE_BLR false
 #if USE_BLR
     /*35 要在分析前预先设置来准备*/
-    this->icntl[35]=2; //0: 不启用, 1:启用BLR特性, 自动调整, 2:启用BLR特性并在求解阶段也应用, 采用低秩存储。
+    this->icntl[35]=0; //0: 不启用, 1:启用BLR特性, 自动调整, 2:启用BLR特性并在求解阶段也应用, 采用低秩存储。
 
     /*38,39 要在分析分解时设置*/
     this->icntl[38]=600; //LU因子压缩率, 0-1000, 默认600, 1000 不压缩, 0完全压缩, 默认600意味着压缩后是满秩时60%的大小.
@@ -488,8 +492,8 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize(const std::string &
 #if USE_BLR
     /*7,36,37 在分解阶段设置*/
     this->mumps_struct_.cntl[7-1]=0.0; //BLR截断误差参数, 0.0是full precision (i.e., no approximation), 1e-10是默认值
-    this->icntl[36]=0; //0: Standard UFSC (推荐), 1:UCFS variant with low-rank updates accumulation (LUA)
-    this->icntl[37]=0; //0: 不压缩, 1:压缩, 但是会增加分解阶段计算量
+    this->icntl[36]=1; //0: Standard UFSC (推荐), 1:UCFS variant with low-rank updates accumulation (LUA)
+    this->icntl[37]=1; //0: 不压缩, 1:压缩, 但是会增加分解阶段计算量
 #endif
     this->factorize(oocDir, oocPrefix, outLogFlag);
 
@@ -560,9 +564,11 @@ inline void ParallelMumpsSolver<Scalar>::analyze(const std::string &saveStateDir
     }else{
         if (my_rank_==0 && outLogFlag) this->log(spdlog::level::info, "MUMPS: Analyzing...");
         this->icntl[8] = 0; /* 不应用缩放, 因为缩放会用到矩阵A的元素值，而不应用可以只用A的行列号, No scaling applied/computed.*/ 
+        if (my_rank_==0 && outLogFlag) log(spdlog::level::info, "MUMPS: Analyzing... 开始分析...");
         mumps_struct_.job = static_cast<int>(MUMPSpp::JOB::ANALYSIS);
         MumpsTypes<Scalar>::mumps_exec(&mumps_struct_);
         this->is_analyzed_ = this->checkJOBstate();
+        if (my_rank_==0 && outLogFlag) log(spdlog::level::info, "MUMPS: Analyzing... 分析结束 state:{}...", this->is_analyzed_);
         assert(this->is_analyzed_); // 分析阶段必须成功
         if (my_rank_==0 && outLogFlag) this->log(spdlog::level::info, "MUMPS:Analysis 完成, 保存到: save to: {}...", saveStateDir);
         this->saveState(saveStateDir, saveStatePrefix);

@@ -46,6 +46,31 @@ function setOneAPI {
 
 @找一个自己安装各种库的文件夹，例如C:\dev\Library，powershell打开
 ```shell
+echo 安装GKlib (20260201)...
+# 只需要修改这里
+$BUILDDIR = "C:/dev/Library"
+# 自动派生的路径（无需修改）
+$SOURCEDIR = "$BUILDDIR/sources/GKlib"
+$BUILDDIR_WIN = "$SOURCEDIR/build"  # 构建目录
+$INSTALLDIR = "$BUILDDIR/GKlib"     # 安装目录
+# 克隆源代码
+git clone https://github.com/KarypisLab/GKlib.git $SOURCEDIR
+# 清理并创建构建目录
+Remove-Item -Recurse -Force $BUILDDIR_WIN -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $BUILDDIR_WIN | Out-Null
+Set-Location $BUILDDIR_WIN
+# 使用 CMake 配置项目
+# 配置（使用变量自动填充路径）
+cmake .. -G "Visual Studio 17 2022" -A x64 -DNO_X86=ON -DOPENMP=ON -DCMAKE_INSTALL_PREFIX="$INSTALLDIR" -DCMAKE_C_FLAGS="/I`"$SOURCEDIR/include`" /I`"$SOURCEDIR/include/win32`"" -DCMAKE_C_FLAGS_RELEASE="/O2 /DNDEBUG"
+# 使用 MSBuild 编译项目
+msbuild .\GKlib.sln /p:Configuration=Release /p:Platform=x64
+# 安装项目
+cmake -DBUILD_TYPE=Release -P cmake_install.cmake
+echo 安装GKlib完成!
+```
+
+```shell
+echo 安装GKlib (2024年的)...
 $BUILDDIR="C:/dev/Library"
 mkdir $BUILDDIR/sources
 cd $BUILDDIR/sources
@@ -70,12 +95,20 @@ endif(GDB)
 ```shell
 mkdir build 
 cd build
-cmake ..  -G "Visual Studio 17 2022" -A x64 -DNO_X86=ON -DOPENMP=ON -DCMAKE_INSTALL_PREFIX="C:\dev\Library\GKlib"
+cmake ..  -G "Visual Studio 17 2022" -A x64 -DNO_X86=ON -DOPENMP=ON -DCMAKE_INSTALL_PREFIX="C:\dev\Library\GKlib" -DCMAKE_C_FLAGS="/I`"C:/dev/Library/sources/GKlib/include`" /I`"C:/dev/Library/sources/GKlib/include/win32`"" -DCMAKE_C_FLAGS_RELEASE="/O2 /DNDEBUG"
+
+
+
 msbuild .\GKlib.sln /p:Configuration=Release /p:Platform=x64
+# msbuild 和 cmake --build是一致的，选用一个就行
+cmake --build . --config Release --parallel
+
 cmake -DBUILD_TYPE=Release -P .\cmake_install.cmake #把文件GKlib目录下的win32/复制移动过去
-copy -Recurse $BUILDDIR/sources/GKlib/win32 $BUILDDIR/GKlib/include
+copy -Recurse $BUILDDIR/sources/GKlib/include/win32 $BUILDDIR/GKlib/include
 # -Recurse是递归复制，也可以把 copy -Recurse 替换成move mv ，移动，但是会删除原来的文件
+echo 安装GKlib完成
 ```
+
 
 ```shell
 $BUILDDIR="C:/dev/Library"
