@@ -51,8 +51,10 @@ find_package(lbfgspp CONFIG REQUIRED)
 message(STATUS "Found lbfgspp: ${lbfgspp_DIR}")
 
 find_package(MUMPS CONFIG REQUIRED)
-find_package(SCOTCH CONFIG REQUIRED)
+# find_package(SCOTCH CONFIG REQUIRED)
 # find_package(METIS REQUIRED COMPONENTS ParMETIS)
+find_package(SCOTCH CONFIG REQUIRED)
+find_package(METIS REQUIRED COMPONENTS ParMETIS)
 
 # 设置编译选项（对应原批处理中的编译参数）
 set(COMMON_FLAGS "/Zi /O2 /EHsc -w -DAdd_ /DWIN32 /D_WINDOWS -inline-forceinline -MD")
@@ -92,9 +94,7 @@ foreach(source ${SOURCE_FILES})
     add_executable(${EXE_NAME} ${source})
     message(STATUS "Adding executable: ${EXE_NAME}")
     message(STATUS "CMakeFiles: ${CMakeFiles}")
-    target_link_libraries(${EXE_NAME} PRIVATE MUMPS::MUMPS SCOTCH Eigen3::Eigen spdlog::spdlog lbfgspp)
-
-
+    target_link_libraries(${EXE_NAME} PRIVATE MUMPS::MUMPS SCOTCH METIS Eigen3::Eigen spdlog::spdlog lbfgspp)
     # 输出成功信息
     add_custom_command(TARGET ${EXE_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E echo "Compilation and linking completed successfully.")

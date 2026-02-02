@@ -475,10 +475,10 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize(const std::string &
     5.icntl[38] LU因子压缩率, 0-1000, 默认600, 1000 不压缩, 0完全压缩, 默认600意味着压缩后是满秩时60%的大小.
     6.icntl[39] contribution blocks压缩率, 0-1000, 默认500, 1000 不压缩, 0完全压缩, 默认500意味着压缩后是满秩时60%的大小.
 */
-#define USE_BLR false
+#define USE_BLR true
 #if USE_BLR
     /*35 要在分析前预先设置来准备*/
-    this->icntl[35]=0; //0: 不启用, 1:启用BLR特性, 自动调整, 2:启用BLR特性并在求解阶段也应用, 采用低秩存储。
+    this->icntl[35]=1; //0: 不启用, 1:启用BLR特性, 自动调整, 2:启用BLR特性并在求解阶段也应用, 采用低秩存储。
 
     /*38,39 要在分析分解时设置*/
     this->icntl[38]=600; //LU因子压缩率, 0-1000, 默认600, 1000 不压缩, 0完全压缩, 默认600意味着压缩后是满秩时60%的大小.
@@ -492,8 +492,8 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize(const std::string &
 #if USE_BLR
     /*7,36,37 在分解阶段设置*/
     this->mumps_struct_.cntl[7-1]=0.0; //BLR截断误差参数, 0.0是full precision (i.e., no approximation), 1e-10是默认值
-    this->icntl[36]=1; //0: Standard UFSC (推荐), 1:UCFS variant with low-rank updates accumulation (LUA)
-    this->icntl[37]=1; //0: 不压缩, 1:压缩, 但是会增加分解阶段计算量
+    this->icntl[36]=0; //0: Standard UFSC (推荐), 1:UCFS variant with low-rank updates accumulation (LUA)
+    this->icntl[37]=0; //0: 不压缩, 1:压缩, 但是会增加分解阶段计算量
 #endif
     this->factorize(oocDir, oocPrefix, outLogFlag);
 
