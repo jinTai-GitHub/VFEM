@@ -94,7 +94,7 @@ foreach(source ${SOURCE_FILES})
     add_executable(${EXE_NAME} ${source})
     message(STATUS "Adding executable: ${EXE_NAME}")
     message(STATUS "CMakeFiles: ${CMakeFiles}")
-    target_link_libraries(${EXE_NAME} PRIVATE MUMPS::MUMPS SCOTCH METIS Eigen3::Eigen spdlog::spdlog lbfgspp)
+    target_link_libraries(${EXE_NAME} PRIVATE MUMPS::MUMPS Eigen3::Eigen spdlog::spdlog lbfgspp)
     # 输出成功信息
     add_custom_command(TARGET ${EXE_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E echo "Compilation and linking completed successfully.")
