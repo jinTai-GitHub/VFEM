@@ -7,6 +7,28 @@
 #include  <Eigen/Dense>
 #include  <Eigen/Sparse>
 
+
+// ============================================
+// 为 std::complex 添加 JSON 支持
+// ============================================
+namespace nlohmann {
+    template<typename T>
+    struct adl_serializer<std::complex<T>> {
+        static void to_json(json& j, const std::complex<T>& c) {
+            j = {c.real(), c.imag()};
+            // 或者简化为数组: j = {c.real(), c.imag()};
+        }
+        static void from_json(const json& j, std::complex<T>& c) {
+            if (j.is_array()) {
+                c = std::complex<T>(j.at(0), j.at(1));
+            }else{
+                c = std::complex<T>(j.at("real"), j.at("imag"));
+            }
+        }
+    };
+}
+
+
 // ============================================
 // 1. Eigen 基础类型序列化
 // ============================================
@@ -27,17 +49,47 @@ namespace Eigen {
     }
 
     template <typename Derived>
-    static void to_json(nlohmann::json& j, const Eigen::MatrixBase<Derived>& a)
+    static void eigen_to_json_impl(nlohmann::json& j, const Eigen::MatrixBase<Derived>& a)
     {
         j["cols"] = a.cols(); 
         j["rows"] = a.rows();
-        j["type"] = "Eigen"; 
-        
-        Eigen::IOFormat CleanFmt( Eigen::FullPrecision, Eigen::DontAlign, ",", ";", "", "");
-        std::stringstream ss; 
-        ss << a.format(CleanFmt) ;
-        j["data"] = ss.str(); 
+        using Scalar = typename Derived::Scalar;
+        std::vector<Scalar> data;
+        data.reserve(a.size());
+        for (int i = 0; i < a.size(); ++i)
+            data.push_back(a(i));
+        j["data"] = data;
     }
+
+
+
+    template <typename Derived>
+    inline void to_json(nlohmann::json& j, const Eigen::MatrixBase<Derived>& a) {eigen_to_json_impl(j, a);}
+    /*为常用的类型特化*/
+    inline void to_json(nlohmann::json& j, const Eigen::MatrixXcd& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::MatrixXcf& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::MatrixXd& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::MatrixXf& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::MatrixXi& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::VectorXcd& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::VectorXcf& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::VectorXd& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::VectorXf& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::VectorXi& a) {eigen_to_json_impl(j, a);}
+
+    inline void to_json(nlohmann::json& j, const Eigen::Matrix3cd& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::Matrix3cf& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::Matrix3d& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::Matrix3f& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::Matrix3i& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::Vector3cd& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::Vector3cf& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::Vector3d& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::Vector3f& a) {eigen_to_json_impl(j, a);}
+    inline void to_json(nlohmann::json& j, const Eigen::Vector3i& a) {eigen_to_json_impl(j, a);}
+
+
+
 
     // 官方技巧：接受 const 引用，内部去 const，用 .derived().resize()
     // ============ 反序列化辅助模板 ============
@@ -54,7 +106,7 @@ namespace Eigen {
         // 读取 JSON
         const int nrows = j.at("rows");
         const int ncols = j.at("cols");
-        const std::string data = j.at("data");
+        const std::vector<Scalar> data = j.at("data");
         
         // ③ 对派生类调用 resize（关键技巧！）
         //    - 如果是 MatrixXd/VectorXd：真正改变大小
@@ -68,16 +120,9 @@ namespace Eigen {
         }else if (C == Eigen::Dynamic) {
             mat.derived().resize(R, nrows*ncols/R);
         }
-        
-        // 填充数据
-        if (nrows == 0 || ncols == 0) return;
-        auto rows = splitData__(data, ';');
-        for (int i = 0; i < nrows && i < rows.size(); ++i) {
-            auto cols = splitData__(rows[i], ',');
-            for (int k = 0; k < ncols && k < cols.size(); ++k) {
-                auto elemID = k * nrows + i;/* mat(i,k), i行k列*/
-                mat(elemID) = static_cast<Scalar>(std::stod(cols[k]));
-            }
+
+        for (int i = 0; i < mat.size(); ++i) {
+            mat(i) = static_cast<Scalar>(data[i]);
         }
     }
     
@@ -95,5 +140,16 @@ namespace Eigen {
     inline void from_json(const nlohmann::json& j, Eigen::VectorXd& mat)  {eigen_from_json_impl(j, mat);}
     inline void from_json(const nlohmann::json& j, Eigen::VectorXf& mat)  {eigen_from_json_impl(j, mat);}
     inline void from_json(const nlohmann::json& j, Eigen::VectorXi& mat)  {eigen_from_json_impl(j, mat);}
+
+    inline void from_json(const nlohmann::json& j,  Eigen::Matrix3cd& a) {eigen_from_json_impl(j, a);}
+    inline void from_json(const nlohmann::json& j,  Eigen::Matrix3cf& a) {eigen_from_json_impl(j, a);}
+    inline void from_json(const nlohmann::json& j,  Eigen::Matrix3d& a) {eigen_from_json_impl(j, a);}
+    inline void from_json(const nlohmann::json& j,  Eigen::Matrix3f& a) {eigen_from_json_impl(j, a);}
+    inline void from_json(const nlohmann::json& j,  Eigen::Matrix3i& a) {eigen_from_json_impl(j, a);}
+    inline void from_json(const nlohmann::json& j,  Eigen::Vector3cd& a) {eigen_from_json_impl(j, a);}
+    inline void from_json(const nlohmann::json& j,  Eigen::Vector3cf& a) {eigen_from_json_impl(j, a);}
+    inline void from_json(const nlohmann::json& j,  Eigen::Vector3d& a) {eigen_from_json_impl(j, a);}
+    inline void from_json(const nlohmann::json& j,  Eigen::Vector3f& a) {eigen_from_json_impl(j, a);}
+    inline void from_json(const nlohmann::json& j,  Eigen::Vector3i& a) {eigen_from_json_impl(j, a);}
 }
 #endif

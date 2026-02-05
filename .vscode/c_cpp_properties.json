@@ -4,6 +4,7 @@
             "name": "Win32",
             "includePath": [
                 "${workspaceFolder}/**",
+                "C:/dev/Library/spdlog/include",
                 "D:\\Intel\\oneAPI\\mpi\\latest\\include",                 "D:\\programs\\miniconda3\\lib\\site-packages\\pybind11\\include",                 "D:\\Programs\\Miniconda3\\include",
                 "D:\\Programs\\buildLibs\\GKlib\\include",
                 "D:\\Programs\\buildLibs\\METIS\\include",
