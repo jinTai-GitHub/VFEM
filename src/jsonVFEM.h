@@ -1,70 +1,98 @@
 #ifndef jsonVFEM_H
 #define jsonVFEM_H
+#include "eigenJson.h"
 
-#include "include/nlohmann/json.hpp" /* single include file*/
-#include  <iostream>
-#include  <fstream>
-#include  <Eigen/Dense>
-#include  <Eigen/Sparse>
+enum DipoleType {Unknown,Electric/*电偶极子 */,Magnetic /*磁偶极子*/,
+};
+// map TaskState values to JSON as strings
+NLOHMANN_JSON_SERIALIZE_ENUM( DipoleType, {{Unknown, nullptr},{Electric, "Electric"},{Magnetic, "Magnetic"},});
 
-// ============================================
-// 1. Eigen 基础类型序列化
-// ============================================
-namespace Eigen {
-    static std::vector<std::string>
-    splitData__( std::string const& original, char separator ){
-        std::vector<std::string> results;
-        std::string::const_iterator start = original.begin();
-        std::string::const_iterator end = original.end();
-        std::string::const_iterator next = std::find( start, end, separator );
-        while ( next != end ) {
-            results.push_back( std::string( start, next ) );
-            start = next + 1;
-            next = std::find( start, end, separator );
-        }
-        results.push_back( std::string( start, next ) );
-        return results;
-    }
+enmu SourceType {Unknown,Dipoles/*偶极子的场*/,FieldFromFile/*从文件中读取一次场*/,};
+NLOHMANN_JSON_SERIALIZE_ENUM( SourceType, {{Unknown, nullptr},{Dipoles, "Dipoles"},{FieldFromFile, "FieldFromFile"},});
 
-    template <typename Derived>
-    static void to_json(nlohmann::json& j, const Eigen::MatrixBase<Derived>& a)
-    {
-        j["cols"] = a.cols(); 
-        j["rows"] = a.rows();
-        j["type"] = "Eigen"; 
-        
-        Eigen::IOFormat CleanFmt( Eigen::FullPrecision, Eigen::DontAlign, ",", ";", "", "");
-        std::stringstream ss; 
-        ss << a.format(CleanFmt) ;
-        j["data"] = ss.str(); 
-    }
-    template <typename Derived>
-    static void from_json(const nlohmann::json& j, Eigen::MatrixBase<Derived>& output)
-    {
-        const int nrows = j.at("rows");
-        const int ncols = j.at("cols");
-        const std::string data = j.at("data");
-        if( nrows ==0 || ncols ==0  ){
-            output.resize( 0, 0 );
-            return;
-        }
-        output.resize( nrows, ncols );
-        std::cout<<"nrows = "<< output.rows() << " ncols = " << output.cols() << std::endl;
-        std::cout<<"data = "<< data << std::endl;
-        std::vector<std::string> all_rows = splitData__( data, ';' );
-        std::cout<<"all_rows.size() = "<< all_rows.size() << std::endl;
-        for( int r=0 ; r<all_rows.size() ; r++ ){
-            std::vector<std::string> all_cols_for_this_row = splitData__( all_rows[r], ',' );
-            std::cout<<"all_cols_for_this_row.size() = "<< all_cols_for_this_row.size() << std::endl;
-            std::cout<<"element(0)_s = "<< all_cols_for_this_row[0] << std::endl;
-            std::cout<<"element(0)_d= "<< std::stod( all_cols_for_this_row[0] ) << std::endl;
-            for( int c=0 ; c<all_cols_for_this_row.size() ; c++ ){
-                double val = std::stod( all_cols_for_this_row[c] );
-                std::cout<<"output("<<r<<","<<c<<")_s = "<< output(r, c) << std::endl;
-                output.coeffRef(r, c) = val;
-                std::cout<<"output("<<r<<","<<c<<")_d = "<< output(r, c) << std::endl;
-            }
-        }
-    }
+enmu FieldType {Unknown,Ex,Ey,Ez,Hx,Hy,Hz,};
+NLOHMANN_JSON_SERIALIZE_ENUM( FieldType, {{Unknown, nullptr},{Ex, "Ex"},{Ey, "Ey"},{Ez, "Ez"},{Hx, "Hx"},{Hy, "Hy"},{Hz, "Hz"},});
+
+// 类型分离计数器（支持多类型独立计数）
+template<typename T>
+class Counter {
+public:
+    static int next() { return counter_.fetch_add(1); }
+    static int current() { return counter_.load(); }
+private:
+    inline static std::atomic<int> counter_{0};
+};
+
+class Dipole:private Counter<Dipole> {
+    public:
+        const int id_ = 0;
+        std::string name_ = "dipole_0001";
+        DipoleType type_ = DipoleType::Electric;
+        Eigen::Vector3d position_ = Eigen::Vector3d::Zero();
+        Eigen::Vector3d length_ = Eigen::Vector3d::UnitX(); // 长度也算在里面,
+        std::vector<double> frequencies_ = {0.0}; // 频率 (Hz)
+        std::vector<double> strengths_ = {1.0}; // 强度, Electric: 电流 (A), Magnetic: 电流密度 (A/m^2)
+        Dipole(): id_(next_id()), name_("dipole_" + std::format("{:04d}", id_)){};
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Dipole, type_, position_, length_, frequencies_, strengths_, name_);
+};
+
+class fieldFromFile:private Counter<fieldFromFile> {
+    public:
+    const int id_ = 0;
+    std::string name_ = "fieldFromFile_0001";
+    std::string filename_ = "fieldFromFile001.csv";
+    std::vector<double> frequencies_ = {1.0}; // 频率 (Hz)
+    fieldFromFile():id_(next_id()),name_("fieldFromFile_" + std::format("{:04d}", fieldFromFileID)){};
+    NLOHMANN_DEFINE_TYPE_INTRUSIVE(fieldFromFile, name_, filename_, frequencies_, name_);
+};
+
+class Source:private Counter<Source> {
+    public:
+    const int id_ = 0;
+    std::string name_ = "source_0001";
+    std::vector<Dipole> dipoles_;
+    std::vector<fieldFromFile> fields_;
+    Source(): id_(next_id()), name_("source_" + std::format("{:04d}", id_)){};
+    NLOHMANN_DEFINE_TYPE_INTRUSIVE(Source, name_, dipoles_, fields_, name_);
+};
+
+class Receiver:private Counter<Receiver> {
+    public:
+    const int id_ = 0;
+    std::string name_ = "receiver_0001";
+    std::vector<double> source_;
+    Eigen::Vector3d position_ = Eigen::Vector3d::Zero();
+    std::vector<double> frequencies_ = {1.0}; // 频率 (Hz)
+    receiver(): id_(next_id()), name_("receiver_" + std::format("{:04d}", id_)){};
+    NLOHMANN_DEFINE_TYPE_INTRUSIVE(Receiver, name_, position_, frequencies_, name_);
+};
+
+
+class GridInfo{
+    public:
+        Eigen::Vector3d origin_ = Eigen::Vector3d::Zero();
+        Eigen::Vector3d halfSize = Eigen::Vector3d::Ones();
+        int 
+};
+
+
+NLOHMANN_JSON_SERIALIZE_ENUM( FieldType, {{Unknown, nullptr},{Ex, "Ex"},{Ey, "Ey"},{Ez, "Ez"},{Hx, "Hx"},{Hy, "Hy"},{Hz, "Hz"},});
+
+
+class VFEMinfo{
+    public:
+        /*工作空间,目录,日志等信息*/
+        std::string workSpace_ = "./VFEM_workspace";
+        std::string logPath_ = "VFEM_log.log", spdlog_shared_name_ = "VFEM";
+        std::string logPatent_ = "[%Y-%m-%d %H:%M:%S.%e] [%5!l] [%5!t]  %v";
+        std::string logLevel_ = "info";
+
+        /*网格信息*/
+        Eigen::Vector3d grid_origin_ = Eigen::Vector3d::Zero();
+        Eigen::Vector3d grid_halfSize = Eigen::Vector3d::Ones();
+
 }
+
+
+
 #endif

@@ -1,0 +1,99 @@
+#ifndef eiegnJson_H
+#define eiegnJson_H
+
+#include "include/nlohmann/json.hpp" /* single include file*/
+#include  <iostream>
+#include  <fstream>
+#include  <Eigen/Dense>
+#include  <Eigen/Sparse>
+
+// ============================================
+// 1. Eigen 基础类型序列化
+// ============================================
+namespace Eigen {
+    static std::vector<std::string>
+    splitData__( std::string const& original, char separator ){
+        std::vector<std::string> results;
+        std::string::const_iterator start = original.begin();
+        std::string::const_iterator end = original.end();
+        std::string::const_iterator next = std::find( start, end, separator );
+        while ( next != end ) {
+            results.push_back( std::string( start, next ) );
+            start = next + 1;
+            next = std::find( start, end, separator );
+        }
+        results.push_back( std::string( start, next ) );
+        return results;
+    }
+
+    template <typename Derived>
+    static void to_json(nlohmann::json& j, const Eigen::MatrixBase<Derived>& a)
+    {
+        j["cols"] = a.cols(); 
+        j["rows"] = a.rows();
+        j["type"] = "Eigen"; 
+        
+        Eigen::IOFormat CleanFmt( Eigen::FullPrecision, Eigen::DontAlign, ",", ";", "", "");
+        std::stringstream ss; 
+        ss << a.format(CleanFmt) ;
+        j["data"] = ss.str(); 
+    }
+
+    // 官方技巧：接受 const 引用，内部去 const，用 .derived().resize()
+    // ============ 反序列化辅助模板 ============
+    template <typename Derived>
+    void eigen_from_json_impl(const nlohmann::json& j, const Eigen::MatrixBase<Derived>& mat_const)  // ① 收 const 引用
+    {
+        using Scalar = typename Derived::Scalar;
+        
+        // ② 去 const（因为要写入数据）
+        Eigen::MatrixBase<Derived>& mat = const_cast<Eigen::MatrixBase<Derived>&>(mat_const);
+        constexpr int R = Derived::RowsAtCompileTime;
+        constexpr int C = Derived::ColsAtCompileTime;
+
+        // 读取 JSON
+        const int nrows = j.at("rows");
+        const int ncols = j.at("cols");
+        const std::string data = j.at("data");
+        
+        // ③ 对派生类调用 resize（关键技巧！）
+        //    - 如果是 MatrixXd/VectorXd：真正改变大小
+        //    - 如果是 Matrix3d/Vector3d：无操作（大小固定）
+        //    - 如果是 Block 表达式：报错（保护机制）
+
+        if (R == Eigen::Dynamic && C == Eigen::Dynamic) {
+            mat.derived().resize(nrows, ncols);
+        }else if (R == Eigen::Dynamic) {
+            mat.derived().resize(nrows*ncols/C, C);
+        }else if (C == Eigen::Dynamic) {
+            mat.derived().resize(R, nrows*ncols/R);
+        }
+        
+        // 填充数据
+        if (nrows == 0 || ncols == 0) return;
+        auto rows = splitData__(data, ';');
+        for (int i = 0; i < nrows && i < rows.size(); ++i) {
+            auto cols = splitData__(rows[i], ',');
+            for (int k = 0; k < ncols && k < cols.size(); ++k) {
+                auto elemID = k * nrows + i;/* mat(i,k), i行k列*/
+                mat(elemID) = static_cast<Scalar>(std::stod(cols[k]));
+            }
+        }
+    }
+    
+    template <typename Derived>
+    inline void from_json(const nlohmann::json& j, const Eigen::MatrixBase<Derived>& mat_const) {eigen_from_json_impl(j, mat_const);}
+    /*为常用的类型特化*/
+    inline void from_json(const nlohmann::json& j, Eigen::MatrixXcd& mat) {eigen_from_json_impl(j, mat);}
+    inline void from_json(const nlohmann::json& j, Eigen::MatrixXcf& mat) {eigen_from_json_impl(j, mat);}
+    inline void from_json(const nlohmann::json& j, Eigen::MatrixXd& mat)  {eigen_from_json_impl(j, mat);}
+    inline void from_json(const nlohmann::json& j, Eigen::MatrixXf& mat)  {eigen_from_json_impl(j, mat);}
+    inline void from_json(const nlohmann::json& j, Eigen::MatrixXi& mat)  {eigen_from_json_impl(j, mat);}
+
+    inline void from_json(const nlohmann::json& j, Eigen::VectorXcd& mat) {eigen_from_json_impl(j, mat);}
+    inline void from_json(const nlohmann::json& j, Eigen::VectorXcf& mat) {eigen_from_json_impl(j, mat);}
+    inline void from_json(const nlohmann::json& j, Eigen::VectorXd& mat)  {eigen_from_json_impl(j, mat);}
+    inline void from_json(const nlohmann::json& j, Eigen::VectorXf& mat)  {eigen_from_json_impl(j, mat);}
+    inline void from_json(const nlohmann::json& j, Eigen::VectorXi& mat)  {eigen_from_json_impl(j, mat);}
+}
+#endif
