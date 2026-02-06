@@ -90,14 +90,13 @@ class VFEMinfo: public logsNS::Logger{
         std::string logPath_ = "VFEM_log.log", spdlog_shared_name_ = "VFEMInfo";
         std::string logPatent_ = "[%Y-%m-%d %H:%M:%S.%e] [%5!l] [%5!t]  %v";
         spdlog::level::level_enum logLevel_ = spdlog::level::info;
-        double log_flush_every_ = 1.0;
+        int log_flush_every_ = 1;
         
         /*网格信息*/
         Eigen::Vector3d grid_origin_= Eigen::Vector3d::Zero();
         Eigen::Vector3d grid_halfSize_ = Eigen::Vector3d::Ones();
         int grdi_maxDepth_=20, grdi_minDepth_=5;
-        std::string grid_FWD_Filename_ = "/data/grid_fwd.vtk";
-        std::string grid_INV_Filename_ = "/data/grid_inv.vtk";
+        std::string grid_Filename_ = "/data/grid_.vtk";
 
         /*method*/
         WorkType method_worktype = WorkType::WFEM;/*WFEM和AEM的工作方式目前完全不同啊*/
@@ -141,38 +140,47 @@ class VFEMinfo: public logsNS::Logger{
 
         NLOHMANN_DEFINE_TYPE_INTRUSIVE(VFEMinfo, workSpace_, 
             logPath_, logPatent_,logLevel_,log_flush_every_,
-            grid_origin_, grid_halfSize_, grdi_maxDepth_, grdi_minDepth_, grid_FWD_Filename_, grid_INV_Filename_,
-            Ep_FWD_OFilename_, Ep_FWD_IFilename_, Ep_INV_OFilename_, Ep_INV_IFilename_,
+            grid_origin_, grid_halfSize_, grdi_maxDepth_, grdi_minDepth_, grid_Filename_,
+            WFEM_Ep_OFilename_, WFEM_Ep_IFilename_,
             obsData_Filename_, recData_Filename_, inv_modRegion_,
             method_worktype, MANUAL_GAUSS_INTEGRAL_PTNUM, MODEL_IS_ONLY_NOT_AIR,
             rec_pos_, rec_freq_, rec_FieldType_, AEM_airEC, AEM_IEArea
         );
-        logInfo(){
+        void logInfo(){
             nlohmann::json j = *this;
+            std::string logLevel_str = j["logLevel_"].get<std::string>();
+            std::string method_worktype_str = j["method_worktype"].get<std::string>();
             log(spdlog::level::info,"============================================================");
             log(spdlog::level::info,"VFEMinfo: 工作空间(workSpace_): {}", workSpace_);
+            
             log(spdlog::level::info,"------------------------------------------------------------");
             log(spdlog::level::info,"VFEMinfo: 日志路径(logPath_): {}", logPath_);
-            log(spdlog::level::info,"VFEMinfo: 日志级别(logLevel_): {}", j["logLevel_"]);
+            log(spdlog::level::info,"VFEMinfo: 日志级别(logLevel_): {}", logLevel_str);
+            
             log(spdlog::level::info,"------------------------------------------------------------");
+            log(spdlog::level::info,"VFEMinfo: 网格文件(grid_Filename_): {}", grid_Filename_);
             log(spdlog::level::info,"VFEMinfo: 网格中心点(grid_origin_): ({},{},{})", grid_origin_[0], grid_origin_[1], grid_origin_[2]);
             log(spdlog::level::info,"VFEMinfo: 网格半边长(grid_halfSize_): ({},{},{})", grid_halfSize_[0], grid_halfSize_[1], grid_halfSize_[2]);
             log(spdlog::level::info,"VFEMinfo: 网格深度范围(grdi_minDepth_~grdi_maxDepth_): [{},{}]",grdi_minDepth_, grdi_maxDepth_);
+            
             log(spdlog::level::info,"------------------------------------------------------------");
-            log(spdlog::level::info,"VFEMinfo: 工作方式(method_worktype): {}", j["method_worktype"]);
+            log(spdlog::level::info,"VFEMinfo: 工作方式(method_worktype): {}", method_worktype_str);
             if (method_worktype == WorkType::AEM){
                 log(spdlog::level::info,"VFEMinfo: AEM手动高斯积分点数(MANUAL_GAUSS_INTEGRAL_PTNUM): {}", MANUAL_GAUSS_INTEGRAL_PTNUM);}
             log(spdlog::level::info,"VFEMinfo: 模型是否只有空气(MODEL_IS_ONLY_NOT_AIR): {}", MODEL_IS_ONLY_NOT_AIR);
+            
             log(spdlog::level::info,"------------------------------------------------------------");
             if(method_worktype == WorkType::WFEM){
                 log(spdlog::level::info,"VFEMinfo: WFEM背景场(输出Edges)数据文件(WFEM_Ep_OFilename_): {}", WFEM_Ep_OFilename_);
                 log(spdlog::level::info,"VFEMinfo: WFEM背景场(读取Field)数据文件(WFEM_Ep_IFilename_): {}", WFEM_Ep_IFilename_);}
             log(spdlog::level::info,"VFEMinfo: 观测数据文件(obsData_Filename_): {}", obsData_Filename_);
             log(spdlog::level::info,"VFEMinfo: 重建数据文件(recData_Filename_): {}", recData_Filename_);
+            
             log(spdlog::level::info,"------------------------------------------------------------");
             log(spdlog::level::info,"VFEMinfo: 反演目标区域(inv_modRegion_): [{}~{},{}~{},{}~{}]", 
                 inv_modRegion_[0], inv_modRegion_[1], inv_modRegion_[2], inv_modRegion_[3], inv_modRegion_[4], inv_modRegion_[5]);
-            log(spdlog::level::info,"------------------------------------------------------------");
+            
+                log(spdlog::level::info,"------------------------------------------------------------");
             log(spdlog::level::info,"VFEMinfo: 测点数量(rec_pos_.cols()): {}", rec_pos_.cols());
             log(spdlog::level::info,"VFEMinfo: 频率数量(rec_freq_.size()): {}", rec_freq_.size());
             log(spdlog::level::info,"============================================================");
