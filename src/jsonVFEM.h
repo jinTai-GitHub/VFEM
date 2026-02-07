@@ -12,7 +12,6 @@ NLOHMANN_JSON_SERIALIZE_ENUM( DipoleType,   {{DipoleType::Electric, "Electric"},
 NLOHMANN_JSON_SERIALIZE_ENUM( SourceType,   {{SourceType::Dipoles, "Dipoles"},{SourceType::FieldFromFile, "FieldFromFile"},{SourceType::Unknown, nullptr},});
 NLOHMANN_JSON_SERIALIZE_ENUM( FieldType,    {{FieldType::Ex, "Ex"}, {FieldType::Ey, "Ey"},{FieldType::Ez, "Ez"},{FieldType::Hx, "Hx"},{FieldType::Hy, "Hy"},{FieldType::Hz, "Hz"},{FieldType::Unknown, nullptr},});
 NLOHMANN_JSON_SERIALIZE_ENUM( WorkType,     {{WorkType::AEM, "AEM"}, {WorkType::WFEM, "WFEM"},});
-NLOHMANN_JSON_SERIALIZE_ENUM( spdlog::level::level_enum, {{spdlog::level::trace, "trace"},{spdlog::level::debug, "debug"},{spdlog::level::info, "info"},{spdlog::level::warn, "warn"},{spdlog::level::err, "err"},{spdlog::level::critical, "critical"},{spdlog::level::off, "off"},{spdlog::level::n_levels, "n_levels"},});
 
 
 // 类型分离计数器（支持多类型独立计数）
@@ -77,17 +76,14 @@ class GridInfo{
 };
 
 
-
-
-
-
 class VFEMinfo: public logsNS::Logger{
     private:
         std::shared_ptr<spdlog::logger> logger_=nullptr; // 日志器
+        
     public:
         /*工作空间,目录,日志等信息*/
-        std::string workSpace_ = "./VFEM_workspace";    
-        std::string logPath_ = "VFEM_log.log", spdlog_shared_name_ = "VFEMInfo";
+        std::string workSpace_ = "./workspace/testJson";    
+        std::string logFilename = "VFEM_log.log", spdlog_shared_name_ = "VFEMInfo";
         std::string logPatent_ = "[%Y-%m-%d %H:%M:%S.%e] [%5!l] [%5!t]  %v";
         spdlog::level::level_enum logLevel_ = spdlog::level::info;
         int log_flush_every_ = 1;
@@ -96,7 +92,7 @@ class VFEMinfo: public logsNS::Logger{
         Eigen::Vector3d grid_origin_= Eigen::Vector3d::Zero();
         Eigen::Vector3d grid_halfSize_ = Eigen::Vector3d::Ones();
         int grdi_maxDepth_=20, grdi_minDepth_=5;
-        std::string grid_Filename_ = "/data/grid_.vtk";
+        std::string grid_Filename_ = "data/grid_.vtk";
 
         /*method*/
         WorkType method_worktype = WorkType::WFEM;/*WFEM和AEM的工作方式目前完全不同啊*/
@@ -104,12 +100,12 @@ class VFEMinfo: public logsNS::Logger{
         bool MODEL_IS_ONLY_NOT_AIR = false;
 
         /*WFEM数据, primaryField*/
-        std::string WFEM_Ep_OFilename_ = "/data/WFEM_Ep_Edges.csv";
-        std::string WFEM_Ep_IFilename_ = "/data/WFEM_Ep_Fields.csv";
+        std::string WFEM_Ep_OFilename_ = "data/WFEM_Ep_Edges.csv";
+        std::string WFEM_Ep_IFilename_ = "data/WFEM_Ep_Fields.csv";
 
         /*数据, 观测数据*/
-        std::string obsData_Filename_ = "/data/obsData.csv";
-        std::string recData_Filename_ = "/data/recData.csv";
+        std::string obsData_Filename_ = "data/obsData.csv";
+        std::string recData_Filename_ = "data/recData.csv";
         /*反演目标区域大小*/
         Eigen::VectorXd inv_modRegion_ = Eigen::VectorXd::Zero(6);
         
@@ -122,12 +118,29 @@ class VFEMinfo: public logsNS::Logger{
         double AEM_airEC = 1e-6;
         Eigen::VectorXd AEM_IEArea = Eigen::VectorXd::Ones(1);
 
+        std::filesystem::path workSpacePath_, logPathPath_, gridPathPath_, WFEM_Ep_OPathPath_, WFEM_Ep_IPathPath_, obsDataPathPath_, recDataPathPath_;
+
         VFEMinfo(){
             grid_halfSize_<< 3.0*std::pow(2,10), 3.0*std::pow(2,10), 3.0*std::pow(2,10);
             inv_modRegion_<< -1000, 1000, -1000, 1000, -1000, 1000;
         };
+        void initWorkspace(){
+            /*把路径全部设置在workspace里面*/
+            workSpacePath_ = std::filesystem::path(workSpace_);
+            logPathPath_ = workSpacePath_/logFilename;
+            gridPathPath_ = workSpacePath_/grid_Filename_;
+            WFEM_Ep_OPathPath_ = workSpacePath_/WFEM_Ep_OFilename_;
+            WFEM_Ep_IPathPath_ = workSpacePath_/WFEM_Ep_IFilename_;
+            obsDataPathPath_ = workSpacePath_/obsData_Filename_;
+            recDataPathPath_ = workSpacePath_/recData_Filename_;
+            if (!std::filesystem::exists(workSpacePath_)) std::filesystem::create_directories(workSpacePath_);
+            /*创建log的文件夹*/
+            if (!std::filesystem::exists(logPathPath_.parent_path())) std::filesystem::create_directories(logPathPath_.parent_path());
+        }
+
         void initLog(){
-            auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(logPath_, true);
+            initWorkspace();
+            auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(logPathPath_.string(), true);
             auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
             logger_ = std::make_shared<spdlog::logger>(spdlog_shared_name_, spdlog::sinks_init_list{file_sink, console_sink});
             logger_->set_pattern(logPatent_); //%5!l 长度5截断
@@ -139,7 +152,7 @@ class VFEMinfo: public logsNS::Logger{
         }
 
         NLOHMANN_DEFINE_TYPE_INTRUSIVE(VFEMinfo, workSpace_, 
-            logPath_, logPatent_,logLevel_,log_flush_every_,
+            logFilename, logPatent_,logLevel_,log_flush_every_,
             grid_origin_, grid_halfSize_, grdi_maxDepth_, grdi_minDepth_, grid_Filename_,
             WFEM_Ep_OFilename_, WFEM_Ep_IFilename_,
             obsData_Filename_, recData_Filename_, inv_modRegion_,
@@ -154,7 +167,7 @@ class VFEMinfo: public logsNS::Logger{
             log(spdlog::level::info,"VFEMinfo: 工作空间(workSpace_): {}", workSpace_);
             
             log(spdlog::level::info,"------------------------------------------------------------");
-            log(spdlog::level::info,"VFEMinfo: 日志路径(logPath_): {}", logPath_);
+            log(spdlog::level::info,"VFEMinfo: 日志路径(logFilename): {}", logFilename);
             log(spdlog::level::info,"VFEMinfo: 日志级别(logLevel_): {}", logLevel_str);
             
             log(spdlog::level::info,"------------------------------------------------------------");

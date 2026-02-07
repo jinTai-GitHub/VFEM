@@ -8,6 +8,35 @@
 
 /*通用vector的formatter  让 fmt 能用 range 格式打印 vector, 可以调用 log(spdlog::level::level_enum lvl, const char* fmt, std::vector<T> vector);*/
 
+namespace spdlog {
+namespace level {
+    inline void to_json(nlohmann::json& j, const level_enum& l) {
+        switch (l) {
+            case trace:    j = "trace"; break;
+            case debug:    j = "debug"; break;
+            case info:     j = "info"; break;
+            case warn:     j = "warn"; break;
+            case err:      j = "err"; break;
+            case critical: j = "critical"; break;
+            case off:      j = "off"; break;
+            case n_levels: j = nullptr; break;
+        }
+    }
+
+    inline void from_json(const nlohmann::json& j, level_enum& l) {
+        auto s = j.get<std::string>();
+        if (s == "trace") l = trace;
+        else if (s == "debug") l = debug;
+        else if (s == "info") l = info;
+        else if (s == "warn") l = warn;
+        else if (s == "err") l = err;
+        else if (s == "critical") l = critical;
+        else if (s == "off") l = off;
+        else l = n_levels;  // 或抛出异常
+    }
+} // namespace level
+} // namespace spdlog
+
 namespace logsNS{
     class Logger{
     public:
