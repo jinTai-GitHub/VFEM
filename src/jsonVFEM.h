@@ -2,6 +2,8 @@
 #define jsonVFEM_H
 #include "eigenJson.h"
 #include "LoggerSpdlog.h"
+#include <algorithm>
+#include "TerrainFMM.h"
 
 enum class DipoleType {Electric/*电偶极子 */,Magnetic /*磁偶极子*/, Unknown=-1,};
 enum class SourceType {Dipoles/*偶极子的场*/,FieldFromFile/*从文件中读取一次场*/, Unknown=-1,};
@@ -75,6 +77,75 @@ class GridInfo{
         Eigen::Vector3d halfSize = Eigen::Vector3d::Ones();
 };
 
+class Anomaly{
+    public:
+        std::vector<double> range_={-1.0, 1.0, -1.0, 1.0, -1.0, 1.0}
+        double material_;
+        int maxDepth_ = 20, minDepth_=5, maxInnerDepth_=5;
+        Anomaly(){};
+        Anomaly(std::vector<double> range, double material, int maxDepth, int minDepth, int maxInnerDepth): range_(range), material_(material), maxDepth_(maxDepth), minDepth_(minDepth), maxInnerDepth_(maxInnerDepth_){};
+        double operator()(double x, double y, double z) const {
+            /*返回负数表示点(x,y,z)在内部*/
+            if (x < range_[0] || x > range_[1] || y < range_[2] || y > range_[3] || z < range_[4] || z > range_[5])  return 1;
+            return -1;
+        };
+        double getMaterial() const { return material_; };
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Anomaly, range_, material_, maxDepth_, minDepth_, maxInnerDepth_);
+}
+class Terrine{
+    public:
+        Eigen::MatrixXd terrineXYZ_; // 3xN
+        int maxDepth_ = 20, minDepth_ = 5;
+        double resolutionX_= 10.0, resolutionY_ = 10.0;
+        double maxDistFMM_ = 100.0;
+        double material_;
+        Terrine(){};
+        void build_dem_from_matrix(Eigen::MatrixXd terrineXYZ){
+            terrineXYZ_ = terrineXYZ;
+            xmin = terrineXYZ_.rowwise().minCoeff()[0];
+            xmax = terrineXYZ_.rowwise().maxCoeff()[0];
+            ymin = terrineXYZ_.rowwise().minCoeff()[1];
+            ymax = terrineXYZ_.rowwise().maxCoeff()[1];
+            x0_= xmin, y0_ = ymin;
+            nx_ = (xmax - xmin) / resolutionX_ + 1; 
+            ny_ = (ymax - ymin) / resolutionY_ + 1;
+            dem_.assign(nx_ * ny_, std::nan);
+            /*把点云的值赋值到dem_对应位置*/
+            for (int i = 0; i < terrineXYZ_.cols(); i++) {
+                double z_at = terrineXYZ_(2, i);/*当前遍历的点高度*/
+                int ix = (terrineXYZ_(0, i) - x0_) / resolutionX_, iy = (terrineXYZ_(1, i) - y0_) / resolutionY_;
+                ix = std::clamp(ix, 0, nx_ - 1);
+                iy = std::clamp(iy, 0, ny_ - 1);
+                int loc = ix + iy * nx_;/*离当前点最近的dem_格点*/
+                if (std::isnan(dem_[loc])) {
+                    dem_[loc] = z_at;
+                }else{
+                    dem_[loc] = 0.5 * (dem_[loc] + z_at);
+                }
+            }
+            /*再填充dem_中的空元素*/
+            TerrainFMM fmmDEM(dem_, nx_, ny_, x0_, y0_, resolutionX_, resolutionY_);
+            fmmDEM.fill(maxDistFMM_);
+            dem_ = fmmDEM.getDEM();
+        };
+
+        /*若处于地形下方(z轴向下, z>surface), 返回-1*/
+        double operator()(double x, double y, double z) const {
+            /*判断一个点是否在面的下方*/
+            int ix = (x - x0_) / resolutionX_, iy = (y - y0_) / resolutionY_;
+            ix = std::clamp(ix, 0, nx_ - 1);
+            iy = std::clamp(iy, 0, ny_ - 1);
+            int loc = ix + iy * nx_;
+            if (dem_[loc] <= z) return -1;
+            return 1;
+        }
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Terrine, terrineXYZ_, maxDepth_, minDepth_, resolutionX_, resolutionY_, maxDistFMM_, material_);
+    private:
+        std::vector<double> dem_;
+        double xmin = 0.0, xmax = 0.0, ymin = 0.0, ymax = 0.0;
+        double x0_ = 0.0, y0_ = 0.0;
+        int nx_ = 1, ny_ = 1;
+}
 
 class VFEMinfo: public logsNS::Logger{
     private:
