@@ -2,6 +2,7 @@ example/
 build/
 CMakeFiles/
 tempData/
+workspace/
 # 忽略mumps的ooc文件，程序运行时生成，崩溃后可能需要手动删除
 mumps_ooc_tmpdir/
 getIE_AEM_RW/

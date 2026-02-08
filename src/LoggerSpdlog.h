@@ -82,6 +82,7 @@ inline void Logger::log(spdlog::level::level_enum lvl, const char* fmt, Args&&..
         // 不使用 fmt::runtime 会报错说输入不是常量输入。 fmt::runtime 使他不做编译时检查
         logger_->log(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, lvl, fmt::runtime(fmt), std::forward<Args>(args)...);
     }else{//留这个函数是为了在没有logger_的时候，可以调用这个函数，去做一些别的事情。例如 std::cout?
+        spdlog::info(fmt::runtime(fmt), std::forward<Args>(args)...);
         return;
     }
 }
