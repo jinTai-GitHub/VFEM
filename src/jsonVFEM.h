@@ -82,7 +82,7 @@ class Source{
         int getDipolesNum() const { return sourceLocs_.cols()-1;};
         int getFreqsNum() const { return frequencies_.size();};
         NLOHMANN_DEFINE_TYPE_INTRUSIVE(Source, sourceLocs_, frequencies_, type_);
-}
+};
 
 class Receiver{
     public:
@@ -90,8 +90,8 @@ class Receiver{
         Eigen::MatrixXd rec_pos_ = Eigen::MatrixXd::Zero(3, 1);// 3xN, 接收器位置
         Eigen::MatrixXi rec_FieldType_ = Eigen::MatrixXi::Zero(6, 1);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
         Receiver(){};
-        void setReceiverLocs(const Eigen::MatrixXd& locs){receiverLocs_ = locs;};
-        int getReceiverNum() const { return receiverLocs_.cols();};
+        void setReceiverLocs(const Eigen::MatrixXd& locs){rec_pos_ = locs;};
+        int getReceiverNum() const { return rec_pos_.cols();};
         std::string getFieldType() const {
             std::string fieldType="";
             std::string fieldTypeList[6] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz"};
@@ -99,9 +99,10 @@ class Receiver{
                 if (rec_FieldType_(i, 0) == 1) fieldType += fieldTypeList[i] + ", ";
             }
             if (rec_FieldType_.sum() == 0) fieldType = "None";
+            return fieldType;
         };
-        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Receiver, receiverLocs_, rec_FieldType_);
-}
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Receiver, rec_pos_, rec_FieldType_);
+};
 
 
 
@@ -271,7 +272,7 @@ class Survey: public logsNS::Logger{
                 inv_modRegion_[0], inv_modRegion_[1], inv_modRegion_[2], inv_modRegion_[3], inv_modRegion_[4], inv_modRegion_[5]);
             log(spdlog::level::info,"------------------------------------------------------------");
             log(spdlog::level::info,"Survey: 测点数量(receivers_.getReceiverNum()): {}", receivers_.getReceiverNum());
-            log(spdlog::level::info,"Survey: 观测场: {}", receivers_.getReceiversPos().transpose());
+            log(spdlog::level::info,"Survey: 观测场: {}", receivers_.getFieldType());
         }
 
 };
