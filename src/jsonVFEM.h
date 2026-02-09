@@ -4,85 +4,18 @@
 #include "LoggerSpdlog.h"
 #include <algorithm>
 #include "TerrainFMM.h"
+#include "Source.h"
 
 enum class DipoleType {Electric/*电偶极子 */,Magnetic /*磁偶极子*/, Unknown=-1,};
-enum class SourceType {ElecDipoles/*电偶极子 */,MagDipoles/*磁偶极子 */, FieldFromFile/*从文件中读取一次场*/, Unknown=-1,};
+// enum class SourceType {ElecDipoles/*电偶极子 */,MagDipoles/*磁偶极子 */, FieldFromFile/*从文件中读取一次场*/, Unknown=-1,};
 enum class FieldType  {Ex,Ey,Ez,Hx,Hy,Hz, Unknown=-1};
 enum class WorkType   {AEM,WFEM};
 // map TaskState values to JSON as strings
 NLOHMANN_JSON_SERIALIZE_ENUM( DipoleType,   {{DipoleType::Electric, "Electric"},{DipoleType::Magnetic, "Magnetic"},{DipoleType::Unknown, nullptr},});
-NLOHMANN_JSON_SERIALIZE_ENUM( SourceType,   {{SourceType::ElecDipoles, "ElecDipoles"},{SourceType::MagDipoles, "MagDipoles"},{SourceType::FieldFromFile, "FieldFromFile"},{SourceType::Unknown, nullptr},});
+// NLOHMANN_JSON_SERIALIZE_ENUM( SourceType,   {{SourceType::ElecDipoles, "ElecDipoles"},{SourceType::MagDipoles, "MagDipoles"},{SourceType::FieldFromFile, "FieldFromFile"},{SourceType::Unknown, nullptr},});
 NLOHMANN_JSON_SERIALIZE_ENUM( FieldType,    {{FieldType::Ex, "Ex"}, {FieldType::Ey, "Ey"},{FieldType::Ez, "Ez"},{FieldType::Hx, "Hx"},{FieldType::Hy, "Hy"},{FieldType::Hz, "Hz"},{FieldType::Unknown, nullptr},});
 NLOHMANN_JSON_SERIALIZE_ENUM( WorkType,     {{WorkType::AEM, "AEM"}, {WorkType::WFEM, "WFEM"},});
 
-
-// 类型分离计数器（支持多类型独立计数）
-template<typename T>
-class Counter {
-public:
-    static int next() { return counter_.fetch_add(1); }
-    static int current() { return counter_.load(); }
-private:
-    inline static std::atomic<int> counter_{0};
-};
-
-// class Dipole:private Counter<Dipole> {
-//     public:
-//         const int id_ = 0;
-//         std::string name_ = "dipole_0001";
-//         DipoleType type_ = DipoleType::Electric;
-//         Eigen::Vector3d position_ = Eigen::Vector3d::Zero();
-//         Eigen::Vector3d length_ = Eigen::Vector3d::UnitX(); // 长度也算在里面,
-//         std::vector<double> frequencies_ = {0.0}; // 频率 (Hz)
-//         std::vector<double> strengths_ = {1.0}; // 强度, Electric: 电流 (A), Magnetic: 电流密度 (A/m^2)
-//         Dipole(): id_(next()){name_ = "dipole_" + std::format("{:04d}", id_);};
-//         NLOHMANN_DEFINE_TYPE_INTRUSIVE(Dipole, type_, position_, length_, frequencies_, strengths_, name_);
-// };
-
-// class fieldFromFile:private Counter<fieldFromFile> {
-//     public:
-//     const int id_ = 0;
-//     std::string name_ = "fieldFromFile_0001";
-//     std::string filename_ = "fieldFromFile001.csv";
-//     std::vector<double> frequencies_ = {1.0}; // 频率 (Hz)
-//     fieldFromFile():id_(next()){name_ = "fieldFromFile_" + std::format("{:04d}", id_);};
-//     NLOHMANN_DEFINE_TYPE_INTRUSIVE(fieldFromFile, name_, filename_, frequencies_, name_);
-// };
-
-// class Source:private Counter<Source> {
-//     public:
-//     const int id_ = 0;
-//     std::string name_ = "source_0001";
-//     std::vector<Dipole> dipoles_;
-//     std::vector<fieldFromFile> fields_;
-//     Source(): id_(next()){ name_ = "source_"+std::format("{:04d}", id_);};
-//     NLOHMANN_DEFINE_TYPE_INTRUSIVE(Source, name_, dipoles_, fields_, name_);
-// };
-// class Receiver:private Counter<Receiver> {
-//     public:
-//     const int id_ = 0;
-//     std::string name_ = "receiver_0001";
-//     std::vector<double> source_;
-//     Eigen::Vector3d position_ = Eigen::Vector3d::Zero();
-//     std::vector<double> frequencies_ = {1.0}; // 频率 (Hz)
-//     Receiver(): id_(next()){name_ = "receiver_" + std::format("{:04d}", id_);};
-//     NLOHMANN_DEFINE_TYPE_INTRUSIVE(Receiver, name_, position_, frequencies_, name_);
-// };
-
-class Source{
-    public:
-        std::string name_ = "source_0001";
-        Eigen::MatrixXd sourceLocs_= Eigen::MatrixXd::Zero(3, 2); // 3xN, 偶极子端点位置
-        std::vector<double> frequencies_ = {1.0}; // 频率 (Hz)
-        SourceType type_ = SourceType::MagDipoles; /*磁偶极子*/
-        Source(){};
-        void setSourceLocs(const Eigen::MatrixXd& locs){sourceLocs_ = locs;};
-        void setFrequencies(const std::vector<double>& freqs){frequencies_ = freqs;};
-        void setType(const SourceType& type){type_ = type;};
-        int getDipolesNum() const { return sourceLocs_.cols()-1;};
-        int getFreqsNum() const { return frequencies_.size();};
-        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Source, sourceLocs_, frequencies_, type_);
-};
 
 class Receiver{
     public:
@@ -92,6 +25,8 @@ class Receiver{
         Receiver(){};
         void setReceiverLocs(const Eigen::MatrixXd& locs){rec_pos_ = locs;};
         int getReceiverNum() const { return rec_pos_.cols();};
+        void setFieldType(const int& Ex, const int& Ey, const int& Ez, const int& Hx, const int& Hy, const int& Hz){
+            rec_FieldType_<< Ex, Ey, Ez, Hx, Hy, Hz;};
         std::string getFieldType() const {
             std::string fieldType="";
             std::string fieldTypeList[6] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz"};
@@ -103,8 +38,6 @@ class Receiver{
         };
         NLOHMANN_DEFINE_TYPE_INTRUSIVE(Receiver, rec_pos_, rec_FieldType_);
 };
-
-
 
 class Anomaly{
     public:
@@ -128,7 +61,7 @@ class Anomaly{
         NLOHMANN_DEFINE_TYPE_INTRUSIVE(Anomaly, range_, material_, maxDepth_, minDepth_, maxInnerDepth_);
 };
 
-class Terrine{
+class Terrine: public logsNS::Logger{
     public:
         Eigen::MatrixXd terrineXYZ_; // 3xN
         int maxDepth_ = 20, minDepth_ = 5;
@@ -137,7 +70,7 @@ class Terrine{
         double material_=-999.0;
         Terrine(){};
         void setMaterial(double material){material_ = material;};
-        double getMaterial(){return material_;}
+        double getMaterial(){return material_;};
         void build_dem_from_matrix(Eigen::MatrixXd terrineXYZ){
             terrineXYZ_ = terrineXYZ;
             xmin = terrineXYZ_.rowwise().minCoeff()[0];
@@ -177,6 +110,18 @@ class Terrine{
             if (dem_[loc] <= z) return -1;
             return 1;
         };
+        double getZ(double x, double y) {
+            int ix = (x - x0_) / resolutionX_, iy = (y - y0_) / resolutionY_;
+            ix = std::clamp(ix, 0, nx_ - 1);
+            iy = std::clamp(iy, 0, ny_ - 1);
+            int loc = ix + iy * nx_;
+            /*检测是否生成了dem*/
+            if (dem_.empty()) {
+                log(spdlog::level::info, "terrine.getZ({},{})=0.0 since dem_ is empty", x, y);
+                return 0.0;
+            }
+            return dem_[loc];
+        };
         NLOHMANN_DEFINE_TYPE_INTRUSIVE(Terrine, terrineXYZ_, maxDepth_, minDepth_, resolutionX_, resolutionY_, maxDistFMM_, material_);
     private:
         std::vector<double> dem_;
@@ -190,7 +135,7 @@ class Grid: public logsNS::Logger{
         /*网格信息*/
         Eigen::Vector3d grid_origin_= Eigen::Vector3d::Zero();
         Eigen::Vector3d grid_halfSize_ = Eigen::Vector3d::Ones();
-        int grdi_maxDepth_=20, grdi_minDepth_=5;
+        int grid_maxDepth_=20, grid_minDepth_=5;
         std::string gridDir_ = "./workspace/grid";
         std::string grid_Filename_ = "grid_.vtk";
 
@@ -205,13 +150,13 @@ class Grid: public logsNS::Logger{
             if (!std::filesystem::exists(gridPath)) std::filesystem::create_directories(gridPath);
             grid_Filename_ = (gridPath/grid_Filename_).string();
         };
-        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Grid, gridDir_, grid_origin_, grid_halfSize_, grdi_maxDepth_, grdi_minDepth_, grid_Filename_, terrine_, anomalies_);
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Grid, gridDir_, grid_origin_, grid_halfSize_, grid_maxDepth_, grid_minDepth_, grid_Filename_, terrine_, anomalies_);
         void logInfomation(){
             log(spdlog::level::info,"------------------------------------------------------------");
             log(spdlog::level::info,"Grid: 网格文件(grid_Filename_): {}", grid_Filename_);
             log(spdlog::level::info,"Grid: 网格中心点(grid_origin_): ({},{},{})", grid_origin_[0], grid_origin_[1], grid_origin_[2]);
             log(spdlog::level::info,"Grid: 网格半边长(grid_halfSize_): ({},{},{})", grid_halfSize_[0], grid_halfSize_[1], grid_halfSize_[2]);
-            log(spdlog::level::info,"Grid: 网格深度范围(grdi_minDepth_~grdi_maxDepth_): [{},{}]",grdi_minDepth_, grdi_maxDepth_);
+            log(spdlog::level::info,"Grid: 网格深度范围(grid_minDepth_~grid_maxDepth_): [{},{}]",grid_minDepth_, grid_maxDepth_);
         }
 };
 
@@ -219,14 +164,9 @@ class Grid: public logsNS::Logger{
 class Survey: public logsNS::Logger{
     public:
         /*method*/
-        WorkType method_worktype = WorkType::WFEM;/*WFEM和AEM的工作方式目前完全不同啊*/
-        int MANUAL_GAUSS_INTEGRAL_PTNUM = 0;
+        WorkType method_worktype_ = WorkType::WFEM;/*WFEM和AEM的工作方式目前完全不同啊*/
         bool MODEL_IS_ONLY_NOT_AIR = false;
         std::string dataDir_ = "./workspace/survey";
-
-        /*WFEM数据, primaryField*/
-        std::string WFEM_Ep_OFilename_ = "WFEM_Ep_Edges.csv";
-        std::string WFEM_Ep_IFilename_ = "WFEM_Ep_Fields.csv";
 
         /*数据, 观测数据*/
         std::string obsData_Filename_ = "obsData.csv";
@@ -234,50 +174,36 @@ class Survey: public logsNS::Logger{
         /*反演目标区域大小*/
         Eigen::VectorXd inv_modRegion_ = Eigen::VectorXd::Zero(6);
         
-        Source source_;
+        std::shared_ptr<Source> sourcePtr_;
         Receiver receivers_;
 
         /*Background Field*/
-        double AEM_airEC = 1e-6;
-        Eigen::VectorXd AEM_IEArea = Eigen::VectorXd::Ones(1);
+        Eigen::VectorXd AEM_IEArea = Eigen::VectorXd::Ones(6);
 
-        Survey(){inv_modRegion_<< -1000, 1000, -1000, 1000, 0, 1000;};
+        Survey(){inv_modRegion_<< -1000, 1000, -1000, 1000, 0, 1000;
+            AEM_IEArea<< -600, 600, -600, 600, 0, 600;
+        };
         void initSurveyPath(){
             std::filesystem::path dataPath(dataDir_);
             if (!std::filesystem::exists(dataPath)) std::filesystem::create_directories(dataPath);
-            WFEM_Ep_OFilename_ = (dataPath/WFEM_Ep_OFilename_).string();
-            WFEM_Ep_IFilename_ = (dataPath/WFEM_Ep_IFilename_).string();
             obsData_Filename_ = (dataPath/obsData_Filename_).string();
             recData_Filename_ = (dataPath/recData_Filename_).string();
         };
-        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Survey, method_worktype, dataDir_, MANUAL_GAUSS_INTEGRAL_PTNUM, MODEL_IS_ONLY_NOT_AIR, WFEM_Ep_OFilename_, WFEM_Ep_IFilename_, obsData_Filename_, recData_Filename_, inv_modRegion_, source_, receivers_, AEM_airEC, AEM_IEArea);
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Survey, method_worktype_, dataDir_, MODEL_IS_ONLY_NOT_AIR,  obsData_Filename_, recData_Filename_, inv_modRegion_, sourcePtr_, receivers_, AEM_IEArea);
         void logInfomation(){
             nlohmann::json j = *this;
-            std::string method_worktype_str = j["method_worktype"].get<std::string>();
+            std::string method_worktype_str = j["method_worktype_"].get<std::string>();
             log(spdlog::level::info,"------------------------------------------------------------");
-            log(spdlog::level::info,"Survey: 工作方式(method_worktype): {}", method_worktype_str);
-            if (method_worktype == WorkType::AEM){
-                log(spdlog::level::info,"Survey: AEM手动高斯积分点数(MANUAL_GAUSS_INTEGRAL_PTNUM): {}", MANUAL_GAUSS_INTEGRAL_PTNUM);}
-            log(spdlog::level::info,"Survey: 模型是否只有空气(MODEL_IS_ONLY_NOT_AIR): {}", MODEL_IS_ONLY_NOT_AIR);
-            
-            log(spdlog::level::info,"------------------------------------------------------------");
-            if(method_worktype == WorkType::WFEM){
-                log(spdlog::level::info,"Survey: WFEM背景场(输出Edges)数据文件(WFEM_Ep_OFilename_): {}", WFEM_Ep_OFilename_);
-                log(spdlog::level::info,"Survey: WFEM背景场(读取Field)数据文件(WFEM_Ep_IFilename_): {}", WFEM_Ep_IFilename_);}
             log(spdlog::level::info,"Survey: 观测数据文件(obsData_Filename_): {}", obsData_Filename_);
             log(spdlog::level::info,"Survey: 重建数据文件(recData_Filename_): {}", recData_Filename_);
-            
             log(spdlog::level::info,"------------------------------------------------------------");
             log(spdlog::level::info,"Survey: 反演目标区域(inv_modRegion_): [{}~{},{}~{},{}~{}]", 
                 inv_modRegion_[0], inv_modRegion_[1], inv_modRegion_[2], inv_modRegion_[3], inv_modRegion_[4], inv_modRegion_[5]);
-            log(spdlog::level::info,"------------------------------------------------------------");
-            log(spdlog::level::info,"Survey: 测点数量(receivers_.getReceiverNum()): {}", receivers_.getReceiverNum());
-            log(spdlog::level::info,"Survey: 观测场: {}", receivers_.getFieldType());
+            sourcePtr_->setLogger(getLogger());
+            sourcePtr_->logInfomation();
         }
 
 };
-
-
 
 class logInfo: public logsNS::Logger{
     public:
@@ -291,6 +217,7 @@ class logInfo: public logsNS::Logger{
             /*检查是否已经存在spdlog_shared_name_*/
             if (spdlog::get(spdlog_shared_name_)){
                 setLogger(spdlog::get(spdlog_shared_name_)); // 设置全局日志记录器
+                log(spdlog::level::info,"spdlog: NAME: {} 加入日志_, useCount:{}", spdlog_shared_name_, logger_.use_count());
                 return;
             }                
             auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(logFilename_, true);
@@ -301,7 +228,7 @@ class logInfo: public logsNS::Logger{
             logger_->flush_on(logLevel_); 
             spdlog::flush_every(std::chrono::seconds(log_flush_every_)); // 定期刷新日志缓冲区
             spdlog::register_logger(logger_); // 注册日志记录器
-            setLogger(logger_); // 设置全局日志记录器
+            log(spdlog::level::info,"spdlog: NAME: {} 初始化日志, useCount:{}", spdlog_shared_name_, logger_.use_count());
         };
         NLOHMANN_DEFINE_TYPE_INTRUSIVE(logInfo, logFilename_, spdlog_shared_name_, logPatent_, logLevel_, log_flush_every_);
         void logInfomation(){
@@ -315,9 +242,6 @@ class logInfo: public logsNS::Logger{
 
 
 class VFEMinfo: public logsNS::Logger{
-    private:
-        std::shared_ptr<spdlog::logger> logger_=nullptr; // 日志器
-        
     public:
         /*工作空间,目录,日志等信息*/
         std::string workSpace_ = "./workspace/testJson";    
@@ -342,6 +266,7 @@ class VFEMinfo: public logsNS::Logger{
             setLogger(logInfo_->getLogger()); // 设置全局日志记录器
             grid_->setLogger(logInfo_->getLogger());
             survey_->setLogger(logInfo_->getLogger());
+            return;
         };
         void initWorkspace(std::string workSpace = "./workspace/testJson"){
             /*把路径全部设置在workspace里面*/
@@ -359,7 +284,9 @@ class VFEMinfo: public logsNS::Logger{
             survey_->dataDir_ = surveyPath_.string();
             logInfo_->logFilename_ = logFullPath_.string();
             /*创建文件夹*/
-            if (!std::filesystem::exists(workSpacePath_)) std::filesystem::create_directories(workSpacePath_);
+            if (!std::filesystem::exists(workSpacePath_)) {
+                std::filesystem::create_directories(workSpacePath_);
+            }
             if (!std::filesystem::exists(logFullPath_.parent_path())) std::filesystem::create_directories(logFullPath_.parent_path());
             grid_->initGridPath();
             survey_->initSurveyPath();
@@ -367,14 +294,13 @@ class VFEMinfo: public logsNS::Logger{
         };
         void logInfomation(){
             log(spdlog::level::info,"============================================================");
-            log(spdlog::level::info,"VFEMinfo: 工作空间(workSpace_): {}", workSpace_);
+            log(spdlog::level::info,"====VFEMinfo_ log信息: 工作空间(workSpace_): {}", workSpace_);
+            log(spdlog::level::info,"============================================================");
             logInfo_->logInfomation();
             grid_->logInfomation();
             survey_->logInfomation();
             log(spdlog::level::info,"============================================================");
         };
-
-
 };
 
 
