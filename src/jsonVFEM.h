@@ -22,6 +22,7 @@ class Receiver{
         std::string name_ = "receiver_0001";
         Eigen::MatrixXd rec_pos_ = Eigen::MatrixXd::Zero(3, 1);// 3xN, 接收器位置
         Eigen::MatrixXi rec_FieldType_ = Eigen::MatrixXi::Zero(6, 1);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
+        double resolution_ = 1000.0;
         Receiver(){};
         void setReceiverLocs(const Eigen::MatrixXd& locs){rec_pos_ = locs;};
         int getReceiverNum() const { return rec_pos_.cols();};
@@ -36,7 +37,7 @@ class Receiver{
             if (rec_FieldType_.sum() == 0) fieldType = "None";
             return fieldType;
         };
-        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Receiver, rec_pos_, rec_FieldType_);
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Receiver, rec_pos_, rec_FieldType_, resolution_);
 };
 
 class Anomaly{
@@ -71,6 +72,7 @@ class Terrine: public logsNS::Logger{
         Terrine(){};
         void setMaterial(double material){material_ = material;};
         double getMaterial(){return material_;};
+        void setDivideDepth(const int& maxDepth, const int& minDepth){maxDepth_ = maxDepth;minDepth_ = minDepth; };
         void build_dem_from_matrix(Eigen::MatrixXd terrineXYZ){
             terrineXYZ_ = terrineXYZ;
             xmin = terrineXYZ_.rowwise().minCoeff()[0];
@@ -99,7 +101,6 @@ class Terrine: public logsNS::Logger{
             fmmDEM.fill(maxDistFMM_);
             dem_ = fmmDEM.getDEM();
         };
-
         /*若处于地形下方(z轴向下, z>surface), 返回-1*/
         double operator()(double x, double y, double z) const {
             /*判断一个点是否在面的下方*/
@@ -122,6 +123,17 @@ class Terrine: public logsNS::Logger{
             }
             return dem_[loc];
         };
+        void getBoundingBox(double& xmin, double& xmax, double& ymin, double& ymax, double& zmin, double& zmax) {
+            xmin = terrineXYZ_.rowwise().minCoeff()[0]-resolutionX_/2.0;
+            xmax = terrineXYZ_.rowwise().maxCoeff()[0]+resolutionX_/2.0;
+            ymin = terrineXYZ_.rowwise().minCoeff()[1]-resolutionY_/2.0;
+            ymax = terrineXYZ_.rowwise().maxCoeff()[1]+resolutionY_/2.0;
+            zmin = terrineXYZ_.rowwise().minCoeff()[2];
+            zmax = terrineXYZ_.rowwise().maxCoeff()[2];
+            zmin -= 0.01*(zmax-zmin);
+            zmax += 0.01*(zmax-zmin);
+        };
+
         NLOHMANN_DEFINE_TYPE_INTRUSIVE(Terrine, terrineXYZ_, maxDepth_, minDepth_, resolutionX_, resolutionY_, maxDistFMM_, material_);
     private:
         std::vector<double> dem_;
@@ -138,6 +150,7 @@ class Grid: public logsNS::Logger{
         int grid_maxDepth_=20, grid_minDepth_=5;
         std::string gridDir_ = "./workspace/grid";
         std::string grid_Filename_ = "grid_.vtk";
+        double material_ = 1e-6;
 
         /*地形*/
         Terrine terrine_;
@@ -150,7 +163,20 @@ class Grid: public logsNS::Logger{
             if (!std::filesystem::exists(gridPath)) std::filesystem::create_directories(gridPath);
             grid_Filename_ = (gridPath/grid_Filename_).string();
         };
-        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Grid, gridDir_, grid_origin_, grid_halfSize_, grid_maxDepth_, grid_minDepth_, grid_Filename_, terrine_, anomalies_);
+        double getMaterial(double x, double y, double z){
+            for (auto& anomaly : anomalies_) {
+                if (anomaly(x, y, z) == -1) return anomaly.getMaterial();
+            }
+            if (terrine_(x, y, z) == -1) return terrine_.getMaterial();
+            return material_;
+        };
+        int getNearDepth(double resolution){/*返回resolution的网格尺寸大致对应着哪个深度*/
+            double baseCubeSize = grid_halfSize_.norm();
+            int nearDepth = std::ceil(std::log2(baseCubeSize/resolution));/*向下取整*/
+            nearDepth = std::clamp(nearDepth, grid_minDepth_, grid_maxDepth_);
+            return nearDepth;
+        };
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Grid, gridDir_, grid_origin_, material_, grid_halfSize_, grid_maxDepth_, grid_minDepth_, grid_Filename_, terrine_, anomalies_);
         void logInfomation(){
             log(spdlog::level::info,"------------------------------------------------------------");
             log(spdlog::level::info,"Grid: 网格文件(grid_Filename_): {}", grid_Filename_);

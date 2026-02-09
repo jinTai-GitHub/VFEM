@@ -28,7 +28,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(SourceType, {
 // ============================================
 
 class Source: public logsNS::Logger  {
-private:
+public:
     static std::string getTypeName(SourceType t) {
         switch(t) {
             case SourceType::AEM_Dipole: return "AEMDipole";
@@ -37,7 +37,6 @@ private:
             default: return "Unknown";
         }
     };
-public:
     virtual ~Source() = default;
     // 核心接口
     virtual SourceType getType() const = 0;
@@ -45,6 +44,7 @@ public:
     virtual int getDipoleCount() const = 0;
     virtual int getFreqCount() const = 0;
     virtual std::vector<double> getFrequencies() const = 0;
+    virtual std::shared_ptr<Source> clonePtr() = 0;/*纯虚克隆*/
     /*解方程需要*/
     // virtual void getEpAt(const Eigen::MatrixXd& locs, const Eigen::MatrixXi& Dirs, Eigen::MatrixXcd& outEp) const = 0;
     // virtual void getEp(Eigen::MatrixXcd& outEp) const = 0;/*若求解后已经保存，就不需要再计算了*/
@@ -62,6 +62,7 @@ public:
     };
     // 工厂方法
     static std::unique_ptr<Source> fromJson(const nlohmann::json& j);  // 关键：虚反序列化接口
+    
     // 日志信息
     virtual void logInfomation() = 0;
 };
@@ -89,6 +90,7 @@ public:
     int getDipoleCount() const override { return 1;};
     int getFreqCount() const override { return freqs.size(); };
     std::vector<double> getFrequencies() const override { return freqs; };
+    std::shared_ptr<Source> clonePtr() override { return std::make_shared<AEMDipole>(*this); };
     void toJsonImpl(nlohmann::json& j) const override {
         j["name"] = name;
         j["type"] = type;
@@ -141,6 +143,7 @@ public:
     int getDipoleCount() const override { return relativeLocs.cols()-1;};
     int getFreqCount() const override { return freqs.size(); };
     std::vector<double> getFrequencies() const override { return freqs; };
+    std::shared_ptr<Source> clonePtr() override { return std::make_shared<AEMLoop>(*this); };
     void toJsonImpl(nlohmann::json& j) const override {
         j["name"] = name;
         j["type"] = type;
@@ -189,6 +192,7 @@ public:
     int getDipoleCount() const override { return 1;};
     int getFreqCount() const override { return freqs.size(); };
     std::vector<double> getFrequencies() const override { return freqs; };
+    std::shared_ptr<Source> clonePtr() override { return std::make_shared<WFEMSource>(*this); };
     void toJsonImpl(nlohmann::json& j) const override {
         j["name"] = name;
         j["type"] = type;
@@ -233,6 +237,7 @@ inline std::unique_ptr<Source> Source::fromJson(const nlohmann::json& j) {
     ptr->fromJsonImpl(j);
     return ptr;
 };
+
 // ============================================
 // 智能指针的序列化（用于 Survey）
 // ============================================
