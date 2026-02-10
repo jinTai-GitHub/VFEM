@@ -66,7 +66,7 @@ class Terrine: public logsNS::Logger{
     public:
         Eigen::MatrixXd terrineXYZ_; // 3xN
         int maxDepth_ = 20, minDepth_ = 5;
-        double resolutionX_= 10.0, resolutionY_ = 10.0;
+        double resolutionX_= 5.0, resolutionY_ = 5.0;
         double maxDistFMM_ = 100.0;
         double material_=-999.0;
         Terrine(){};
@@ -102,7 +102,7 @@ class Terrine: public logsNS::Logger{
             dem_ = fmmDEM.getDEM();
         };
         /*若处于地形下方(z轴向下, z>surface), 返回-1*/
-        double operator()(double x, double y, double z) const {
+        double operator()(const double& x, const double& y, const double& z) {
             /*判断一个点是否在面的下方*/
             int ix = (x - x0_) / resolutionX_, iy = (y - y0_) / resolutionY_;
             ix = std::clamp(ix, 0, nx_ - 1);
@@ -131,15 +131,16 @@ class Terrine: public logsNS::Logger{
             zmin = terrineXYZ_.rowwise().minCoeff()[2];
             zmax = terrineXYZ_.rowwise().maxCoeff()[2];
             zmin -= 0.01*(zmax-zmin);
-            zmax += 0.01*(zmax-zmin);
+            zmax += 1e20;
         };
 
-        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Terrine, terrineXYZ_, maxDepth_, minDepth_, resolutionX_, resolutionY_, maxDistFMM_, material_);
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Terrine, terrineXYZ_, maxDepth_, minDepth_, resolutionX_, resolutionY_, maxDistFMM_, material_, dem_);
     private:
         std::vector<double> dem_;
         double xmin = 0.0, xmax = 0.0, ymin = 0.0, ymax = 0.0;
         double x0_ = 0.0, y0_ = 0.0;
         int nx_ = 1, ny_ = 1;
+        
 };
 
 class Grid: public logsNS::Logger{

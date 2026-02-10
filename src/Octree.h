@@ -106,9 +106,9 @@ class OcTreeCell{
     /// @param neighborNode out 节点列表
     /// @param Length 6
     void getNeighborCell(OcTreeCell** neighborNode, size_t Length);
-    void setMetrialWithFunc(std::function<COMPLEX128_t(double, double, double)> metrialFunc);
-    void divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, uint64_t &minDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace, const int& insideMinDepth=-1);
-    void subdivideWithDepthConstraint(uint64_t &maxDepth, uint64_t &minDepth, std::function<double(double, double, double)> depthOfLoc);
+    void setMetrialWithFunc(const std::function<COMPLEX128_t(double, double, double)>& metrialFunc);
+    void divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, uint64_t &minDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, const std::function<double(double, double, double)>& lenToOuterFace, const int& insideMinDepth=-1);
+    void subdivideWithDepthConstraint(uint64_t &maxDepth, uint64_t &minDepth, const std::function<double(double, double, double)>& depthOfLoc);
     void getTransFromMat(Eigen::SparseMatrix<double>& modifiedMat, std::vector<BinEdge*> &totalEdgesPtr);
     void getTransFromMat_new(Eigen::SparseMatrix<double>& modifiedMat, std::vector<BinEdge*> &totalEdgesPtr);
     //定位点所在的单元, 修改指针值!,用* &传入指针并修改
@@ -146,7 +146,7 @@ class Octree{
     std::list<Point> addedPointVec;//EC3d的list表示
     Octree(vec3 center,COMPLEX128_t EC, vec3 halfSize, uint64_t maxDepth, uint64_t minDepth);
     ~Octree();
-    void setMetrialWithFunc(std::function<COMPLEX128_t(double, double, double)> metrialFunc);
+    void setMetrialWithFunc(const std::function<COMPLEX128_t(double, double, double)>& metrialFunc);
     uint64_t containPointsPtrSize();
     void addExtraPoint(Point p);
     void subdivide(uint64_t maxDepth, uint64_t minDepth);
@@ -154,8 +154,8 @@ class Octree{
     void getNeighborNodes(OcTreeCell* &node, const uint64_t & depth, std::vector<OcTreeCell*>& neighborNodes);
     void subdivideByECcheck(const double ECtolerance, const uint64_t maxDepth, const uint64_t minDepth);
     void subdivideBalanced();
-    void subdivideWithMetralFunc(uint64_t MaxDepth, uint64_t innerDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, std::function<double(double, double, double)> lenToOuterFace, const int& insideMinDepth=-1);
-    void subdivideWithDepthConstraint(std::function<double(double, double, double)> depthOfLoc);
+    void subdivideWithMetralFunc(uint64_t MaxDepth, uint64_t innerDepth, COMPLEX128_t metrial, double *inRangePtr, uint64_t rangeLen, const std::function<double(double, double, double)>& lenToOuterFace, const int& insideMinDepth=-1);
+    void subdivideWithDepthConstraint(const std::function<double(double, double, double)>& depthOfLoc);
     
     void saveToFile_csv(std::string filename);
 

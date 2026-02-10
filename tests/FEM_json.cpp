@@ -25,6 +25,10 @@ void genGrid(std::shared_ptr<Grid>& gridPtr, std::shared_ptr<Survey>& sureyPtr, 
     gridPtr->log(spdlog::level::info, "terrine BBox: [{:.1f}~{:.1f}, {:.1f}~{:.1f}, {:.1f}~{:.1f}], Depth:[{},{}], divide...", 
         targetBBox[0], targetBBox[1], targetBBox[2], targetBBox[3], targetBBox[4], targetBBox[5],
         terrine.minDepth_,terrine.maxDepth_);
+    
+    auto setALLMaterial = [&gridPtr](double x, double y, double z)->double{
+        return gridPtr->getMaterial(x,y,z); /*赋予材质参数*/
+    };
     octree.subdivideWithMetralFunc(terrine.maxDepth_, terrine.minDepth_, 0.01, targetBBox, 6, terrine);/*terrine 有operator(x,y,z)*/
     /*异常体*/
     for(auto anomoly : gridPtr->anomalies_){
@@ -37,6 +41,8 @@ void genGrid(std::shared_ptr<Grid>& gridPtr, std::shared_ptr<Survey>& sureyPtr, 
     /*测点*/
     if (sourceType != SourceType::AEM_LOOP && sourceType != SourceType::AEM_Dipole){
         int receDepth = gridPtr->getNearDepth(sureyPtr->receivers_.resolution_);
+        gridPtr->log(spdlog::level::info, "receivers PtNum:{}, Depth:{}, resolution:{:.2f}, divide...",
+                sureyPtr->receivers_.rec_pos_.cols(), receDepth, sureyPtr->receivers_.resolution_);
         octree.subdividePoints(sureyPtr->receivers_.rec_pos_.data(), 
                             sureyPtr->receivers_.rec_pos_.cols(), 
                             receDepth);
@@ -44,10 +50,8 @@ void genGrid(std::shared_ptr<Grid>& gridPtr, std::shared_ptr<Survey>& sureyPtr, 
     /**/
     octree.subdivideByECcheck(1e-2, gridPtr->grid_maxDepth_, gridPtr->grid_minDepth_);
     octree.subdivideBalanced();
-    /*赋予材质参数*/
-    auto setALLMaterial = [&gridPtr](double x, double y, double z)->double{
-        return gridPtr->getMaterial(x,y,z);
-    };
+
+    gridPtr->log(spdlog::level::info, "set material...");
     octree.setMetrialWithFunc(setALLMaterial);
     octree.updateIndex();
 }

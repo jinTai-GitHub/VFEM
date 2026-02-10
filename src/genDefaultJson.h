@@ -16,8 +16,7 @@ void genPlantXYZ(Eigen::MatrixXd &xyz) {
             double r = std::sqrt(x*x+y*y);
             xyz(0,i*ny+j) = x;
             xyz(1,i*ny+j) = y;
-            // xyz(2,i*ny+j) = 100.0*std::cos(r/200.0)*std::exp(-r/1000.0);
-            xyz(2,i*ny+j) = 0.0;
+            xyz(2,i*ny+j) = 100.0*std::cos(r/100.0)*std::exp(-r/1000.0)+1.0;
         }
     }
 }
@@ -31,7 +30,7 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     genPlantXYZ(terine);
     gridPtr->terrine_.build_dem_from_matrix(terine);
     gridPtr->terrine_.setMaterial(0.01);/*设置地形界面以下的介质参数(电导率)*/
-    gridPtr->terrine_.setDivideDepth(7, 5);
+    gridPtr->terrine_.setDivideDepth(7, 7);
 
     /*设置异常体信息*/
     Anomaly anomaly1, anomaly2;
