@@ -28,9 +28,10 @@ class Receiver{
         int  getReceiverNum() const { return rec_pos_.cols();};
         void getReceiverLocs(Eigen::MatrixXd& locs) const { locs = rec_pos_;};
         void getFieldType(Eigen::MatrixXi& fieldType) const {
-            Eigen::Map<Eigen::MatrixXi> fieldTypeMap(fieldType.data(), 6, 1);
+            Eigen::MatrixXi mat61(6,1);
+            mat61<<rec_FieldType_(0), rec_FieldType_(1), rec_FieldType_(2), rec_FieldType_(3), rec_FieldType_(4), rec_FieldType_(5);
             fieldType.resize(6, rec_pos_.cols());
-            fieldType = fieldTypeMap.replicate(1, rec_pos_.cols());
+            fieldType = mat61.replicate(1, rec_pos_.cols());
         };
         void setResolution(const double& resolution){resolution_ = resolution;};
         void setFieldType(const int& Ex, const int& Ey, const int& Ez, const int& Hx, const int& Hy, const int& Hz){
@@ -262,6 +263,7 @@ class Survey: public logsNS::Logger{
 
         /*Background Field*/
         Eigen::VectorXd AEM_IEArea = Eigen::VectorXd::Ones(6);
+        double invECmax=1.0, invECmin=1e-3, invInitEC=1e-2;/*反演参数*/
 
         Survey(){inv_modRegion_<< -1000, 1000, -1000, 1000, 0, 1000;
             AEM_IEArea<< -600, 600, -600, 600, 0, 600;
@@ -272,7 +274,7 @@ class Survey: public logsNS::Logger{
             obsData_Filename_ = (dataPath/obsData_Filename_).string();
             recData_Filename_ = (dataPath/recData_Filename_).string();
         };
-        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Survey, method_worktype_, dataDir_, MODEL_IS_ONLY_NOT_AIR,  obsData_Filename_, recData_Filename_, inv_modRegion_, sourcePtr_, receivers_, AEM_IEArea);
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Survey, method_worktype_, dataDir_, MODEL_IS_ONLY_NOT_AIR,  obsData_Filename_, recData_Filename_, inv_modRegion_, sourcePtr_, receivers_, AEM_IEArea, invECmax, invECmin, invInitEC);
         void logInfomation(){
             nlohmann::json j = *this;
             std::string method_worktype_str = j["method_worktype_"].get<std::string>();

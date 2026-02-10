@@ -185,9 +185,9 @@ public:
     using json = nlohmann::json; // 使用nlohmann::json命名空间
     InversionStateManager(std::string workspacePath){
         workSpacePath_ = std::filesystem::path(workspacePath);
-        stateFileDir_ = workSpacePath_ / "state";
-        dataFileDir_ = workSpacePath_ / "data";
-        runtimeConfigFilePath_ = workSpacePath_ / "runtime_config.json";
+        stateFileDir_ = workSpacePath_ / "InvState";
+        dataFileDir_ = workSpacePath_ / "InvData";
+        runtimeConfigFilePath_ = workSpacePath_ / "inversionRuntime_config.json";
         if(!std::filesystem::exists(workSpacePath_)) std::filesystem::create_directories(workSpacePath_);
         if(!std::filesystem::exists(stateFileDir_)) std::filesystem::create_directories(stateFileDir_);
         if(!std::filesystem::exists(dataFileDir_)) std::filesystem::create_directories(dataFileDir_);
@@ -738,7 +738,7 @@ public:
     );
     // void setConfigure(const InversionConfig<Scalar>& config);
     void setConfigure(std::shared_ptr<InversionConfig<Scalar>> config);
-    void iterationLoop();
+    void iterationLoop(const std::string& workspaceDir = "./workspace");
     void addCallback(std::shared_ptr<InversionCallback<Scalar>> callback);
     void clearCallbacks();
     /*计算目标函数值*/
@@ -772,7 +772,7 @@ public:
     void clearCallbacks(){callbacks_.clear();};
     void update_memory(const EigenDenseVector<Scalar>& s, const EigenDenseVector<Scalar>& y);
     void LBFGS_dx(std::vector<EigenDenseVector<Scalar>>& s_list, std::vector<EigenDenseVector<Scalar>>& y_list, EigenDenseVector<Scalar>& q, EigenDenseVector<Scalar>& dx);
-    void iterationLoop();
+    void iterationLoop(const std::string& workspaceDir= "./workspace");
     /*计算目标函数值*/
     Scalar operator()(const EigenDenseVector<Scalar>& evalModel);
     /*根据operator() 计算时使用的模型，计算目标函数对他的梯度*/
@@ -990,7 +990,7 @@ inline void GaussNewtonInverter<Scalar>::setConfigure(std::shared_ptr<InversionC
 }
 
 template <InversionScalar Scalar>
-inline void GaussNewtonInverter<Scalar>::iterationLoop(){
+inline void GaussNewtonInverter<Scalar>::iterationLoop(const std::string& workspaceDir){
 
     if (!forwardModel_) {
         this->log(spdlog::level::err, "Forward method is not set");
@@ -1019,7 +1019,7 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(){
     MPI_Comm_size(comm, &size_);
     
     EigenDenseVector<Scalar> prev_model, prev_gradient; // 保存上一次的模型和梯度
-    InversionStateManager<Scalar> stateManager_("./workspace/WFEM");
+    InversionStateManager<Scalar> stateManager_(workspaceDir);
     stateManager_.set_logger(this->getLogger());
     stateManager_.initRunTimeConfig(config_, result_);
 
@@ -1342,7 +1342,7 @@ inline void LBFGS<Scalar>::update_memory(const EigenDenseVector<Scalar> &s, cons
 }
 
 template <InversionScalar Scalar>
-inline void LBFGS<Scalar>::iterationLoop()
+inline void LBFGS<Scalar>::iterationLoop(const std::string& workspaceDir)
 {
     result_.currentModel = config_->initialModel; //装填初始模型
     /*用于计算s=x_{i+1}-x_i, y=g_{i+1}-g_i*/
