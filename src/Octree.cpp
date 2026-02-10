@@ -402,19 +402,6 @@ void OcTreeCell::divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, 
     1. 完全不相交，直接返回
     2. 完全包含，直接赋值
     3. 部分相交，细分, 子节点调用*/
-
-    /*完全包含， 赋值并返回, 若设置内部全部剖分到指定深度，就再剖分一下*/
-    bool isFullyInside = (inRangePtr[0] <= myBBox(0) && inRangePtr[1] >= myBBox(1) &&
-                         inRangePtr[2] <= myBBox(2) && inRangePtr[3] >= myBBox(3) &&
-                         inRangePtr[4] <= myBBox(4) && inRangePtr[5] >= myBBox(5));
-    if (isFullyInside) {
-        this->metrial = metrial;
-        if (insideMinDepth>=0 && this->depth < insideMinDepth){//default value is -1
-            this->subdivide(MaxDepth, insideMinDepth);/*会自动复制本单元的mertial*/
-        }
-        return;
-    }
-
     /*完全不相交，直接返回*/
     bool isFullyOutside = (inRangePtr[0] > myBBox(1) || inRangePtr[1] < myBBox(0) ||
                           inRangePtr[2] > myBBox(3) || inRangePtr[3] < myBBox(2) ||
@@ -422,18 +409,56 @@ void OcTreeCell::divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, 
     if (isFullyOutside) {
         return;
     }
-    /*部分相交，1.如果已经达到了最大剖分深度，判断占比，赋值退出；
-    2.没有达到最大深度，细分, 子节点调用*/
-    if (this->depth >= MaxDepth) {
-        double centerIsInside = lenToOuterFace(this->center.x, this->center.y, this->center.z) < 0.0;
-        if (centerIsInside) this->metrial = metrial;
-        return;//本单元已经细分，直接返回
-    }else{
-        this->subdivide(MaxDepth, minDepth);
+
+    /*完全包含， 赋值并返回, 若设置内部全部剖分到指定深度，就再剖分一下*/
+    bool isFullyInside = (inRangePtr[0] <= myBBox(0) && inRangePtr[1] >= myBBox(1) &&
+                         inRangePtr[2] <= myBBox(2) && inRangePtr[3] >= myBBox(3) &&
+                         inRangePtr[4] <= myBBox(4) && inRangePtr[5] >= myBBox(5));
+    if (true) {
+        /*检查8个角点，如果符号不一样，说明需要细分*/
+        bool hasPositive = false, hasNegative = false;
+        double dx = this->halfSize.x, dy = this->halfSize.y, dz = this->halfSize.z;
         for (int i = 0; i < 8; ++i) {
-            this->childrenPtr[i]->divideWithMetralFunc(MaxDepth,innerDepth, minDepth, metrial, inRangePtr, rangeLen, lenToOuterFace, insideMinDepth);
+            double vx = this->center.x + dx * ((i & 1) ? 1 : -1);
+            double vy = this->center.y + dy * ((i & 2) ? 1 : -1);
+            double vz = this->center.z + dz * ((i & 4) ? 1 : -1);
+            double vals = lenToOuterFace(vx, vy, vz);
+            if (vals < 0) hasNegative = true;
+            if (vals > 0) hasPositive = true;
+            if (hasNegative && hasPositive) break;
         }
+        bool surfaceCrosses = hasNegative && hasPositive;
+        bool centerInside = lenToOuterFace(this->center.x, this->center.y, this->center.z) < 0.0;
+        bool needSubdivide = false;
+        if (surfaceCrosses) {
+            // 表面穿过：必须细分到MaxDepth
+            needSubdivide = (this->depth < MaxDepth);
+        } else if (centerInside && insideMinDepth >= 0) {
+            // 完全内部且需要强制深度
+            needSubdivide = (this->depth < insideMinDepth);
+        }
+        if (needSubdivide) {
+            this->metrial = metrial;
+            this->subdivide(MaxDepth, insideMinDepth);/*会自动复制本单元的mertial*/
+            for (int i = 0; i < 8; ++i) {
+                this->childrenPtr[i]->divideWithMetralFunc(MaxDepth,innerDepth, minDepth, metrial, inRangePtr, rangeLen, lenToOuterFace, insideMinDepth);
+            }
+        }
+        return;
     }
+
+    // /*BBox部分相交，1.如果已经达到了最大剖分深度，判断占比，赋值退出；
+    // 2.没有达到最大深度，细分, 子节点调用*/
+    // if (this->depth >= MaxDepth) {
+    //     bool centerIsInside = lenToOuterFace(this->center.x, this->center.y, this->center.z) < 0.0;
+    //     if (centerIsInside) this->metrial = metrial;
+    //     return;//本单元已经细分，直接返回
+    // }else{
+    //     this->subdivide(MaxDepth, minDepth);
+    //     for (int i = 0; i < 8; ++i) {
+    //         this->childrenPtr[i]->divideWithMetralFunc(MaxDepth,innerDepth, minDepth, metrial, inRangePtr, rangeLen, lenToOuterFace, insideMinDepth);
+    //     }
+    // }
 }//endfunc
 
 void OcTreeCell::subdivideWithDepthConstraint(uint64_t &maxDepth, uint64_t &minDepth,
@@ -765,16 +790,6 @@ Octree::Octree(vec3 center,COMPLEX128_t metrial, vec3 halfSize, uint64_t maxDept
     this->edgeIndexVersion = 0;
     this->minDepth = minDepth;
     this->halfSize = halfSize;
-    int rank,flag;
-    MPI_Initialized(&flag);//检查MPI是否已经初始化
-    if (flag) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-        if (rank == 0) {
-            printf("octree Genetate, halfSize: %.4f, %.4f, %.4f\n", this->halfSize.x, this->halfSize.y, this->halfSize.z);
-        }
-    }else{
-        printf("octree Genetate, halfSize: %.4f, %.4f, %.4f\n", this->halfSize.x, this->halfSize.y, this->halfSize.z);
-    }
 
     this->center = center;
     //初始化八个顶点
@@ -995,13 +1010,13 @@ void Octree::updateTotalLeafEdgeIndex()
         addID++;
     }
     vertexPtrList.clear();
-    int rank;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    if(rank==0){
-        printf("grid totalCell Num: %lld\n", this->totalLeafCellPtr.size());
-        printf("finished set edge Index, total Edge num: %lld\n", this->totalIndexEdgeNum);
-        printf("finished set vertex Index, total vertex num: %lld\n", this->totalVertexNum);
-    }
+    // int rank;
+    // MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    // if(rank==0){
+    //     printf("grid totalCell Num: %lld\n", this->totalLeafCellPtr.size());
+    //     printf("finished set edge Index, total Edge num: %lld\n", this->totalIndexEdgeNum);
+    //     printf("finished set vertex Index, total vertex num: %lld\n", this->totalVertexNum);
+    // }
 }
 
 void Octree::setEdgeConstrainType(uint64_t edgeConstrainType){

@@ -2919,7 +2919,7 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm &comm, const std::string &sav
     int rank, size;
     MPI_Comm_rank(comm, &rank);
     MPI_Comm_size(comm, &size);
-    bool isOutPutLog = false;
+    bool isOutPutLog = true;
     if (rank==0) evalTimeInfoChrono("simulation_WFEM");
     //MPI通信类型
     MPI_Datatype complex_type;

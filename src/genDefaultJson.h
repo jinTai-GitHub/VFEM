@@ -16,7 +16,7 @@ void genPlantXYZ(Eigen::MatrixXd &xyz) {
             double r = std::sqrt(x*x+y*y);
             xyz(0,i*ny+j) = x;
             xyz(1,i*ny+j) = y;
-            xyz(2,i*ny+j) = 100.0*std::cos(r/100.0)*std::exp(-r/1000.0)+1.0;
+            xyz(2,i*ny+j) = 0.0*std::cos(r/100.0)*std::exp(-r/1000.0)+0.1;
         }
     }
 }
@@ -75,10 +75,11 @@ void setDefaultSurvey(VFEMinfo &vfemInfo) {
             double x = xMin + j*dx;
             recs(0,i*ny+j) = x;
             recs(1,i*ny+j) = y;
-            recs(2,i*ny+j) = gridPtr->terrine_.getZ(x,y); /*需要 build_dem_from_matrix*/
+            recs(2,i*ny+j) = gridPtr->terrine_.getZ(x,y)+0.1; /*需要 build_dem_from_matrix*/
         }
     }
     surveyPtr->receivers_.setReceiverLocs(recs);
+    surveyPtr->receivers_.setResolution(10.0);
     surveyPtr->receivers_.setFieldType(1,0,0,0,0,0);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
 }
 

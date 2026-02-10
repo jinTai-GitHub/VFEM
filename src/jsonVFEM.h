@@ -22,10 +22,17 @@ class Receiver{
         std::string name_ = "receiver_0001";
         Eigen::MatrixXd rec_pos_ = Eigen::MatrixXd::Zero(3, 1);// 3xN, 接收器位置
         Eigen::MatrixXi rec_FieldType_ = Eigen::MatrixXi::Zero(6, 1);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
-        double resolution_ = 1000.0;
+        double resolution_ = 10.0;
         Receiver(){};
         void setReceiverLocs(const Eigen::MatrixXd& locs){rec_pos_ = locs;};
-        int getReceiverNum() const { return rec_pos_.cols();};
+        int  getReceiverNum() const { return rec_pos_.cols();};
+        void getReceiverLocs(Eigen::MatrixXd& locs) const { locs = rec_pos_;};
+        void getFieldType(Eigen::MatrixXi& fieldType) const {
+            Eigen::Map<Eigen::MatrixXi> fieldTypeMap(fieldType.data(), 6, 1);
+            fieldType.resize(6, rec_pos_.cols());
+            fieldType = fieldTypeMap.replicate(1, rec_pos_.cols());
+        };
+        void setResolution(const double& resolution){resolution_ = resolution;};
         void setFieldType(const int& Ex, const int& Ey, const int& Ez, const int& Hx, const int& Hy, const int& Hz){
             rec_FieldType_<< Ex, Ey, Ez, Hx, Hy, Hz;};
         std::string getFieldType() const {
@@ -48,8 +55,8 @@ class Anomaly{
         Anomaly(){};
         void setRange(const double& xmin, const double& xmax, const double& ymin, const double& ymax, const double& zmin, const double& zmax){range_ = {xmin, xmax, ymin, ymax, zmin, zmax};}
         void setDivideDepth(const int& maxDepth, const int& minDepth, const int& maxInnerDepth=-1){
-            maxDepth_ = maxDepth; 
-            minDepth_ = minDepth;
+            maxDepth_ = maxDepth>=minDepth?maxDepth:minDepth;
+            minDepth_ = minDepth<=maxDepth?minDepth:maxDepth;
             if (maxInnerDepth == -1) {maxInnerDepth_ = maxDepth_;}
             else{maxInnerDepth_ = maxInnerDepth;}
             }
@@ -72,7 +79,9 @@ class Terrine: public logsNS::Logger{
         Terrine(){};
         void setMaterial(double material){material_ = material;};
         double getMaterial(){return material_;};
-        void setDivideDepth(const int& maxDepth, const int& minDepth){maxDepth_ = maxDepth;minDepth_ = minDepth; };
+        void setDivideDepth(const int& maxDepth, const int& minDepth){
+            maxDepth_ = maxDepth>=minDepth?maxDepth:minDepth;
+            minDepth_ = minDepth<=maxDepth?minDepth:maxDepth;};
         void build_dem_from_matrix(Eigen::MatrixXd terrineXYZ){
             terrineXYZ_ = terrineXYZ;
             xmin = terrineXYZ_.rowwise().minCoeff()[0];
@@ -108,8 +117,8 @@ class Terrine: public logsNS::Logger{
             ix = std::clamp(ix, 0, nx_ - 1);
             iy = std::clamp(iy, 0, ny_ - 1);
             int loc = ix + iy * nx_;
-            if (dem_[loc] <= z) return -1;
-            return 1;
+            double returnVal = (z>=dem_[loc])? -1:1;
+            return returnVal;
         };
         double getZ(double x, double y) {
             int ix = (x - x0_) / resolutionX_, iy = (y - y0_) / resolutionY_;
@@ -123,6 +132,53 @@ class Terrine: public logsNS::Logger{
             }
             return dem_[loc];
         };
+        void getDemClouds(std::vector<Eigen::MatrixXd>& demClouds, std::vector<int>& depths){
+            /*把dem数据按照光滑程度，与Depth 对应, 最光滑点~最陡峭 => minDepth~maxDepth,
+            然后把每组数据生成Eigen::MatrixXd, 最后输出到demCloud 和depths
+            */
+            depths.clear();
+            demClouds.clear();
+            int nDepth = maxDepth_ - minDepth_ + 1;
+            depths.resize(nDepth);
+            for (int i = 0; i < nDepth; i++) depths[i] = minDepth_ + i;
+            /*计算每个点的梯度*/
+            Eigen::MatrixXd grad = Eigen::MatrixXd::Zero(2, nx_*ny_);
+            Eigen::SparseMatrix<double> diffX, diffY;
+            std::vector<Eigen::Triplet<double>> diffX_triplets, diffY_triplets;
+            Eigen::Map<Eigen::MatrixXd> demMap(dem_.data(), nx_, ny_);
+            Eigen::MatrixXd demExpanded = Eigen::MatrixXd::Zero(nx_ + 2, ny_ + 2);
+            demExpanded.block(1, 1, nx_, ny_) = demMap;
+            Eigen::MatrixXd kernel(3,3);// 8邻域 Laplacian（包含对角线）
+            kernel <<  1,  1,  1,
+                    1, -8,  1,
+                    1,  1,  1;
+            Eigen::MatrixXd smoothMat(nx_, ny_);
+            for (int i = 0; i < nx_; i++) {
+                for (int j = 0; j < ny_; j++) {
+                    smoothMat(i, j) = kernel.cwiseProduct(demExpanded.block(i, j, 3, 3)).sum();
+                }
+            }
+            demExpanded.resize(0, 0);
+            kernel.resize(0, 0);
+            double smoothMax = smoothMat.maxCoeff(), smoothMin = smoothMat.minCoeff();
+            /*计算每个点的深度*/
+            std::vector<int> depthEach(nx_*ny_);
+            std::vector<int> depthCount(nDepth,0);/*每个深度的点数量*/
+            demClouds.resize(nDepth);
+            for (int i = 0; i < depthEach.size(); i++) {
+                int addDepth = (int)((smoothMat(i) - smoothMin) / (smoothMax - smoothMin) * (nDepth - 1));
+                depthEach[i] = minDepth_ + addDepth;
+                depthCount[addDepth]++;
+            }
+            /*根据统计数据，生成每个深度的点云*/
+            for (int i = 0; i < nDepth; i++) demClouds[i].resize(3, depthCount[i]);
+            /*把每个点的数据分发到对应的demClouds*/
+            for (int i = 0; i < depthEach.size(); i++) {
+                int depth = depthEach[i];
+                demClouds[depth - minDepth_].col(depthCount[depth - minDepth_]-1)<< x0_ + i % nx_ * resolutionX_, y0_ + i / nx_ * resolutionY_, dem_[i];
+                depthCount[depth - minDepth_]--;
+            }
+        };
         void getBoundingBox(double& xmin, double& xmax, double& ymin, double& ymax, double& zmin, double& zmax) {
             xmin = terrineXYZ_.rowwise().minCoeff()[0]-resolutionX_/2.0;
             xmax = terrineXYZ_.rowwise().maxCoeff()[0]+resolutionX_/2.0;
@@ -134,7 +190,7 @@ class Terrine: public logsNS::Logger{
             zmax += 1e20;
         };
 
-        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Terrine, terrineXYZ_, maxDepth_, minDepth_, resolutionX_, resolutionY_, maxDistFMM_, material_, dem_);
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Terrine, terrineXYZ_, maxDepth_, minDepth_, resolutionX_, resolutionY_, maxDistFMM_, material_);
     private:
         std::vector<double> dem_;
         double xmin = 0.0, xmax = 0.0, ymin = 0.0, ymax = 0.0;
@@ -244,7 +300,7 @@ class logInfo: public logsNS::Logger{
             /*检查是否已经存在spdlog_shared_name_*/
             if (spdlog::get(spdlog_shared_name_)){
                 setLogger(spdlog::get(spdlog_shared_name_)); // 设置全局日志记录器
-                log(spdlog::level::info,"spdlog: NAME: {} 加入日志_, useCount:{}", spdlog_shared_name_, logger_.use_count());
+                // log(spdlog::level::info,"spdlog: NAME: {} 加入日志_, useCount:{}", spdlog_shared_name_, logger_.use_count());
                 return;
             }                
             auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(logFilename_, true);
@@ -255,7 +311,7 @@ class logInfo: public logsNS::Logger{
             logger_->flush_on(logLevel_); 
             spdlog::flush_every(std::chrono::seconds(log_flush_every_)); // 定期刷新日志缓冲区
             spdlog::register_logger(logger_); // 注册日志记录器
-            log(spdlog::level::info,"spdlog: NAME: {} 初始化日志, useCount:{}", spdlog_shared_name_, logger_.use_count());
+            // log(spdlog::level::info,"spdlog: NAME: {} 初始化日志, useCount:{}", spdlog_shared_name_, logger_.use_count());
         };
         NLOHMANN_DEFINE_TYPE_INTRUSIVE(logInfo, logFilename_, spdlog_shared_name_, logPatent_, logLevel_, log_flush_every_);
         void logInfomation(){
@@ -275,12 +331,14 @@ class VFEMinfo: public logsNS::Logger{
         std::string logFilename_ = "VFEM_log.log";
         std::string surveyFilename = "VFEM_survey.json";
         std::string gridFilename = "VFEM_grid.json";
+        std::string mumps_saveDir = "VFEM_mumps";
+        std::string mumps_savePrefix = "mumps";
 
         std::shared_ptr<logInfo> logInfo_ = nullptr;
         std::shared_ptr<Grid> grid_ = nullptr;
         std::shared_ptr<Survey> survey_ = nullptr;
 
-        std::filesystem::path workSpacePath_, logFullPath_, gridFullPath_,surveyPath_;
+        std::filesystem::path workSpacePath_, logFullPath_, gridFullPath_, surveyPath_, mumpsPath_;
 
         VFEMinfo(){};
         VFEMinfo(std::shared_ptr<logInfo> logInfo, std::shared_ptr<Grid> grid, std::shared_ptr<Survey> survey):logInfo_(logInfo), grid_(grid), survey_(survey){};
@@ -301,9 +359,13 @@ class VFEMinfo: public logsNS::Logger{
             workSpacePath_ = std::filesystem::path(workSpace_);
             surveyFilename = (workSpacePath_/surveyFilename).string();
             gridFilename = (workSpacePath_/gridFilename).string();
+            mumpsPath_ = workSpacePath_/mumps_saveDir;
+            mumps_saveDir = mumpsPath_.string();
+            
             logFullPath_ = workSpacePath_/logFilename_;
             gridFullPath_ = workSpacePath_/"grid";
             surveyPath_ = workSpacePath_/"survey";
+            
             if (grid_ == nullptr) grid_ = std::make_shared<Grid>();
             if (survey_ == nullptr) survey_ = std::make_shared<Survey>();
             if (logInfo_ == nullptr) logInfo_ = std::make_shared<logInfo>();
@@ -311,10 +373,9 @@ class VFEMinfo: public logsNS::Logger{
             survey_->dataDir_ = surveyPath_.string();
             logInfo_->logFilename_ = logFullPath_.string();
             /*创建文件夹*/
-            if (!std::filesystem::exists(workSpacePath_)) {
-                std::filesystem::create_directories(workSpacePath_);
-            }
+            if (!std::filesystem::exists(workSpacePath_)) std::filesystem::create_directories(workSpacePath_);
             if (!std::filesystem::exists(logFullPath_.parent_path())) std::filesystem::create_directories(logFullPath_.parent_path());
+            if (!std::filesystem::exists(mumpsPath_)) std::filesystem::create_directories(mumpsPath_);
             grid_->initGridPath();
             survey_->initSurveyPath();
             logInfo_->initLogger();
@@ -336,6 +397,8 @@ inline void to_json(nlohmann::json& j, const VFEMinfo& p){
         {"workSpace_", p.workSpace_},
         {"surveyFilename", p.surveyFilename},
         {"gridFilename", p.gridFilename},
+        {"mumps_saveDir", p.mumps_saveDir},
+        {"mumps_savePrefix", p.mumps_savePrefix},
         {"logInfo_", *p.logInfo_},
     };
     nlohmann::json j1 = *p.grid_;
@@ -354,6 +417,8 @@ inline void from_json(const nlohmann::json& j, VFEMinfo& p){
     j.at("workSpace_").get_to(p.workSpace_);
     j.at("surveyFilename").get_to(p.surveyFilename);
     j.at("gridFilename").get_to(p.gridFilename);
+    j.at("mumps_saveDir").get_to(p.mumps_saveDir);
+    j.at("mumps_savePrefix").get_to(p.mumps_savePrefix);
     if (p.logInfo_ == nullptr) p.logInfo_ = std::make_shared<logInfo>();
     j.at("logInfo_").get_to(*p.logInfo_);
     nlohmann::json j1,j2;

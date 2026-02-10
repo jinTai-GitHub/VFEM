@@ -191,6 +191,8 @@ public:
     std::string getName() const override { return name; };
     int getDipoleCount() const override { return 1;};
     int getFreqCount() const override { return freqs.size(); };
+    std::string getWFEM_Ep_OFilename() const { return WFEM_Ep_OFilename_; };
+    std::string getWFEM_Ep_IFilename() const { return WFEM_Ep_IFilename_; };
     std::vector<double> getFrequencies() const override { return freqs; };
     std::shared_ptr<Source> clonePtr() override { return std::make_shared<WFEMSource>(*this); };
     void toJsonImpl(nlohmann::json& j) const override {

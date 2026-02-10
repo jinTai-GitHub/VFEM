@@ -1,4 +1,13 @@
 {
+    "files.watcherExclude": {
+    "**/.git": true,
+    "**/node_modules": true,
+    "**/target": true
+    },
+    "search.followSymlinks": false,
+    "editor.largeFileOptimizations": true,
+    "typescript.tsserver.maxTsServerMemory": 4096, // TS项目专属
+    "window.titleBarStyle": "native", // 禁用自定义标题栏
     "files.associations": {
         "*.vue": "vue",
         "*.wpy": "vue",
@@ -139,5 +148,8 @@
     "Codegeex.RepoIndex": true,
     "fortran.fortls.disabled": true,
     "Codegeex.GenerationPreference": "line by line",
-    "python.REPL.enableREPLSmartSend": false
+    "python.REPL.enableREPLSmartSend": false,
+    "python.languageServer": "Pylance", 
+    "javascript.suggestionsActions.enabled": true,
+    "typescript.tsserver.useSeparateSyntaxServer": "auto"
 }
