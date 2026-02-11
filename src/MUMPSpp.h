@@ -535,7 +535,8 @@ inline void ParallelMumpsSolver<Scalar>::analyze(const std::string &saveStateDir
                 if(outLogFlag) log(spdlog::level::info, "MUMPS: Analyzing. 找到.info文件数量{} ==size({}), 不需要分析..", count, this->nprocs_);
                 saveStateFlag = false;/*需要找到数量匹配的文件*/
             }else{
-                log(spdlog::level::info, "MUMPS: Analyzing. 找到.info文件数量{} !=size({}), 需要分析..", count, this->nprocs_);
+                log(spdlog::level::info, "MUMPS: Analyzing. 找到.info文件数量{} !=size({}), 需要分析(删除全部文件)..", count, this->nprocs_);
+                std::filesystem::remove_all(anaSavePath);
             }
         }
         MPI_Bcast(&saveStateFlag, 1, MPI_C_BOOL, 0, MPI_COMM_WORLD);//只在host 设置 icntl_22, 这里只是用它来装数值

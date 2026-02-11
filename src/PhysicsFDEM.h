@@ -3,7 +3,6 @@
 
 #include "GeophysicsInversion.h"
 #include "OctreeVFEMmpi.h"
-#define LN_OBSDATA false
 
 template <GeophysicsInversion::InversionScalar Scalar>
 class PhysicsFDEM : public GeophysicsInversion::PhysicsStrategy<Scalar>{
@@ -22,7 +21,11 @@ public:
     void computeJacobian(EigenDenseMatrix& jacobianOut) override;
     void computeGradient(const EigenDenseVector& residual, EigenDenseVector& gradientOut) override;
     void setWorkType(int workType) {this->workType = workType;}
+    void setMUMPSPath(const std::string& mumps_dir, const std::string& mumps_prefix) {this->mumps_dir_ = mumps_dir;this->mumps_prefix_ = mumps_prefix;}
+    void setMPIComm(MPI_Comm comm) {this->comm_ = comm;}
 private:
+    std::string mumps_dir_="./mumps_physics/", mumps_prefix_="mumps_physics";
+    MPI_Comm comm_=MPI_COMM_WORLD;
     EigenDenseVector xInModel;
     int workType=-1;
 };
@@ -105,15 +108,13 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
     octreeVFEM.gatherModelInfo();//更新模型参数到全部节点
     log(spdlog::level::info, "simulation for yPred...");
 
-    std::string save_mmap_dir = "./tempData";
-    std::string save_mmap_prefix = "mmap_files";
     switch (workType){
         case 0:
-            octreeVFEM.simulation_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix);
+            octreeVFEM.simulation_AEM(comm_, mumps_dir_, mumps_prefix_);
             octreeVFEM.getYpred_AEM(yPredsComplex);
             break;
         case 1:
-            octreeVFEM.simulation_WFEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix);
+            octreeVFEM.simulation_WFEM(comm_, mumps_dir_, mumps_prefix_);
             octreeVFEM.getYpredWFEM(yPredsComplex);
             break;
         default:
@@ -125,12 +126,6 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
     yPredOut.segment(       0, yObsSize) = yPredsComplex.real();//场值
     yPredOut.segment(yObsSize, yObsSize) = yPredsComplex.imag();//场值
 
-#if LN_OBSDATA
-/* 把观测数据转为 y = ln(y**2)
-    J = 1/(y**2) * (2*y) * J
-*/
-    yPredOut = yPredOut.array().square().log();
-#endif 
     return;
 }
 
@@ -138,14 +133,12 @@ template <GeophysicsInversion::InversionScalar Scalar>
 inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDenseMatrix &jacobianOut){
     Eigen::VectorXcd yPredsComplex, vec_EC_partial_lnEC;
     PhysicsFDEM<Scalar>::EigenDenseVector yPred;
-    std::string save_mmap_dir = "./tempData";
-    std::string save_mmap_prefix = "mmap_files";
     int yObsSize,modelSize;
     Eigen::MatrixXcd matJacobiComplex;/*计算场值*/
     Eigen::MatrixXcd matJacobi_FEM, matJacobi_IE;
     switch (workType){
         case 0:/*AEM*/
-            octreeVFEM.genJacobi_AEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix);
+            octreeVFEM.genJacobi_AEM(comm_, mumps_dir_, mumps_prefix_);
             octreeVFEM.getYpred_AEM(yPredsComplex);
             yObsSize = yPredsComplex.size();
             modelSize = octreeVFEM.modelSize;
@@ -161,7 +154,7 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
             matJacobiComplex.noalias() = matJacobiComplex*vec_EC_partial_lnEC.asDiagonal();
             break;
         case 1:/*WFEM*/
-            octreeVFEM.genJacobi_WFEM(MPI_COMM_WORLD, save_mmap_dir, save_mmap_prefix);
+            octreeVFEM.genJacobi_WFEM(comm_, mumps_dir_, mumps_prefix_);
             octreeVFEM.getYpredWFEM(yPredsComplex);
             yObsSize = yPredsComplex.size();
             modelSize = octreeVFEM.modelSize;
@@ -180,16 +173,6 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
     jacobianOut.setZero();
     jacobianOut.block(0, 0, yObsSize, modelSize) = matJacobiComplex.real();
     jacobianOut.block(yObsSize, 0, yObsSize, modelSize) = matJacobiComplex.imag();
-    // int yComSize = yObsSize/2;
-    // log(spdlog::level::info, "雅可比norm, J1.norm:{:.4e},J2.norm:{:.4e}...", matJacobiComplex.block(0,0, yComSize, modelSize).norm(), matJacobiComplex.block(yComSize,0, yComSize, modelSize).norm());
-    // log(spdlog::level::info, "预测值norm, y1.norm:{:.4e},y2.norm:{:.4e}...", yPredsComplex.block(0,0, yComSize, 1).norm(), yPredsComplex.block(yComSize,0, yComSize, 1).norm());
-#if LN_OBSDATA
-    yPred.resize(yObsSize*2);
-    yPred.segment(       0, yObsSize) = yPredsComplex.real();//场值
-    yPred.segment(yObsSize, yObsSize) = yPredsComplex.imag();//场值
-    yPred = 2.0* yPred.array().inverse();
-    jacobianOut =( yPred.asDiagonal() * jacobianOut);
-#endif
     return;
 }
 
@@ -197,8 +180,6 @@ template <GeophysicsInversion::InversionScalar Scalar>
 inline void PhysicsFDEM<Scalar>::computeGradient(const EigenDenseVector &residual, EigenDenseVector &gradientOut)
 {
     Eigen::VectorXcd yPredsComplex, vec_EC_partial_lnEC;
-    std::string save_mmap_dir = "./tempData";
-    std::string save_mmap_prefix = "mmap_files";
     int yObsSize,modelSize;
     Eigen::MatrixXcd matJacobiComplex;/*计算场值*/
     Eigen::MatrixXcd matJacobi_FEM, matJacobi_IE;
@@ -217,7 +198,7 @@ inline void PhysicsFDEM<Scalar>::computeGradient(const EigenDenseVector &residua
             residualErrorComplex.imag() = residual.segment(residual.size()/2, residual.size()/2);
             Eigen::VectorXcd gradientMatrixComplex;
             /*这里计算的是正演函数对电导率的雅可比矩阵和残差的乘积 J1.H @ R*/
-            octreeVFEM.genGradient_WFEM(residualErrorComplex, gradientMatrixComplex, MPI_COMM_WORLD, "./tempData", "mmap_files");
+            octreeVFEM.genGradient_WFEM(residualErrorComplex, gradientMatrixComplex, comm_, mumps_dir_, mumps_prefix_);
             /*需要修正为f(x)对lnEC的偏导数, J2.H @ J1.H @R */
             vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
             /*计算雅可比矩阵对数电导率的偏导数,Eigen3 对角视图没有adjoint,所以先取.H转置*/

@@ -33,24 +33,34 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     gridPtr->terrine_.setDivideDepth(7, 7);
 
     /*设置异常体信息*/
-    Anomaly anomaly1, anomaly2;
+    Anomaly anomaly1, anomaly2,invRegion;
     anomaly1.setRange(-512, 0, -512, 512, 512-128, 512+128);
     anomaly1.setMaterial(0.02);
     anomaly1.setDivideDepth(8,7,7);
+    anomaly1.setAnomalyType(AnomalyType::Anomaly);
 
     anomaly2.setRange(0, 512, -512, 512, 512-128, 512+128);
     anomaly2.setMaterial(0.005);
     anomaly2.setDivideDepth(8,7,7);
+    anomaly2.setAnomalyType(AnomalyType::Anomaly);
+
+    invRegion.setRange(-1000, 1000, -1000, 1000, 100, 1000);
+    invRegion.setMaterial(0.01);
+    invRegion.setDivideDepth(7,7,7);
+    invRegion.setAnomalyType(AnomalyType::InvRegion);
 
     gridPtr->addAnomaly(anomaly1);
     gridPtr->addAnomaly(anomaly2);
+    gridPtr->addAnomaly(invRegion);
+
+
 }
 
 void setDefaultSurvey(VFEMinfo &vfemInfo) {
     std::shared_ptr<Survey> surveyPtr = vfemInfo.getSurvey();
     std::shared_ptr<Grid> gridPtr = vfemInfo.getGrid();
     if(true){
-        std::vector<double> freqs = {1, 10, 100, 200};
+        std::vector<double> freqs = {1};
         std::filesystem::path dataPath = std::filesystem::path(surveyPtr->dataDir_);
         std::string WFEM_Ep_OFilename_ = (dataPath/"WFEM_Ep_Edges.csv").string();
         std::string WFEM_Ep_IFilename_ = (dataPath/"WFEM_Ep_Fields.csv").string();

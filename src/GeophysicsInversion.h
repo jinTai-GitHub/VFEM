@@ -77,7 +77,6 @@ public:
     virtual EigenDenseVector<Scalar> computeGradient(const std::shared_ptr<InversionConfig<Scalar>>& config, const EigenDenseVector<Scalar>& xCurrent) = 0;
 };
 
-
 // 核心配置结构体
 template <InversionScalar Scalar>
 struct InversionConfig {
@@ -1023,6 +1022,11 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(const std::string& worksp
     stateManager_.set_logger(this->getLogger());
     stateManager_.initRunTimeConfig(config_, result_);
 
+    std::filesystem::path workspaceDirPath(workspaceDir);
+    std::string smwDir = "smwRank"+std::to_string(size_);
+    std::filesystem::path smwPath(workspaceDirPath / smwDir);
+    if (!std::filesystem::exists(smwPath)) std::filesystem::create_directories(smwPath);
+    
     GSpp::lsParam<double> linearSearchParam = GSpp::lsParam();// 默认 LINESEARCH_BACKTRACKING_STRONG_WOLFE
     linearSearchParam.max_linesearch = config_->linearSearch_maxIter;
     linearSearchParam.ftol = config_->linearSearch_amijo_fTol;
@@ -1115,19 +1119,16 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(const std::string& worksp
         smwSolverPtr->set_logger(this->get_logger());
         smwSolverPtr->setTolerance(config_->SMW_tolerance);
         smwSolverPtr->setMatA(simpleA_upper, matA_SYM);
-        smwSolverPtr->setMatU(result_.jacobian.adjoint()*config_->observationWeights.adjoint());
-        smwSolverPtr->setMatVt(real_imag_transform.asDiagonal()*config_->observationWeights*result_.jacobian);/*U*RI*Vt是海瑟矩阵*/
-        smwSolverPtr->setRhs(result_.currentNegaGradient); // 设置方程组的右侧向量
-#if true
-        Eigen::MatrixXd result;
+        smwSolverPtr->setMUMPS_DIR(smwDir);
+        // smwSolverPtr->setMatU(result_.jacobian.adjoint()*config_->observationWeights.adjoint());
+        // smwSolverPtr->setMatVt(real_imag_transform.asDiagonal()*config_->observationWeights*result_.jacobian);/*U*RI*Vt是海瑟矩阵*/
+        // smwSolverPtr->setRhs(result_.currentNegaGradient); // 设置方程组的右侧向量
+        Eigen::MatrixXd smwOutDx;
         Eigen::MatrixXd Umatrix= result_.jacobian.adjoint()*config_->observationWeights.adjoint();
         Eigen::MatrixXd RHS = result_.currentNegaGradient;
-        smwSolverPtr->solveHostBlocked(Umatrix,Umatrix, RHS, result, 21*7);
-        result_.currentDx = result;
-#else
-        smwSolverPtr->solveHost(); // 求解方程组
-        smwSolverPtr->getSolution(result_.currentDx); // 获取解
-#endif
+        smwSolverPtr->solveHostBlocked(Umatrix, Umatrix, RHS, smwOutDx, size_*7);
+        result_.currentDx = smwOutDx;
+
         log(spdlog::level::info, "计算更新方向 smwSolver 结束,计算残差...");
         /*更新方向误差*/
         Eigen::VectorXd resAx= simpleA*result_.currentDx + result_.jacobian.adjoint()*config_->observationWeights.adjoint()* (config_->observationWeights*result_.jacobian*result_.currentDx);

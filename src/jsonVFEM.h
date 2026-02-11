@@ -10,12 +10,13 @@ enum class DipoleType {Electric/*电偶极子 */,Magnetic /*磁偶极子*/, Unkn
 // enum class SourceType {ElecDipoles/*电偶极子 */,MagDipoles/*磁偶极子 */, FieldFromFile/*从文件中读取一次场*/, Unknown=-1,};
 enum class FieldType  {Ex,Ey,Ez,Hx,Hy,Hz, Unknown=-1};
 enum class WorkType   {AEM,WFEM};
+enum class AnomalyType {Anomaly, InvRegion, Unknown=-1};
 // map TaskState values to JSON as strings
 NLOHMANN_JSON_SERIALIZE_ENUM( DipoleType,   {{DipoleType::Electric, "Electric"},{DipoleType::Magnetic, "Magnetic"},{DipoleType::Unknown, nullptr},});
 // NLOHMANN_JSON_SERIALIZE_ENUM( SourceType,   {{SourceType::ElecDipoles, "ElecDipoles"},{SourceType::MagDipoles, "MagDipoles"},{SourceType::FieldFromFile, "FieldFromFile"},{SourceType::Unknown, nullptr},});
 NLOHMANN_JSON_SERIALIZE_ENUM( FieldType,    {{FieldType::Ex, "Ex"}, {FieldType::Ey, "Ey"},{FieldType::Ez, "Ez"},{FieldType::Hx, "Hx"},{FieldType::Hy, "Hy"},{FieldType::Hz, "Hz"},{FieldType::Unknown, nullptr},});
 NLOHMANN_JSON_SERIALIZE_ENUM( WorkType,     {{WorkType::AEM, "AEM"}, {WorkType::WFEM, "WFEM"},});
-
+NLOHMANN_JSON_SERIALIZE_ENUM( AnomalyType,  {{AnomalyType::Anomaly, "Anomaly"},{AnomalyType::InvRegion, "InvRegion"},{AnomalyType::Unknown, nullptr},});
 
 class Receiver{
     public:
@@ -50,11 +51,13 @@ class Receiver{
 
 class Anomaly{
     public:
+        AnomalyType type_ = AnomalyType::Anomaly;
         std::vector<double> range_={-1.0, 1.0, -1.0, 1.0, -1.0, 1.0};
         double material_=-998.0;
         int maxDepth_ = 20, minDepth_=5, maxInnerDepth_=5;
         Anomaly(){};
         void setRange(const double& xmin, const double& xmax, const double& ymin, const double& ymax, const double& zmin, const double& zmax){range_ = {xmin, xmax, ymin, ymax, zmin, zmax};}
+        void setAnomalyType(const AnomalyType& type){type_ = type;};
         void setDivideDepth(const int& maxDepth, const int& minDepth, const int& maxInnerDepth=-1){
             maxDepth_ = maxDepth>=minDepth?maxDepth:minDepth;
             minDepth_ = minDepth<=maxDepth?minDepth:maxDepth;
@@ -67,7 +70,7 @@ class Anomaly{
         double operator()(double x, double y, double z) const {   
             if (x < range_[0] || x > range_[1] || y < range_[2] || y > range_[3] || z < range_[4] || z > range_[5])  return 1;
             return -1;};
-        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Anomaly, range_, material_, maxDepth_, minDepth_, maxInnerDepth_);
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Anomaly, type_, range_, material_, maxDepth_, minDepth_, maxInnerDepth_);
 };
 
 class Terrine: public logsNS::Logger{
@@ -214,6 +217,7 @@ class Grid: public logsNS::Logger{
         Terrine terrine_;
         /*Anomaly*/
         std::vector<Anomaly> anomalies_;
+
         Grid(){grid_halfSize_<< 3.0*std::pow(2,10), 3.0*std::pow(2,10), 3.0*std::pow(2,10);};
         void addAnomaly(const Anomaly& anomaly){anomalies_.push_back(anomaly);}
         void initGridPath(){

@@ -13,7 +13,7 @@
 #include "../src/PhysicsFDEM.h"
 #include <cstdlib> // 包含exit函数所需的头文件
 
-void genGrid(std::shared_ptr<Grid>& gridPtr, std::shared_ptr<Survey>& sureyPtr, std::shared_ptr<PhysicsFDEM<double>>& physicsPtr, const int& rank, const int& size, const int& root=0){
+void genGrid(std::shared_ptr<Grid>& gridPtr, std::shared_ptr<Survey>& sureyPtr, std::shared_ptr<PhysicsFDEM<double>>& physicsPtr,const bool& argv_runINV, const int& rank, const int& size, const int& root=0){
     Terrine& terrine = gridPtr->terrine_;
     terrine.setLogger(gridPtr->getLogger());
     std::shared_ptr<Source> sourcePtr = sureyPtr->sourcePtr_->clonePtr();
@@ -33,11 +33,13 @@ void genGrid(std::shared_ptr<Grid>& gridPtr, std::shared_ptr<Survey>& sureyPtr, 
         }
     }
     // octree.subdivideWithMetralFunc(terrine.maxDepth_, terrine.minDepth_, 0.01, targetBBox, 6, terrine);/*terrine 有operator(x,y,z)*/
-    /*异常体*/
+    /*异常体, 若当前是反演，不需要剖分异常体区域，只需要剖分反演区域*/
+    AnomalyType divideType = argv_runINV ? AnomalyType::InvRegion : AnomalyType::Anomaly;
     for(auto anomoly : gridPtr->anomalies_){
-        if(rank==root) gridPtr->log(spdlog::level::info, "生成异常体: anomoly BBox: {:.1f}~{:.1f}, {:.1f}~{:.1f}, {:.1f}~{:.1f}, Depth:[{},{}], divide...",anomoly.range_[0], anomoly.range_[1], anomoly.range_[2], anomoly.range_[3], anomoly.range_[4], anomoly.range_[5], anomoly.minDepth_,anomoly.maxDepth_);
+        if(anomoly.type_ != divideType) continue;/*若不是当前需要剖分的类型，跳过*/
         octree.subdivideWithMetralFunc(anomoly.maxDepth_, anomoly.minDepth_, 0.01, 
                                     anomoly.range_.data(), anomoly.range_.size(), anomoly, anomoly.maxInnerDepth_);
+        if(rank==root) gridPtr->log(spdlog::level::info, "生成异常体: anomoly BBox: {}, Depth:[{},{}], divide...",anomoly.range_, anomoly.minDepth_,anomoly.maxDepth_);
     }
     /*测点*/
     if (sourceType != SourceType::AEM_LOOP && sourceType != SourceType::AEM_Dipole){
@@ -152,7 +154,10 @@ void hostSimulation(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& ph
     OctreeVFEMmpi& octree = physicsPtr->octreeVFEM;
 
     SourceType sourceType = sourcePtr->getType();
-    std::string mumps_saveDir = vfemInfo.mumps_saveDir;
+    int cells = octree.totalLeafCellPtr.size(), edges = octree.totalIndexEdgeNum;
+    std::string baseInfo = "cell"+std::to_string(cells)+"_edge"+std::to_string(edges);
+    std::filesystem::path mumpsPath(vfemInfo.mumps_saveDir);
+    std::string mumps_saveDir = (mumpsPath/baseInfo).string();
     std::string mumps_savePrefix = vfemInfo.mumps_savePrefix;
     std::string outObsDataFile = sureyPtr->obsData_Filename_;
     std::vector<double> freqs = sourcePtr->getFrequencies();
@@ -199,7 +204,6 @@ void hostInversion(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& phy
 
     /*设置正则化算法*/
     auto smoothRegPtr = std::make_shared<RegularizationFDEM<double>>();
-    
     smoothRegPtr->set_logger(vfemInfo.getLogger());
 
     /*设置 反演算法*/
@@ -331,6 +335,7 @@ int main (int argc, char *argv[]) {
     physicsPtr->set_logger(vfemInfo.getLogger());
     physicsPtr->octreeVFEM.logger = logger;
     physicsPtr->setWorkType(worktype);//设置工作模式，0：AEM，1：WFEM
+    physicsPtr->setMPIComm(mpiComm);
     
     /*定义反演区域*/
     double mayMods[6]={sureyPtr->inv_modRegion_[0], sureyPtr->inv_modRegion_[1], 
@@ -341,26 +346,21 @@ int main (int argc, char *argv[]) {
         return false;
     };
 
-    // std::string outPrimaryFieldFile = "./outs/WFEM2026/inversion/primaryFields.csv";
-    // std::string readPrimaryFieldFile = "./outs/WFEM2026/inversion/primaryFields_read.csv";
-
-    // std::string outEp_INV_File = "./outs/WFEM2026/inversion/primaryFieldsINV.csv";
-    // std::string readEp_INV_File = "./outs/WFEM2026/inversion/primaryFieldsINV_read.csv";
-
-    // std::string outObsDataFile = "./outs/WFEM2026/inversion/obsData.csv";
-    // std::string outReConstructDataFile = "./outs/WFEM2026/inversion/reConstructData.csv";
-    // std::string outFWDGridFile = "./outs/WFEM2026/inversion/fwdGrid_morden.vtk";
-    // std::string outINVGridFile = "./outs/WFEM2026/inversion/invGrid_morden.vtk";
-
-    // std::string outINVModcsvFile = "./outs/WFEM2026/inversion/invMods.csv";
-
     /*生成网格*/
     if(rank==root)logger->log(spdlog::level::info, "生成网格...");
-    genGrid(gridPtr, sureyPtr, physicsPtr, rank, size, root);
+    genGrid(gridPtr, sureyPtr, physicsPtr, argv_runINV, rank, size, root);
     if (rank == root) { // output octree
         physicsPtr->octreeVFEM.toVTKFile(gridPtr->grid_Filename_.c_str());
         logger->log(spdlog::level::info, "outGrid is:{}", gridPtr->grid_Filename_);
     }//endif
+
+    /*从网格信息中获取MUMPS的一些信息*/
+    int cells = physicsPtr->octreeVFEM.totalLeafCellPtr.size(), edges = physicsPtr->octreeVFEM.totalIndexEdgeNum;
+    std::string baseInfo = "MUMPS_cell_"+std::to_string(cells)+"_edge_"+std::to_string(edges);
+    std::filesystem::path mumpsPath(vfemInfo.mumps_saveDir);
+    std::string mumps_saveDir = (mumpsPath/baseInfo).string();
+    std::string mumps_prefix = vfemInfo.mumps_savePrefix;
+    physicsPtr->setMUMPSPath(mumps_saveDir, mumps_prefix);
 
     /*设置模型参数矢量*/
     physicsPtr->octreeVFEM.updateMaterialsFromCells(isCellModel);//设置模型参数矢量
