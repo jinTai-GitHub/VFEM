@@ -269,7 +269,7 @@ class Survey: public logsNS::Logger{
         Eigen::VectorXd AEM_IEArea = Eigen::VectorXd::Ones(6);
         double invECmax=1.0, invECmin=1e-3, invInitEC=1e-2;/*反演参数*/
 
-        Survey(){inv_modRegion_<< -1000, 1000, -1000, 1000, 0, 1000;
+        Survey(){inv_modRegion_<< -1000, 1000, -1000, 1000, 100, 1000;
             AEM_IEArea<< -600, 600, -600, 600, 0, 600;
         };
         void initSurveyPath(){

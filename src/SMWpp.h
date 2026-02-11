@@ -152,10 +152,13 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
     EigenDenseMatrix RHS_temp = rhsAndU;
     mumpsSolverPtr_->setMatrix(matA_);
 
+    if(isOutPutLog) log(spdlog::level::info, "smwpp: 设置MUMPS路径, mumpsDir:{}...",mumpsDir);
     std::filesystem::path mumpsPath(mumpsDir);
-    std::string mumpsPrefix = mumpsPrefix + "_" + std::to_string(rank_) + "_R"+to_string(matU_.rows()) + "_C"+to_string(matU_.cols());
-    std::filesystem::path analysisPath = mumpsPath.parent_path() / "smwAnalyze_Rank"+to_string(rank_);
-    if(!std::filesystem::exists(mumpsPath)) std::filesystem::create_directory(mumpsPath);
+    mumpsPrefix = mumpsPrefix + "_R"+std::to_string(matU_.rows()) + "_C"+std::to_string(matU_.cols());
+    if(isOutPutLog) log(spdlog::level::info, "smwpp: 设置MUMPS路径, mumpsPrefix:{}...",mumpsPrefix);
+    std::filesystem::path analysisPath = mumpsPath/ ("smwAnalyze_Rank"+std::to_string(rank_));
+    if(!std::filesystem::exists(mumpsPath)) std::filesystem::create_directories(mumpsPath);
+    if(!std::filesystem::exists(analysisPath)) std::filesystem::create_directories(analysisPath);
     if(isOutPutLog) log(spdlog::level::info, "smwpp: 缓存路径:{}, 缓存前缀:{}, 分析路径:{}, 分析前缀:{}", mumpsDir, mumpsPrefix, analysisPath.string(), mumpsPrefix);
     mumpsSolverPtr_->analyzeAndFactorize(mumpsDir, mumpsPrefix, analysisPath.string(), mumpsPrefix);
 
@@ -288,27 +291,24 @@ inline void ShermanMorrisonWoodburySolver<Scalar>::solveHostBlocked(const EigenD
     */
 
     /*找来其他节点并 初始化 MUMPS求解器 */
-    bool isOutPutLog = true;
+    bool isOutPutLog = false;
     if(isOutPutLog) log(spdlog::level::info, "smwpp: 开始计算 rank {} 发布任务给节点...", rank_);
     int task_data_type = SMWpp::TypeMapper<Scalar>();
     int task = SMWpp::MPI_TASK_SHIFT + task_data_type;
     //广播任务
     MPI_Bcast(&task, 1, MPI_INT, 0, comm_); //通知其他节点开始计算
-    if(isOutPutLog) log(spdlog::level::info, "smwpp: task...");
     //广播MUMPS参数
     MPI_Bcast(&MUMPS_PAR_, 1, MPI_INT, 0, comm_);//通知其他节点 MUMPS_PAR_
     MPI_Bcast(&MUMPS_SYM_, 1, MPI_INT, 0, comm_);//通知其他节点 MUMPS_SYM_
-    if(isOutPutLog) log(spdlog::level::info, "smwpp: MUMPS_SYM_...");
     /*初始化 MUMPS求解器*/
     mumpsSolverPtr_ = std::make_shared<MUMPSpp::ParallelMumpsSolver<Scalar>>(comm_, MUMPS_SYM_,MUMPS_PAR_);
-    if(isOutPutLog) log(spdlog::level::info, "smwpp: ParallelMumpsSolver...");
     mumpsSolverPtr_->setLogger(this->logger_);
     mumpsSolverPtr_->setMatrix(matA_);
 
     /*设置分析分解的路径*/
     if(isOutPutLog) log(spdlog::level::info, "smwpp: 设置MUMPS路径, mumpsDir:{}...",mumpsDir);
     std::filesystem::path mumpsPath(mumpsDir);
-    std::string mumpsPrefix = mumpsPrefix + "_R"+std::to_string(U.rows()) + "_C"+std::to_string(U.cols());
+    mumpsPrefix = mumpsPrefix + "_R"+std::to_string(U.rows()) + "_C"+std::to_string(U.cols());
     if(isOutPutLog) log(spdlog::level::info, "smwpp: 设置MUMPS路径, mumpsPrefix:{}...",mumpsPrefix);
     std::filesystem::path analysisPath = mumpsPath/ ("smwAnalyze_Rank"+std::to_string(rank_));
     if(!std::filesystem::exists(mumpsPath)) std::filesystem::create_directories(mumpsPath);

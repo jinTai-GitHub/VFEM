@@ -290,20 +290,23 @@ int main (int argc, char *argv[]) {
     MPI_Comm_rank(mpiComm, &rank);
     MPI_Comm_size(mpiComm, &size);
     int root = 0;
-
+    std::string loadJson = "Default___";
     /*解析输入参数是正演还是反演*/
     bool argv_runINV =false;//是否进行反演
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--inv" || std::string(argv[i]) == "--INV" 
         || std::string(argv[i]) == "-inv" || std::string(argv[i]) == "-INV") {
             argv_runINV = true;}
+        if (std::string(argv[i]) == "-json" || std::string(argv[i]) == "-Json"){
+            loadJson = std::string(argv[i+1]);
+        }
     }
 
-    std::string loadJson;
+    
     char chPtr[1024];
     if(rank==0){
         // std::filesystem::path testJsonPath = std::filesystem::path(argv[1]);
-        loadJson = genDefaultVFEMinfo("./workspace/loadTest");
+        if(loadJson=="Default___") loadJson = genDefaultVFEMinfo("./workspace/loadTest");
         strcpy(chPtr, loadJson.c_str());
         MPI_Bcast(chPtr, 1024, MPI_CHAR, 0, mpiComm);//广播路径
     }else{

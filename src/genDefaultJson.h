@@ -91,6 +91,7 @@ void setDefaultSurvey(VFEMinfo &vfemInfo) {
     surveyPtr->receivers_.setReceiverLocs(recs);
     surveyPtr->receivers_.setResolution(10.0);
     surveyPtr->receivers_.setFieldType(1,0,0,0,0,0);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
+    surveyPtr->inv_modRegion_ << -1000, 1000, -1000, 1000, 100, 1000;
 }
 
 std::string genDefaultVFEMinfo(const std::string& dirName) {
