@@ -16,7 +16,7 @@ void genPlantXYZ(Eigen::MatrixXd &xyz) {
             double r = std::sqrt(x*x+y*y);
             xyz(0,i*ny+j) = x;
             xyz(1,i*ny+j) = y;
-            xyz(2,i*ny+j) = 0.0*std::cos(r/100.0)*std::exp(-r/1000.0)+0.1;
+            xyz(2,i*ny+j) = 0.0*std::cos(r/100.0)*std::exp(-r/1000.0)+0.01;
         }
     }
 }
@@ -64,7 +64,7 @@ void setDefaultSurvey(VFEMinfo &vfemInfo) {
     int nx = 21, ny = 21;
     Eigen::MatrixXd recs(3,nx*ny);
     recs.setZero();
-    bool isAEM = false;
+    bool isAEM = true;
 
     for (int i = 0; i < nx; i++) {
         double y = yMin + i*dy;
@@ -77,6 +77,14 @@ void setDefaultSurvey(VFEMinfo &vfemInfo) {
     }
 
     if(isAEM){
+        std::vector<double> freqs = {100, 500};
+        Eigen::MatrixXd srcLocs(3,1);
+        srcLocs << -10.0, 0, 0;
+        auto AEMDipole_sPtr = std::make_shared<AEMDipole>("AEM_Dipole_001_test", freqs, srcLocs);
+        surveyPtr->sourcePtr_ = AEMDipole_sPtr;
+        surveyPtr->receivers_.setFieldType(0,0,0,0,0,1);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
+        surveyPtr->WyRatio = 1e-4;
+    }else{
         std::vector<double> freqs = {1};
         std::filesystem::path dataPath = std::filesystem::path(surveyPtr->dataDir_);
         std::string WFEM_Ep_OFilename_ = (dataPath/"WFEM_Ep_Edges.csv").string();
@@ -84,13 +92,7 @@ void setDefaultSurvey(VFEMinfo &vfemInfo) {
         auto WFEM_sPtr = std::make_shared<WFEMSource>("WFEM_Source_001_test",freqs, WFEM_Ep_OFilename_, WFEM_Ep_IFilename_);
         surveyPtr->sourcePtr_ = WFEM_sPtr;
         surveyPtr->receivers_.setFieldType(1,0,0,0,0,0);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
-    }else{
-        std::vector<double> freqs = {900};
-        Eigen::MatrixXd srcLocs(3,1);
-        srcLocs << -10.0, 0, 0;
-        auto AEMDipole_sPtr = std::make_shared<AEMDipole>("AEM_Dipole_001_test", freqs, srcLocs);
-        surveyPtr->sourcePtr_ = AEMDipole_sPtr;
-        surveyPtr->receivers_.setFieldType(0,0,0,0,0,1);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
+        surveyPtr->WyRatio = 1e-2;
     }
 
     surveyPtr->receivers_.setReceiverLocs(recs);
@@ -102,6 +104,7 @@ std::string genDefaultVFEMinfo(const std::string& dirName) {
     VFEMinfo vfemInfo;
     vfemInfo.initWorkspace(dirName);
     vfemInfo.initLogger();
+
     auto logger = vfemInfo.getLogger();
     setDefaultGrid(vfemInfo);
     setDefaultSurvey(vfemInfo);

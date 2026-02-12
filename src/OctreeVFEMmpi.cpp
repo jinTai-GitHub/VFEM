@@ -1102,7 +1102,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
             evalTimeInfoChrono("analyzeAndFactorize");
             if (isOutPutLog) this->logger->trace("analyzeAndFactorize...");
             mumpsPPSolver.setMatrix(matSysWFEM_Upper);
-            mumpsPPSolver.analyzeAndFactorize(save_freq_dir.string(), "mumps_ooc", (save_root_dir/("Analyze")).string(), this->analyzePrefix); //mpi并行求解器，分析并计算LU分解
+            mumpsPPSolver.analyzeAndFactorize(save_freq_dir.string(), this->analyzePrefix, (save_root_dir/("Analyze")).string(), this->analyzePrefix); //mpi并行求解器，分析并计算LU分解
 
             if (isOutPutLog) this->logger->trace("analyzeAndFactorize finished...");
             time_AnaFacorize = evalTimeInfoChrono("analyzeAndFactorize");
@@ -1146,7 +1146,6 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 std::string savePrefixIE = "AEMIE_Fq" + std::format("{:0>3}", idFreq) +"_Pt"+std::format("{:0>6}", idPt);
                 evalTimeInfoChrono("getEpAndIE_AEM_RW");
                 
-                
                 Eigen::VectorXcd deltaMod_inIECells_triple(3*deltaMod_inIECells.size());
                 deltaMod_inIECells_triple << 
                     singleSourceInfo.receiverDir(0)*deltaMod_inIECells,
@@ -1162,8 +1161,8 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 // Eigen::SparseMatrix<COMPLEX128_t> eval_IEpx = singleSourceInfo.matIE_partical_x;
                 
                 /*plan B*/
-                this->getEp_AEM_RW(comm, singleSourceInfo, savePrefixEp);
-                this->getIE_AEM_RW(comm, singleSourceInfo, savePrefixIE);
+                this->getEp_AEM_RW(comm, singleSourceInfo, savePrefixEp, (save_root_dir/"AEM_EP_IE").string());
+                this->getIE_AEM_RW(comm, singleSourceInfo, savePrefixIE, (save_root_dir/"AEM_EP_IE").string());
                 Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*deltaMod_inIECells_triple;
 
                 // Eigen::VectorXcd read_Ep = singleSourceInfo.ElecFieldPrimary;
@@ -1179,7 +1178,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 //     this->logger->trace("matL_SingleCol_gen.norm:{:.6e}, matL_SingleCol.norm:{:.6e}", matL_SingleCol_gen.norm(), matL_SingleCol.norm());
                 // }
                 time_getEpAndIE_AEM_RW =  evalTimeInfoChrono("getEpAndIE_AEM_RW");
-
+                if (rank==mpiRoot && isOutPutLog) this->logger->trace("获取一次场, 耗时：{:.3f} s", time_getEpAndIE_AEM_RW/1e6);
                 /*eval matrix L single col*/
                 /*gather rhs and set to solver*/
                 if (rank==mpiRoot) {
@@ -2990,7 +2989,7 @@ void OctreeVFEMmpi::simulation_WFEM(const MPI_Comm &comm, const std::string &sav
             mumpsPPSolver.setMatrix(matSysWFEM_Upper);
 
             if (isOutPutLog) this->logger->trace("analyzeAndFactorize...");
-            mumpsPPSolver.analyzeAndFactorize(save_freq_dir.string(), "mumps_ooc", (save_root_dir/("Analyze")).string(), this->analyzePrefix); //mpi并行求解器，分析并计算LU分解
+            mumpsPPSolver.analyzeAndFactorize(save_freq_dir.string(), this->analyzePrefix, (save_root_dir/("Analyze")).string(), this->analyzePrefix); //mpi并行求解器，分析并计算LU分解
 
 
             if (isOutPutLog) this->logger->trace("saveState to {}", save_freq_dir.string());

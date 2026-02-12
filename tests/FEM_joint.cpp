@@ -228,7 +228,7 @@ void hostSimulation(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& ph
         vfemInfo.log(spdlog::level::info, "AEM同步 模型信息 到全部节点...");
         physicsPtr->octreeVFEM.gatherModelInfo();
         physicsPtr->octreeVFEM.simulation_AEM(mpiComm, mumps_saveDir, mumps_savePrefix);
-
+        physicsPtr->octreeVFEM.saveObsData(outObsDataFile);
     }else{
         std::shared_ptr<WFEMSource> wfemPtr = std::dynamic_pointer_cast<WFEMSource>(sourcePtr);
         std::string WFEM_Ep_OFilename_ = wfemPtr->getWFEM_Ep_OFilename();
@@ -279,12 +279,14 @@ void hostInversion(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& phy
 
     //读取数据
     vfemInfo.log(spdlog::level::info, "读取反演数据:{}...", sureyPtr->obsData_Filename_);
-    physicsPtr->octreeVFEM.read_yObs_WFEM(physicsPtr->octreeVFEM.yObs, sureyPtr->obsData_Filename_);//读取一些信息
-
     /*CSEM 获取正反演的一次场*/
     if (sourceType != SourceType::AEM_LOOP && sourceType != SourceType::AEM_Dipole) { //CSEM
+        physicsPtr->octreeVFEM.read_yObs_WFEM(physicsPtr->octreeVFEM.yObs, sureyPtr->obsData_Filename_);//读取一些信息
+        vfemInfo.log(spdlog::level::info, "读取观测数据成功..");
         if (!getWFEMEP(physicsPtr, vfemInfo)) return;
     }else{//AEM
+        physicsPtr->octreeVFEM.readObsData(sureyPtr->obsData_Filename_);
+        vfemInfo.log(spdlog::level::info, "读取观测数据成功..");
         double AirEC=1e-6;
         if (sourceType == SourceType::AEM_LOOP) AirEC = std::dynamic_pointer_cast<AEMLoop>(sourcePtr)->getAirEC();
         if (sourceType == SourceType::AEM_Dipole) AirEC = std::dynamic_pointer_cast<AEMDipole>(sourcePtr)->getAirEC();
@@ -330,7 +332,8 @@ void hostInversion(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& phy
     configPtr->initialModel.resize(configModSize);
     configPtr->initialModel = logXinit;
         /*wait modified 还没有加噪声，就设置的0.01的方差*/
-    configPtr->observationWeights = (100.0/configPtr->observations.array()).matrix().asDiagonal();
+    double Wy_invertRatio = 1.0/sureyPtr->WyRatio;
+    configPtr->observationWeights = (Wy_invertRatio/configPtr->observations.array()).matrix().asDiagonal();
 
     /*参考模型，正则化因子*/
     configPtr->modelRefs.push_back(logXref);
@@ -369,7 +372,7 @@ int main (int argc, char *argv[]) {
 
     char chPtr[1024];
     if(rank==0){
-        if(loadJson=="Default___") loadJson = genDefaultVFEMinfo("./workspace/joint");
+        if(loadJson=="Default___") loadJson = genDefaultVFEMinfo("./workspace/AEM");
         strcpy(chPtr, loadJson.c_str());
         MPI_Bcast(chPtr, 1024, MPI_CHAR, 0, mpiComm);//广播路径
     }else{

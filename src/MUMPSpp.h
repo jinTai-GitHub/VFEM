@@ -496,7 +496,7 @@ inline void ParallelMumpsSolver<Scalar>::analyzeAndFactorize(const std::string &
     this->icntl[37]=0; //0: 不压缩, 1:压缩, 但是会增加分解阶段计算量
 #endif
     this->factorize(oocDir, oocPrefix, outLogFlag);
-
+    
     return;
 }
 
