@@ -342,21 +342,23 @@ class VFEMinfo: public logsNS::Logger{
 
         std::shared_ptr<logInfo> logInfo_ = nullptr;
         std::shared_ptr<Grid> grid_ = nullptr;
-        std::shared_ptr<Survey> survey_ = nullptr;
+        std::vector<std::shared_ptr<Survey>> surveys_;
 
         std::filesystem::path workSpacePath_, logFullPath_, gridFullPath_, surveyPath_, mumpsPath_;
 
         VFEMinfo(){};
-        VFEMinfo(std::shared_ptr<logInfo> logInfo, std::shared_ptr<Grid> grid, std::shared_ptr<Survey> survey):logInfo_(logInfo), grid_(grid), survey_(survey){};
+        VFEMinfo(std::shared_ptr<logInfo> logInfo, std::shared_ptr<Grid> grid, std::vector<std::shared_ptr<Survey>> surveys):logInfo_(logInfo), grid_(grid), surveys_(surveys){};
         std::shared_ptr<Grid> getGrid(){return grid_;}
-        std::shared_ptr<Survey> getSurvey(){return survey_;}
+        int getSurveySize(){return surveys_.size();}
+        std::shared_ptr<Survey> getSurveyAt(const int& index=0){return surveys_[index];}
         std::shared_ptr<logInfo> getLogInfo(){return logInfo_;}
         std::string getWorkSpace(){return workSpacePath_.string();}
         void initLogger(){
             logInfo_->initLogger();
             setLogger(logInfo_->getLogger()); // 设置全局日志记录器
             grid_->setLogger(logInfo_->getLogger());
-            survey_->setLogger(logInfo_->getLogger());
+            for (auto& survey: surveys_) survey->setLogger(logInfo_->getLogger());
+
             return;
         };
         void initWorkspace(std::string workSpace = "./workspace/testJson"){
@@ -373,18 +375,21 @@ class VFEMinfo: public logsNS::Logger{
             surveyPath_ = workSpacePath_/"survey";
             
             if (grid_ == nullptr) grid_ = std::make_shared<Grid>();
-            if (survey_ == nullptr) survey_ = std::make_shared<Survey>();
-            if (logInfo_ == nullptr) logInfo_ = std::make_shared<logInfo>();
             grid_->gridDir_ = gridFullPath_.string();
-            survey_->dataDir_ = surveyPath_.string();
+
+            if (logInfo_ == nullptr) logInfo_ = std::make_shared<logInfo>();
             logInfo_->logFilename_ = logFullPath_.string();
+
+            if (surveys_.empty()) surveys_.push_back(std::make_shared<Survey>());
+            for (auto& survey: surveys_) survey->surveyDir_ = surveyPath_.string();
+            
             /*创建文件夹*/
             if (!std::filesystem::exists(workSpacePath_)) std::filesystem::create_directories(workSpacePath_);
             if (!std::filesystem::exists(logFullPath_.parent_path())) std::filesystem::create_directories(logFullPath_.parent_path());
             if (!std::filesystem::exists(mumpsPath_)) std::filesystem::create_directories(mumpsPath_);
             grid_->initGridPath();
-            survey_->initSurveyPath();
             logInfo_->initLogger();
+            for (auto& survey: surveys_) survey->initSurveyPath();
         };
         void logInfomation(){
             log(spdlog::level::info,"============================================================");
@@ -392,7 +397,7 @@ class VFEMinfo: public logsNS::Logger{
             log(spdlog::level::info,"============================================================");
             logInfo_->logInfomation();
             grid_->logInfomation();
-            survey_->logInfomation();
+            for (auto& survey: surveys_) survey->logInfomation();
             log(spdlog::level::info,"============================================================");
         };
 };
@@ -408,7 +413,7 @@ inline void to_json(nlohmann::json& j, const VFEMinfo& p){
         {"logInfo_", *p.logInfo_},
     };
     nlohmann::json j1 = *p.grid_;
-    nlohmann::json j2 = *p.survey_;
+    nlohmann::json j2 = p.surveys_;
     /*原子操作*/
     std::ofstream o(p.gridFilename + ".tmp");
     o << j1.dump(4);
@@ -435,9 +440,13 @@ inline void from_json(const nlohmann::json& j, VFEMinfo& p){
     i1 >> j2;
     i1.close();
     if (p.grid_ == nullptr) p.grid_ = std::make_shared<Grid>();
-    if (p.survey_ == nullptr) p.survey_ = std::make_shared<Survey>();
     j1.get_to(*p.grid_);
-    j2.get_to(*p.survey_);
+
+    surveys_.clear();
+    for(int i = 0; i < j2.size(); i++){
+        surveys_.push_back(std::make_shared<Survey>());
+        j2[i].get_to(surveys_[i]);
+    }
 };
 
 #endif
