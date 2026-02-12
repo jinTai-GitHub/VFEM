@@ -34,19 +34,19 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
 
     /*设置异常体信息*/
     Anomaly anomaly1, anomaly2,invRegion;
-    anomaly1.setRange(-512, 0, -512, 512, 512-128, 512+128);
+    anomaly1.setRange(-300, 0, -100, 100, 250, 300);
     anomaly1.setMaterial(0.02);
-    anomaly1.setDivideDepth(8,7,7);
+    anomaly1.setDivideDepth(8,8,8);
     anomaly1.setAnomalyType(AnomalyType::Anomaly);
 
-    anomaly2.setRange(0, 512, -512, 512, 512-128, 512+128);
+    anomaly2.setRange(0, 300, -100, 100, 250, 300);
     anomaly2.setMaterial(0.005);
-    anomaly2.setDivideDepth(8,7,7);
+    anomaly2.setDivideDepth(8,8,8);
     anomaly2.setAnomalyType(AnomalyType::Anomaly);
 
-    invRegion.setRange(-1000, 1000, -1000, 1000, 100, 1000);
+    invRegion.setRange(-500, 500, -500, 500, 50, 500);
     invRegion.setMaterial(0.01);
-    invRegion.setDivideDepth(7,7,7);
+    invRegion.setDivideDepth(8,8,8);
     invRegion.setAnomalyType(AnomalyType::InvRegion);
 
     gridPtr->addAnomaly(anomaly1);
@@ -59,8 +59,8 @@ void setDefaultSurvey(VFEMinfo &vfemInfo) {
     std::shared_ptr<Survey> surveyPtr = vfemInfo.getSurvey();
     std::shared_ptr<Grid> gridPtr = vfemInfo.getGrid();
     /*receivers*/
-    double xMin = -1500, dx = 150;
-    double yMin = -1500, dy = 150;
+    double xMin = -800, dx = 80;
+    double yMin = -800, dy = 80;
     int nx = 21, ny = 21;
     Eigen::MatrixXd recs(3,nx*ny);
     recs.setZero();
