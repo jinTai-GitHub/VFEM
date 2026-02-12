@@ -53,44 +53,48 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     gridPtr->addAnomaly(anomaly2);
     gridPtr->addAnomaly(invRegion);
 
-
 }
 
 void setDefaultSurvey(VFEMinfo &vfemInfo) {
     std::shared_ptr<Survey> surveyPtr = vfemInfo.getSurvey();
     std::shared_ptr<Grid> gridPtr = vfemInfo.getGrid();
-    if(true){
-        std::vector<double> freqs = {1};
-        std::filesystem::path dataPath = std::filesystem::path(surveyPtr->dataDir_);
-        std::string WFEM_Ep_OFilename_ = (dataPath/"WFEM_Ep_Edges.csv").string();
-        std::string WFEM_Ep_IFilename_ = (dataPath/"WFEM_Ep_Fields.csv").string();
-        auto WFEM_sPtr = std::make_shared<WFEMSource>("WFEM_Source_001_test",freqs, WFEM_Ep_OFilename_, WFEM_Ep_IFilename_);
-        surveyPtr->sourcePtr_ = WFEM_sPtr;
-    }else{
-        std::vector<double> freqs = {100, 900};
-        Eigen::MatrixXd srcLocs(3,1);
-        srcLocs << -10.0, 0, 0;
-        auto AEMDipole_sPtr = std::make_shared<AEMDipole>("AEM_Dipole_001_test", freqs, srcLocs);
-        surveyPtr->sourcePtr_ = AEMDipole_sPtr;
-    }
     /*receivers*/
     double xMin = -1500, dx = 150;
     double yMin = -1500, dy = 150;
     int nx = 21, ny = 21;
     Eigen::MatrixXd recs(3,nx*ny);
     recs.setZero();
+    bool isAEM = false;
+
     for (int i = 0; i < nx; i++) {
         double y = yMin + i*dy;
         for (int j = 0; j < ny; j++) {
             double x = xMin + j*dx;
             recs(0,i*ny+j) = x;
             recs(1,i*ny+j) = y;
-            recs(2,i*ny+j) = gridPtr->terrine_.getZ(x,y)+0.1; /*需要 build_dem_from_matrix*/
+            recs(2,i*ny+j) = gridPtr->terrine_.getZ(x,y)+0.1 -50.0*isAEM; /*需要 build_dem_from_matrix*/
         }
     }
+
+    if(isAEM){
+        std::vector<double> freqs = {1};
+        std::filesystem::path dataPath = std::filesystem::path(surveyPtr->dataDir_);
+        std::string WFEM_Ep_OFilename_ = (dataPath/"WFEM_Ep_Edges.csv").string();
+        std::string WFEM_Ep_IFilename_ = (dataPath/"WFEM_Ep_Fields.csv").string();
+        auto WFEM_sPtr = std::make_shared<WFEMSource>("WFEM_Source_001_test",freqs, WFEM_Ep_OFilename_, WFEM_Ep_IFilename_);
+        surveyPtr->sourcePtr_ = WFEM_sPtr;
+        surveyPtr->receivers_.setFieldType(1,0,0,0,0,0);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
+    }else{
+        std::vector<double> freqs = {900};
+        Eigen::MatrixXd srcLocs(3,1);
+        srcLocs << -10.0, 0, 0;
+        auto AEMDipole_sPtr = std::make_shared<AEMDipole>("AEM_Dipole_001_test", freqs, srcLocs);
+        surveyPtr->sourcePtr_ = AEMDipole_sPtr;
+        surveyPtr->receivers_.setFieldType(0,0,0,0,0,1);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
+    }
+
     surveyPtr->receivers_.setReceiverLocs(recs);
     surveyPtr->receivers_.setResolution(10.0);
-    surveyPtr->receivers_.setFieldType(1,0,0,0,0,0);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
     surveyPtr->inv_modRegion_ << -1000, 1000, -1000, 1000, 100, 1000;
 }
 
