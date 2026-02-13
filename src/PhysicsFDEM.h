@@ -186,6 +186,7 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
             matJacobiComplex.resize(jAEM.rows()+jWFEM.rows(), modelSize);
             matJacobiComplex.block(0, 0, jAEM.rows(), modelSize) = jAEM;
             matJacobiComplex.block(jAEM.rows(), 0, jWFEM.rows(), modelSize) = jWFEM;
+            yObsSize = matJacobiComplex.rows();
             break;
         default:
             log(spdlog::level::err, "workType is not defined!");
