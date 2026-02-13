@@ -25,12 +25,14 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     std::shared_ptr<Grid> gridPtr = vfemInfo.getGrid();
     std::shared_ptr<Survey> surveyPtr = vfemInfo.getSurvey();
 
+    double gridHalfsize = 2048;
+    gridPtr->grid_halfSize_<<gridHalfsize, gridHalfsize, gridHalfsize;
     /*设置地形信息*/
     Eigen::MatrixXd terine;
     genPlantXYZ(terine);
     gridPtr->terrine_.build_dem_from_matrix(terine);
     gridPtr->terrine_.setMaterial(0.01);/*设置地形界面以下的介质参数(电导率)*/
-    gridPtr->terrine_.setDivideDepth(7, 7);
+    gridPtr->terrine_.setDivideDepth(8, 8);
 
     /*设置异常体信息*/
     Anomaly anomaly1, anomaly2,invRegion;
@@ -44,7 +46,7 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     anomaly2.setDivideDepth(8,8,8);
     anomaly2.setAnomalyType(AnomalyType::Anomaly);
 
-    invRegion.setRange(-500, 500, -500, 500, 50, 500);
+    invRegion.setRange(-300, 300, -100, 100, 200, 350);
     invRegion.setMaterial(0.01);
     invRegion.setDivideDepth(8,8,8);
     invRegion.setAnomalyType(AnomalyType::InvRegion);
@@ -72,12 +74,12 @@ void setDefaultSurvey(VFEMinfo &vfemInfo) {
             double x = xMin + j*dx;
             recs(0,i*ny+j) = x;
             recs(1,i*ny+j) = y;
-            recs(2,i*ny+j) = gridPtr->terrine_.getZ(x,y)+0.1 -50.0*isAEM; /*需要 build_dem_from_matrix*/
+            recs(2,i*ny+j) = gridPtr->terrine_.getZ(x,y) -50.0*isAEM; /*需要 build_dem_from_matrix*/
         }
     }
 
     if(isAEM){
-        std::vector<double> freqs = {100, 500};
+        std::vector<double> freqs = {100,500,1000, 2000};
         Eigen::MatrixXd srcLocs(3,1);
         srcLocs << -10.0, 0, 0;
         auto AEMDipole_sPtr = std::make_shared<AEMDipole>("AEM_Dipole_001_test", freqs, srcLocs);
@@ -97,7 +99,7 @@ void setDefaultSurvey(VFEMinfo &vfemInfo) {
 
     surveyPtr->receivers_.setReceiverLocs(recs);
     surveyPtr->receivers_.setResolution(10.0);
-    surveyPtr->inv_modRegion_ << -1000, 1000, -1000, 1000, 100, 1000;
+    surveyPtr->inv_modRegion_ << -500, 500, -200, 200, 100, 400;
 }
 
 std::string genDefaultVFEMinfo(const std::string& dirName) {

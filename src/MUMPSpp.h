@@ -535,7 +535,7 @@ inline void ParallelMumpsSolver<Scalar>::analyze(const std::string &saveStateDir
                 if(outLogFlag) log(spdlog::level::info, "MUMPS: Analyzing. 找到.info文件数量{} ==size({}), 不需要分析..", count, this->nprocs_);
                 saveStateFlag = false;/*需要找到数量匹配的文件*/
             }else{
-                log(spdlog::level::info, "MUMPS: Analyzing. 找到.info文件数量{} !=size({}), 需要分析(删除全部文件)..", count, this->nprocs_);
+                log(spdlog::level::info, "MUMPS: Analyzing. 找到.info文件数量{} !=size({}), 需要分析(删除全部文件):{}..", count, this->nprocs_, anaSavePath.string());
                 std::filesystem::remove_all(anaSavePath);
             }
         }
@@ -571,7 +571,7 @@ inline void ParallelMumpsSolver<Scalar>::analyze(const std::string &saveStateDir
         this->is_analyzed_ = this->checkJOBstate();
         if (my_rank_==0 && outLogFlag) log(spdlog::level::info, "MUMPS: Analyzing... 分析结束 state:{}...", this->is_analyzed_);
         assert(this->is_analyzed_); // 分析阶段必须成功
-        if (my_rank_==0 && outLogFlag) this->log(spdlog::level::info, "MUMPS:Analysis 完成, 保存到: save to: {}...", saveStateDir);
+        if (my_rank_==0) this->log(spdlog::level::info, "MUMPS:Analysis 完成, 保存到: save to: {}...", saveStateDir);
         this->saveState(saveStateDir, saveStatePrefix);
     }//if (saveStateFlag)
 }
@@ -581,12 +581,12 @@ inline void ParallelMumpsSolver<Scalar>::factorize(const std::string &oocDir, co
 {
     if (my_rank_==0) {
         std::filesystem::path oocDirPath = std::filesystem::path(oocDir);
-        if( mumps_struct_.n >800000 || mumps_struct_.nnz > 10000000){
+        if( mumps_struct_.n >500000 || mumps_struct_.nnz > 10000000){
             this->icntl[22] = 1; // Out-of-core factorization and solve phases.
             if (!std::filesystem::exists(oocDirPath)) std::filesystem::create_directories(oocDirPath);
             strcpy(mumps_struct_.ooc_tmpdir, oocDirPath.string().c_str());
             strcpy(mumps_struct_.ooc_prefix, oocPrefix.c_str());
-            if(outLogFlag) this->log(spdlog::level::info, "    n:{}, nnz:{}, 启用核外存储(OOC)模式于：{}...",mumps_struct_.n, mumps_struct_.nnz,mumps_struct_.ooc_tmpdir);
+            this->log(spdlog::level::info, "    n:{}, nnz:{}, 启用核外存储(OOC)模式于：{}...",mumps_struct_.n, mumps_struct_.nnz,mumps_struct_.ooc_tmpdir);
         }
         MPI_Bcast(&this->icntl[22], 1, MPI_INT, 0, MPI_COMM_WORLD);//广播，只在主进程上设置矩阵
     }else{

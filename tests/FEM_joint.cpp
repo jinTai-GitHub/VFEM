@@ -32,6 +32,24 @@ void genGrid(std::shared_ptr<Grid>& gridPtr, std::shared_ptr<Survey>& sureyPtr, 
             octree.subdividePoints(demClouds[i].data(), demClouds[i].cols(), depths[i]);
         }
     }
+
+    double xmin = -800, dx = 40;
+    double ymin = -800, dy = 40;
+    int nx = 41, ny = 41;
+    Eigen::MatrixXd xyz(3,nx*ny);
+    /*用sin(xy)函数生成地形数据*/
+    for (int i = 0; i < nx; i++) {
+        double y = ymin + i*dy;
+        for (int j = 0; j < ny; j++) {
+            double x = xmin + j*dx;
+            double r = std::sqrt(x*x+y*y);
+            xyz(0,i*ny+j) = x;
+            xyz(1,i*ny+j) = y;
+            xyz(2,i*ny+j) = 0.0*std::cos(r/100.0)*std::exp(-r/1000.0)+0.01;
+        }
+    }
+    octree.subdividePoints(xyz.data(), xyz.cols(), 8);
+
     // octree.subdivideWithMetralFunc(terrine.maxDepth_, terrine.minDepth_, 0.01, targetBBox, 6, terrine);/*terrine 有operator(x,y,z)*/
     /*异常体, 若当前是反演，不需要剖分异常体区域，只需要剖分反演区域*/
     AnomalyType divideType = argv_runINV ? AnomalyType::InvRegion : AnomalyType::Anomaly;
@@ -89,7 +107,7 @@ void localWork(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& physics
             Eigen::VectorXcd residualErrorComplex, gradientMatrixComplex;
             physicsPtr->octreeVFEM.genGradient_WFEM(residualErrorComplex, gradientMatrixComplex, mpiComm, mumps_saveDir, mumps_savePrefix);
         }else if(task==2025062901){//正演
-                physicsPtr->octreeVFEM.simulation_AEM(mpiComm, mumps_saveDir, mumps_savePrefix); //正演
+            physicsPtr->octreeVFEM.simulation_AEM(mpiComm, mumps_saveDir, mumps_savePrefix); //正演
         }else if(task==2025062902){
             physicsPtr->octreeVFEM.genJacobi_AEM(mpiComm, mumps_saveDir, mumps_savePrefix); //正演
         }else{
@@ -333,6 +351,7 @@ void hostInversion(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& phy
     configPtr->initialModel = logXinit;
         /*wait modified 还没有加噪声，就设置的0.01的方差*/
     double Wy_invertRatio = 1.0/sureyPtr->WyRatio;
+    vfemInfo.log(spdlog::level::info, "数据约束项倒数: Wy_invertRatio:{}...", Wy_invertRatio);
     configPtr->observationWeights = (Wy_invertRatio/configPtr->observations.array()).matrix().asDiagonal();
 
     /*参考模型，正则化因子*/
@@ -372,7 +391,7 @@ int main (int argc, char *argv[]) {
 
     char chPtr[1024];
     if(rank==0){
-        if(loadJson=="Default___") loadJson = genDefaultVFEMinfo("./workspace/AEM");
+        if(loadJson=="Default___") loadJson = genDefaultVFEMinfo("./workspace/AEMFreq4");
         strcpy(chPtr, loadJson.c_str());
         MPI_Bcast(chPtr, 1024, MPI_CHAR, 0, mpiComm);//广播路径
     }else{
@@ -414,6 +433,7 @@ int main (int argc, char *argv[]) {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;
     };
+    if(rank==root)logger->log(spdlog::level::info, "模型区域：[{}, {}]x[{}, {}]x[{}, {}]", mayMods[0], mayMods[1], mayMods[2], mayMods[3], mayMods[4], mayMods[5]);
 
     /*生成网格*/
     if(rank==root)logger->log(spdlog::level::info, "生成网格...");
