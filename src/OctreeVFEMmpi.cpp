@@ -2517,7 +2517,7 @@ bool OctreeVFEMmpi::read_PrimaryField_WFEM(Eigen::MatrixXcd& FieldPri,Eigen::Mat
     }//读取列
     int shouldBeHowMany = 6+ this->freqsWFEM.size()*2;
     if (items.size()!=shouldBeHowMany){
-        this->logger->error("Error: the number of columns in the file is not correct");
+        this->logger->error("Error: WFEM读取的数据列数不对, 期望: {}, 实际: {}",shouldBeHowMany, items.size());
         assert(items.size()==shouldBeHowMany && "Error: the number of columns in the file is not correct");
     }
     this->logger->info("读取背景场, 从该文件: {}, edge: {}, freqNum: {}", filename, this->totalIndexEdgeNum, this->freqsWFEM.size());

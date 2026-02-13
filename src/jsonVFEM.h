@@ -278,6 +278,13 @@ class Survey: public logsNS::Logger{
             obsData_Filename_ = (dataPath/obsData_Filename_).string();
             recData_Filename_ = (dataPath/recData_Filename_).string();
         };
+        void initSurveyPath(std::string dataDir){dataDir_ = dataDir;initSurveyPath();};
+        
+        std::string getObsDataFilename(){
+            return sourcePtr_->getName()+obsData_Filename_;}
+        std::string getRecDataFilename(){
+            return sourcePtr_->getName()+recData_Filename_;}
+
         NLOHMANN_DEFINE_TYPE_INTRUSIVE(Survey, method_worktype_, dataDir_, MODEL_IS_ONLY_NOT_AIR,  obsData_Filename_, recData_Filename_, inv_modRegion_, sourcePtr_, receivers_, AEM_IEArea, invECmax, invECmin, invInitEC, WyRatio);
         void logInfomation(){
             nlohmann::json j = *this;
@@ -358,7 +365,6 @@ class VFEMinfo: public logsNS::Logger{
             setLogger(logInfo_->getLogger()); // 设置全局日志记录器
             grid_->setLogger(logInfo_->getLogger());
             for (auto& survey: surveys_) survey->setLogger(logInfo_->getLogger());
-
             return;
         };
         void initWorkspace(std::string workSpace = "./workspace/testJson"){
@@ -381,7 +387,7 @@ class VFEMinfo: public logsNS::Logger{
             logInfo_->logFilename_ = logFullPath_.string();
 
             if (surveys_.empty()) surveys_.push_back(std::make_shared<Survey>());
-            for (auto& survey: surveys_) survey->surveyDir_ = surveyPath_.string();
+            for (auto& survey: surveys_) survey->dataDir_ = surveyPath_.string();
             
             /*创建文件夹*/
             if (!std::filesystem::exists(workSpacePath_)) std::filesystem::create_directories(workSpacePath_);
@@ -391,6 +397,8 @@ class VFEMinfo: public logsNS::Logger{
             logInfo_->initLogger();
             for (auto& survey: surveys_) survey->initSurveyPath();
         };
+        std::string getSurveyPath(){return (std::filesystem::path(workSpace_)/"survey").string();};
+        
         void logInfomation(){
             log(spdlog::level::info,"============================================================");
             log(spdlog::level::info,"====VFEMinfo_ log信息: 工作空间(workSpace_): {}", workSpace_);
@@ -413,7 +421,8 @@ inline void to_json(nlohmann::json& j, const VFEMinfo& p){
         {"logInfo_", *p.logInfo_},
     };
     nlohmann::json j1 = *p.grid_;
-    nlohmann::json j2 = p.surveys_;
+    nlohmann::json j2;
+    for (auto& survey: p.surveys_) j2.push_back(*survey);
     /*原子操作*/
     std::ofstream o(p.gridFilename + ".tmp");
     o << j1.dump(4);
@@ -442,10 +451,10 @@ inline void from_json(const nlohmann::json& j, VFEMinfo& p){
     if (p.grid_ == nullptr) p.grid_ = std::make_shared<Grid>();
     j1.get_to(*p.grid_);
 
-    surveys_.clear();
+    p.surveys_.clear();
     for(int i = 0; i < j2.size(); i++){
-        surveys_.push_back(std::make_shared<Survey>());
-        j2[i].get_to(surveys_[i]);
+        p.surveys_.push_back(std::make_shared<Survey>());
+        j2[i].get_to(*p.surveys_[i]);
     }
 };
 

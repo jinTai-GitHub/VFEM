@@ -73,7 +73,8 @@ set(SOURCE_FILES
     # "modern_WFEM_inversion2026_GN.cpp"
     # "modern_WFEM_inversion2026_GN_bigArea.cpp"
     # "FEM_json.cpp"
-    "FEM_joint.cpp"
+    # "FEM_joint.cpp"
+    "FEM_jointTwoMethod.cpp"
     # "modern_WFEM_inversion2026_GN_underground.cpp"
     # "./modern_WFEM_validity.cpp"     # 替换为实际源文件名
     # "./modern_AEM_validity.cpp"     # 替换为实际源文件名

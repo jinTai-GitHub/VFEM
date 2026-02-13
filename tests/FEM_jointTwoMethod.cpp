@@ -13,53 +13,6 @@
 #include "../src/PhysicsFDEM.h"
 #include <cstdlib> // 包含exit函数所需的头文件
 
-void genGrid(std::shared_ptr<Grid>& gridPtr, std::shared_ptr<Survey>& sureyPtr, std::shared_ptr<PhysicsFDEM<double>>& physicsPtr,const bool& argv_runINV, const int& rank, const int& size, const int& root=0){
-    Terrine& terrine = gridPtr->terrine_;
-    terrine.setLogger(gridPtr->getLogger());
-    std::shared_ptr<Source> sourcePtr = sureyPtr->sourcePtr_->clonePtr();
-    SourceType sourceType = sourcePtr->getType();
-    OctreeVFEMmpi& octree = physicsPtr->octreeVFEM;
-    /*地形*/
-    terrine.build_dem_from_matrix(terrine.terrineXYZ_);
-    double targetBBox[6];
-    terrine.getBoundingBox(targetBBox[0], targetBBox[1], targetBBox[2], targetBBox[3], targetBBox[4], targetBBox[5]);
-    std::vector<Eigen::MatrixXd> demClouds;
-    std::vector<int> depths;
-    terrine.getDemClouds(demClouds, depths);
-    for(int i=0; i<demClouds.size(); i++){
-        if(demClouds[i].size()>0) {
-            if(rank==root) gridPtr->log(spdlog::level::info, "生成地形:demClouds[{}] PtNum:{}, Depth:{}, divide...", i, demClouds[i].cols(), depths[i]);
-            octree.subdividePoints(demClouds[i].data(), demClouds[i].cols(), depths[i]);
-        }
-    }
-    // octree.subdivideWithMetralFunc(terrine.maxDepth_, terrine.minDepth_, 0.01, targetBBox, 6, terrine);/*terrine 有operator(x,y,z)*/
-    /*异常体, 若当前是反演，不需要剖分异常体区域，只需要剖分反演区域*/
-    AnomalyType divideType = argv_runINV ? AnomalyType::InvRegion : AnomalyType::Anomaly;
-    for(auto anomoly : gridPtr->anomalies_){
-        if(anomoly.type_ != divideType) continue;/*若不是当前需要剖分的类型，跳过*/
-        octree.subdivideWithMetralFunc(anomoly.maxDepth_, anomoly.minDepth_, 0.01, 
-                                    anomoly.range_.data(), anomoly.range_.size(), anomoly, anomoly.maxInnerDepth_);
-        if(rank==root) gridPtr->log(spdlog::level::info, "生成异常体: anomoly BBox: {}, Depth:[{},{}], divide...",anomoly.range_, anomoly.minDepth_,anomoly.maxDepth_);
-    }
-    /*测点*/
-    if (sourceType != SourceType::AEM_LOOP && sourceType != SourceType::AEM_Dipole){
-        int receDepth = gridPtr->getNearDepth(sureyPtr->receivers_.resolution_);
-        if(rank==root) gridPtr->log(spdlog::level::info, "加密测点: receivers PtNum:{}, Depth:{}, resolution:{:.2f}, divide...", sureyPtr->receivers_.rec_pos_.cols(), receDepth, sureyPtr->receivers_.resolution_);
-        octree.subdividePoints(sureyPtr->receivers_.rec_pos_.data(), sureyPtr->receivers_.rec_pos_.cols(), receDepth);
-    }
-    octree.subdivideByECcheck(1e-2, gridPtr->grid_maxDepth_, gridPtr->grid_minDepth_);
-    octree.subdivideBalanced();
-
-    if(rank==root) gridPtr->log(spdlog::level::info, "设置单元材质: set material...");
-    octree.setMetrialWithFunc(
-        std::function<double(double,double,double)>(
-        [&gridPtr](double x,double y,double z){ 
-            return gridPtr->getMaterial(x,y,z); 
-        }
-    ));
-    octree.updateIndex();
-}
-
 
 void localWork(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& physicsPtr, const int rank, const int& size, const int& root, MPI_Comm& mpiComm){
     std::string mumps_saveDir = vfemInfo.mumps_saveDir;
@@ -98,13 +51,62 @@ void localWork(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& physics
     }//end while (1)
 };
 
+void genGrid(std::shared_ptr<Grid>& gridPtr, std::vector<std::shared_ptr<Survey>>& sureyPtrs, std::shared_ptr<PhysicsFDEM<double>>& physicsPtr,const bool& argv_runINV, const int& rank, const int& size, const int& root=0){
+    Terrine& terrine = gridPtr->terrine_;
+    terrine.setLogger(gridPtr->getLogger());
+    OctreeVFEMmpi& octree = physicsPtr->octreeVFEM;
 
+    /*地形*/
+    terrine.build_dem_from_matrix(terrine.terrineXYZ_);
+    double targetBBox[6];
+    terrine.getBoundingBox(targetBBox[0], targetBBox[1], targetBBox[2], targetBBox[3], targetBBox[4], targetBBox[5]);
+    std::vector<Eigen::MatrixXd> demClouds;
+    std::vector<int> depths;
+    terrine.getDemClouds(demClouds, depths);
+    for(int i=0; i<demClouds.size(); i++){
+        if(demClouds[i].size()>0) {
+            if(rank==root) gridPtr->log(spdlog::level::info, "生成地形:demClouds[{}] PtNum:{}, Depth:{}, divide...", i, demClouds[i].cols(), depths[i]);
+            octree.subdividePoints(demClouds[i].data(), demClouds[i].cols(), depths[i]);
+        }
+    }
+    // octree.subdivideWithMetralFunc(terrine.maxDepth_, terrine.minDepth_, 0.01, targetBBox, 6, terrine);/*terrine 有operator(x,y,z)*/
+    /*异常体, 若当前是反演，不需要剖分异常体区域，只需要剖分反演区域*/
+    AnomalyType divideType = argv_runINV ? AnomalyType::InvRegion : AnomalyType::Anomaly;
+    for(auto anomoly : gridPtr->anomalies_){
+        if(anomoly.type_ != divideType) continue;/*若不是当前需要剖分的类型，跳过*/
+        octree.subdivideWithMetralFunc(anomoly.maxDepth_, anomoly.minDepth_, 0.01, 
+                                    anomoly.range_.data(), anomoly.range_.size(), anomoly, anomoly.maxInnerDepth_);
+        if(rank==root) gridPtr->log(spdlog::level::info, "生成异常体: anomoly BBox: {}, Depth:[{},{}], divide...",anomoly.range_, anomoly.minDepth_,anomoly.maxDepth_);
+    }   
+    
+    /*测点*/
+    for (auto sureyPtr : sureyPtrs){
+        SourceType sourceType = sureyPtr->sourcePtr_->getType();
+        if (sourceType != SourceType::AEM_LOOP && sourceType != SourceType::AEM_Dipole){
+            std::shared_ptr<Source> sourcePtr = sureyPtr->sourcePtr_->clonePtr();
+            int receDepth = gridPtr->getNearDepth(sureyPtr->receivers_.resolution_);
+            if(rank==root) gridPtr->log(spdlog::level::info, "加密测点: receivers PtNum:{}, Depth:{}, resolution:{:.2f}, divide...", sureyPtr->receivers_.rec_pos_.cols(), receDepth, sureyPtr->receivers_.resolution_);
+            octree.subdividePoints(sureyPtr->receivers_.rec_pos_.data(), sureyPtr->receivers_.rec_pos_.cols(), receDepth);
+        }
+    }
+
+    octree.subdivideByECcheck(1e-2, gridPtr->grid_maxDepth_, gridPtr->grid_minDepth_);
+    octree.subdivideBalanced();
+
+    if(rank==root) gridPtr->log(spdlog::level::info, "设置单元材质: set material...");
+    octree.setMetrialWithFunc(
+        std::function<double(double,double,double)>(
+        [&gridPtr](double x,double y,double z){ 
+            return gridPtr->getMaterial(x,y,z); 
+        }
+    ));
+    octree.updateIndex();
+}
 
 template <GeophysicsInversion::InversionScalar Scalar>
-void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics, VFEMinfo& vfemInfo){
+void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics, VFEMinfo& vfemInfo, std::shared_ptr<Survey>& sureyPtr){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     std::shared_ptr<Grid> gridPtr = vfemInfo.grid_;
-    std::shared_ptr<Survey> sureyPtr = vfemInfo.survey_;
     std::shared_ptr<Source> sourcePtr = sureyPtr->sourcePtr_->clonePtr();
 
     /*频率*/
@@ -130,11 +132,29 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics, VFEMinfo& vf
     // octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max
 }
 
+bool getWFEMEP(std::shared_ptr<PhysicsFDEM<double>>& physicsPtr, VFEMinfo& vfemInfo, std::shared_ptr<Survey>& sureyPtr, const bool& logEn=false){
+    std::shared_ptr<Source> sourcePtr = sureyPtr->sourcePtr_->clonePtr();
+    std::shared_ptr<WFEMSource> wfemPtr = std::dynamic_pointer_cast<WFEMSource>(sourcePtr);
+    std::string WFEM_Ep_OFilename_ = wfemPtr->getWFEM_Ep_OFilename();
+    std::string WFEM_EP_IFilename_ = wfemPtr->getWFEM_Ep_IFilename();
+    std::vector<double> freqs = wfemPtr->getFrequencies();
+    if(logEn) vfemInfo.log(spdlog::level::info, "(CSEM)写入 棱边信息到:{}", WFEM_Ep_OFilename_);
+    physicsPtr->octreeVFEM.write_PrimaryField_WFEM(WFEM_Ep_OFilename_);
+    if(logEn) vfemInfo.log(spdlog::level::info, "(CSEM)读取 棱边信息到:{}", WFEM_EP_IFilename_);
+    bool ifsuccess = physicsPtr->octreeVFEM.read_PrimaryField_WFEM(physicsPtr->octreeVFEM.matPrimaryFieldWFEM, physicsPtr->octreeVFEM.matSecondaryFieldWFEM, WFEM_EP_IFilename_);
+    if (!ifsuccess) {
+        if(logEn) vfemInfo.log(spdlog::level::err, "读取WFEM棱边信息失败, 请检查文件路径:{}", WFEM_EP_IFilename_);
+        if(logEn) vfemInfo.log(spdlog::level::err, "需要读取的棱边数量：{}, 频率:{},", physicsPtr->octreeVFEM.totalIndexEdgeNum, freqs);
+    }else{
+        if(logEn) vfemInfo.log(spdlog::level::info, "WFEM棱边信息读取成功");
+    }
+    return ifsuccess;
+}
+
 template <GeophysicsInversion::InversionScalar Scalar>
-void setAEMsurvey(std::shared_ptr<PhysicsFDEM<Scalar>> physics, VFEMinfo& vfemInfo){
+void setAEMsurvey(std::shared_ptr<PhysicsFDEM<Scalar>> physics, VFEMinfo& vfemInfo, std::shared_ptr<Survey>& sureyPtr){
     OctreeVFEMmpi& octree = physics->octreeVFEM;
     std::shared_ptr<Grid> gridPtr = vfemInfo.grid_;
-    std::shared_ptr<Survey> sureyPtr = vfemInfo.survey_;
     std::shared_ptr<Source> sourcePtr = sureyPtr->sourcePtr_->clonePtr();
     std::shared_ptr<AEMDipole> aemSourcePtr = std::dynamic_pointer_cast<AEMDipole>(sourcePtr);
 
@@ -183,89 +203,69 @@ void setAEMsurvey(std::shared_ptr<PhysicsFDEM<Scalar>> physics, VFEMinfo& vfemIn
     vfemInfo.log(spdlog::level::info, "AEM_survey, freqs:{}, nPts:{}", multi_freqsForEachSource.transpose(), nPt);
 }
 
-
-
-bool getWFEMEP(std::shared_ptr<PhysicsFDEM<double>>& physicsPtr, VFEMinfo& vfemInfo){
-    std::shared_ptr<Source> sourcePtr = vfemInfo.survey_->sourcePtr_->clonePtr();
-    std::shared_ptr<WFEMSource> wfemPtr = std::dynamic_pointer_cast<WFEMSource>(sourcePtr);
-    std::string WFEM_Ep_OFilename_ = wfemPtr->getWFEM_Ep_OFilename();
-    std::string WFEM_EP_IFilename_ = wfemPtr->getWFEM_Ep_IFilename();
-    std::vector<double> freqs = wfemPtr->getFrequencies();
-    vfemInfo.log(spdlog::level::info, "(CSEM)写入 棱边信息到:{}", WFEM_Ep_OFilename_);
-    physicsPtr->octreeVFEM.write_PrimaryField_WFEM(WFEM_Ep_OFilename_);
-    vfemInfo.log(spdlog::level::info, "(CSEM)读取 棱边信息到:{}", WFEM_EP_IFilename_);
-    bool ifsuccess = physicsPtr->octreeVFEM.read_PrimaryField_WFEM(physicsPtr->octreeVFEM.matPrimaryFieldWFEM, physicsPtr->octreeVFEM.matSecondaryFieldWFEM, WFEM_EP_IFilename_);
-    if (!ifsuccess) {
-        vfemInfo.log(spdlog::level::err, "读取WFEM棱边信息失败, 请检查文件路径:{}", WFEM_EP_IFilename_);
-        vfemInfo.log(spdlog::level::err, "需要读取的棱边数量：{}, 频率:{},", physicsPtr->octreeVFEM.totalIndexEdgeNum, freqs);
-    }else{
-        vfemInfo.log(spdlog::level::info, "WFEM棱边信息读取成功");
-    }
-    return ifsuccess;
-}
-
 void hostSimulation(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& physicsPtr, const int rank, const int& size, const int& root, MPI_Comm& mpiComm){
     vfemInfo.log(spdlog::level::info, "========================================");
     vfemInfo.log(spdlog::level::info, "==========!!!   Forward   !!!===========");
     vfemInfo.log(spdlog::level::info, "========================================");
-    std::shared_ptr<Survey> sureyPtr = vfemInfo.survey_;
-    std::shared_ptr<Source> sourcePtr = sureyPtr->sourcePtr_->clonePtr();
     OctreeVFEMmpi& octree = physicsPtr->octreeVFEM;
-
-    SourceType sourceType = sourcePtr->getType();
     int cells = octree.totalLeafCellPtr.size(), edges = octree.totalIndexEdgeNum;
-    std::string baseInfo = "cell"+std::to_string(cells)+"_edge"+std::to_string(edges);
+    std::string baseInfo = "_C"+std::to_string(cells)+"_E"+std::to_string(edges);
     std::filesystem::path mumpsPath(vfemInfo.mumps_saveDir);
-    std::string mumps_saveDir = (mumpsPath/baseInfo).string();
-    std::string mumps_savePrefix = vfemInfo.mumps_savePrefix;
-    std::string outObsDataFile = sureyPtr->obsData_Filename_;
-    std::vector<double> freqs = sourcePtr->getFrequencies();
-    if (sourceType == SourceType::AEM_LOOP || sourceType == SourceType::AEM_Dipole) {
-        vfemInfo.log(spdlog::level::info, "设置  AEM 测点信息到物理求解器...");
-        setAEMsurvey(physicsPtr, vfemInfo);
-        vfemInfo.log(spdlog::level::info, "AEM同步 观测系统 到全部节点...");
-        physicsPtr->octreeVFEM.gatherSimulationInfo();
-        vfemInfo.log(spdlog::level::info, "AEM同步 模型信息 到全部节点...");
-        physicsPtr->octreeVFEM.gatherModelInfo();
-        physicsPtr->octreeVFEM.simulation_AEM(mpiComm, mumps_saveDir, mumps_savePrefix);
-        physicsPtr->octreeVFEM.saveObsData(outObsDataFile);
-    }else{
-        std::shared_ptr<WFEMSource> wfemPtr = std::dynamic_pointer_cast<WFEMSource>(sourcePtr);
-        std::string WFEM_Ep_OFilename_ = wfemPtr->getWFEM_Ep_OFilename();
-        std::string WFEM_EP_IFilename_ = wfemPtr->getWFEM_Ep_IFilename();
-        vfemInfo.log(spdlog::level::info, "设置 WFEM 测点信息到物理求解器...");
-        setWFEMReceivers(physicsPtr,vfemInfo);
-        vfemInfo.log(spdlog::level::info, "同步 模型信息 到全部节点...");
-        physicsPtr->octreeVFEM.gatherModelInfo();
-        if (getWFEMEP(physicsPtr, vfemInfo)) {
-            vfemInfo.log(spdlog::level::info, "WFEM棱边信息读取成功, 开始正演(simulation_WFEM)...");
-            vfemInfo.log(spdlog::level::info, "mumps缓存目录:{},前缀{}",mumps_saveDir,mumps_savePrefix);
-            physicsPtr->octreeVFEM.simulation_WFEM(mpiComm, mumps_saveDir, mumps_savePrefix);
 
-            vfemInfo.log(spdlog::level::info, "写入仿真数据到:{}...", outObsDataFile);
-            physicsPtr->octreeVFEM.write_yPreds_WFEM(outObsDataFile);
-
-            vfemInfo.log(spdlog::level::info, "(测试,无意义)读取仿真数据:{}...", outObsDataFile);
-            physicsPtr->octreeVFEM.read_yObs_WFEM(physicsPtr->octreeVFEM.yObs, outObsDataFile);
-            vfemInfo.log(spdlog::level::info, "(测试,无意义)仿真数据读取成功.退出...");
+    /*遍历每一个survey,进行正演*/
+    for(int sid=0; sid<vfemInfo.surveys_.size(); sid++){
+        auto sureyPtr = vfemInfo.surveys_[sid];
+        std::string surveyInfo = "survey"+std::to_string(sid);
+        std::string mumps_saveDir = (mumpsPath/(surveyInfo+baseInfo)).string();
+        std::string mumps_savePrefix = vfemInfo.mumps_savePrefix;
+        std::string outObsDataFile = sureyPtr->obsData_Filename_;
+        std::shared_ptr<Source> sourcePtr = sureyPtr->sourcePtr_->clonePtr();
+        SourceType sourceType = sourcePtr->getType();
+        if (sourceType == SourceType::AEM_LOOP || sourceType == SourceType::AEM_Dipole) {
+            vfemInfo.log(spdlog::level::info, "设置  AEM 测点信息到物理求解器...");
+            setAEMsurvey(physicsPtr, vfemInfo, sureyPtr);
+            vfemInfo.log(spdlog::level::info, "AEM同步 观测系统 到全部节点...");
+            physicsPtr->octreeVFEM.gatherSimulationInfo();
+            vfemInfo.log(spdlog::level::info, "AEM同步 模型信息 到全部节点...");
+            physicsPtr->octreeVFEM.gatherModelInfo();
+            vfemInfo.log(spdlog::level::info, "AEM仿真开始, 数据写入 {}...", outObsDataFile);
+            physicsPtr->octreeVFEM.simulation_AEM(mpiComm, mumps_saveDir, mumps_savePrefix);
+            vfemInfo.log(spdlog::level::info, "AEM仿真结束, 数据写入 {}...", outObsDataFile);
+            physicsPtr->octreeVFEM.saveObsData(outObsDataFile);
+            vfemInfo.log(spdlog::level::info, "AEM仿真数据写入成功.退出...");
+        }else{
+            std::shared_ptr<WFEMSource> wfemPtr = std::dynamic_pointer_cast<WFEMSource>(sourcePtr);
+            std::string WFEM_Ep_OFilename_ = wfemPtr->getWFEM_Ep_OFilename();
+            std::string WFEM_EP_IFilename_ = wfemPtr->getWFEM_Ep_IFilename();
+            vfemInfo.log(spdlog::level::info, "设置 WFEM 测点信息到物理求解器...");
+            setWFEMReceivers(physicsPtr,vfemInfo, sureyPtr);
+            vfemInfo.log(spdlog::level::info, "同步 模型信息 到全部节点...");
+            physicsPtr->octreeVFEM.gatherModelInfo();
+            if (getWFEMEP(physicsPtr, vfemInfo, sureyPtr)) {
+                vfemInfo.log(spdlog::level::info, "WFEM棱边信息读取成功, 开始正演(simulation_WFEM)...");
+                vfemInfo.log(spdlog::level::info, "mumps缓存目录:{},前缀{}",mumps_saveDir,mumps_savePrefix);
+                vfemInfo.log(spdlog::level::info, "开始仿真, 写入数据到:{}...", outObsDataFile);
+                physicsPtr->octreeVFEM.simulation_WFEM(mpiComm, mumps_saveDir, mumps_savePrefix);
+                vfemInfo.log(spdlog::level::info, "写入仿真数据到:{}...", outObsDataFile);
+                physicsPtr->octreeVFEM.write_yPreds_WFEM(outObsDataFile);
+                vfemInfo.log(spdlog::level::info, "WFEM仿真数据写入成功.退出...");
+            }
         }
-    }
+    }//for sureyPtr
 }
+
 
 void hostInversion(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& physicsPtr, const int rank, const int& size, const int& root, MPI_Comm& mpiComm){
     vfemInfo.log(spdlog::level::info, "========================================");
     vfemInfo.log(spdlog::level::info, "=========!!!   Inversion   !!!==========");
     vfemInfo.log(spdlog::level::info, "========================================");
     /*获取一些基本的信息*/
-    std::shared_ptr<Survey> sureyPtr = vfemInfo.survey_;
     std::shared_ptr<Grid> gridPtr = vfemInfo.grid_;
-    std::shared_ptr<Source> sourcePtr = sureyPtr->sourcePtr_->clonePtr();
     OctreeVFEMmpi& octree = physicsPtr->octreeVFEM;
-    SourceType sourceType = sourcePtr->getType();
     std::string mumps_saveDir = vfemInfo.mumps_saveDir;
     std::string mumps_savePrefix = vfemInfo.mumps_savePrefix;
-    std::string loadObsDataFile = sureyPtr->obsData_Filename_;
-    std::vector<double> freqs = sourcePtr->getFrequencies();
+    std::vector<std::shared_ptr<Survey>> surveys = vfemInfo.surveys_;
+
 
     /*设置正则化算法*/
     auto smoothRegPtr = std::make_shared<RegularizationFDEM<double>>();
@@ -277,63 +277,93 @@ void hostInversion(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& phy
     GeophysicsInversion::GaussNewtonInverter<double> geo_inversion(physicsPtr, smoothRegPtr);
     geo_inversion.set_logger(vfemInfo.getLogger());
 
+    /*配置参数*/
+    GeophysicsInversion::InversionConfig<double> config;
+    auto configPtr = std::make_shared<GeophysicsInversion::InversionConfig<double>>();
+
     //读取数据
-    vfemInfo.log(spdlog::level::info, "读取反演数据:{}...", sureyPtr->obsData_Filename_);
-    /*CSEM 获取正反演的一次场*/
-    if (sourceType != SourceType::AEM_LOOP && sourceType != SourceType::AEM_Dipole) { //CSEM
-        physicsPtr->octreeVFEM.read_yObs_WFEM(physicsPtr->octreeVFEM.yObs, sureyPtr->obsData_Filename_);//读取一些信息
-        vfemInfo.log(spdlog::level::info, "读取观测数据成功..");
-        if (!getWFEMEP(physicsPtr, vfemInfo)) return;
-    }else{//AEM
-        physicsPtr->octreeVFEM.readObsData(sureyPtr->obsData_Filename_);
-        vfemInfo.log(spdlog::level::info, "读取观测数据成功..");
-        double AirEC=1e-6;
-        if (sourceType == SourceType::AEM_LOOP) AirEC = std::dynamic_pointer_cast<AEMLoop>(sourcePtr)->getAirEC();
-        if (sourceType == SourceType::AEM_Dipole) AirEC = std::dynamic_pointer_cast<AEMDipole>(sourcePtr)->getAirEC();
-        vfemInfo.log(spdlog::level::info, "(AEM)AirEC:{:.2e}, IE积分区域:[{}~{},{}~{}, {}~{}]", AirEC, sureyPtr->AEM_IEArea[0], sureyPtr->AEM_IEArea[1], sureyPtr->AEM_IEArea[2], sureyPtr->AEM_IEArea[3], sureyPtr->AEM_IEArea[4], sureyPtr->AEM_IEArea[5]);
-        physicsPtr->octreeVFEM.setIntegralRangeForMultiPoint(sureyPtr->AEM_IEArea[0], sureyPtr->AEM_IEArea[1], sureyPtr->AEM_IEArea[2], sureyPtr->AEM_IEArea[3], sureyPtr->AEM_IEArea[4], sureyPtr->AEM_IEArea[5]);
-        physicsPtr->octreeVFEM.setBackgroundEC_Green(AirEC);
-        physicsPtr->octreeVFEM.gatherSimulationInfo();
+    
+    std::vector<Eigen::VectorXcd> yObsVec;
+    std::vector<double> WyRatios;
+    Eigen::VectorXcd yObsTemp;
+    int configDataSize = 0;
+    for (int sid = 0; sid < surveys.size(); sid++) {
+        auto surveyPtr = surveys[sid];
+        vfemInfo.log(spdlog::level::info, "读取反演数据:{}...", surveyPtr->obsData_Filename_);
+        WyRatios.push_back(1.0/surveyPtr->WyRatio);
+        SourceType sourceType = surveyPtr->sourcePtr_->getType();
+        if (sourceType != SourceType::AEM_LOOP && sourceType != SourceType::AEM_Dipole) { //CSEM
+            physicsPtr->octreeVFEM.read_yObs_WFEM(yObsTemp, surveyPtr->obsData_Filename_);//读取一些信息
+            yObsVec.push_back(yObsTemp);
+            configDataSize += yObsTemp.size();
+            vfemInfo.log(spdlog::level::info, "读取观测数据成功, size:{}, filename:{}", yObsTemp.size(), surveyPtr->obsData_Filename_);
+            if (!getWFEMEP(physicsPtr, vfemInfo, surveyPtr, true)) return;
+        }else{
+            physicsPtr->octreeVFEM.readObsData(surveyPtr->obsData_Filename_);
+            yObsTemp = physicsPtr->octreeVFEM.yObs;
+            yObsVec.push_back(yObsTemp);
+            configDataSize += yObsTemp.size();
+            vfemInfo.log(spdlog::level::info, "读取观测数据成功, size:{}, filename:{}", yObsTemp.size(), surveyPtr->obsData_Filename_);
+            /*如果多次出现AEM, 会覆盖*/
+            double AirEC=1e-6;
+            if (sourceType == SourceType::AEM_LOOP) AirEC = std::dynamic_pointer_cast<AEMLoop>(surveyPtr->sourcePtr_)->getAirEC();
+            if (sourceType == SourceType::AEM_Dipole) AirEC = std::dynamic_pointer_cast<AEMDipole>(surveyPtr->sourcePtr_)->getAirEC();
+            vfemInfo.log(spdlog::level::info, "(AEM)AirEC:{:.2e}, IE积分区域:[{}~{},{}~{}, {}~{}]", AirEC, surveyPtr->AEM_IEArea[0], surveyPtr->AEM_IEArea[1], surveyPtr->AEM_IEArea[2], surveyPtr->AEM_IEArea[3], surveyPtr->AEM_IEArea[4], surveyPtr->AEM_IEArea[5]);
+            physicsPtr->octreeVFEM.setIntegralRangeForMultiPoint(surveyPtr->AEM_IEArea[0], surveyPtr->AEM_IEArea[1], surveyPtr->AEM_IEArea[2], surveyPtr->AEM_IEArea[3], surveyPtr->AEM_IEArea[4], surveyPtr->AEM_IEArea[5]);
+            physicsPtr->octreeVFEM.setBackgroundEC_Green(AirEC);
+            physicsPtr->octreeVFEM.gatherSimulationInfo();
+        }
     }
+    /*设置观测数据, y1.r, y1.i, y2.r, y2.i,....*/
+    configPtr->observations.resize(configDataSize*2);
+    Eigen::VectorXd WyVecReal(configDataSize*2);
+    Eigen::VectorXcd yobsZ(configDataSize), WyVecZ(configDataSize);
+    int startID=0, dataSize;
+    
+    for (int sid = 0; sid < surveys.size(); sid++) {
+        yobsZ.segment(startID, yObsVec[sid].size()) = yObsVec[sid];
+        WyVecZ.segment(startID, yObsVec[sid].size()) = WyRatios[sid]/yObsVec[sid].array();
+        startID += yObsVec[sid].size();
+    }
+    configPtr->observations.segment(0, configDataSize) = yobsZ.real();
+    configPtr->observations.segment(configDataSize, configDataSize) = yobsZ.imag();
+    WyVecReal.segment(0, configDataSize) = WyVecZ.real();
+    WyVecReal.segment(configDataSize, configDataSize) = WyVecZ.imag();
+    configPtr->observationWeights = WyVecReal.matrix().asDiagonal();
     
     /*设置反演的输出vtk*/
     std::string invVtkFile = gridPtr->grid_Filename_.substr(0, gridPtr->grid_Filename_.find_last_of('.')) + "_inv.vtk";
     strcpy(physicsPtr->octreeVFEM.invVtkFile, invVtkFile.c_str());
     vfemInfo.log(spdlog::level::info, "反演结果输出到:{}...", invVtkFile);
 
+
     /*开始反演*/
     //设置电导率变化范围（）必须首先，初始模型和参考模型会根据这两个值改变
-    physicsPtr->octreeVFEM.setECrange(sureyPtr->invECmax, sureyPtr->invECmin);
-
+    double invECmax=1.0, invECmin=1e-3,invInitEC=0.0;
+    std::vector<double> invInitECVec;
+    for (auto surveyPtr : surveys) {
+        invECmax = surveyPtr->invECmax>invECmax?surveyPtr->invECmax:invECmax;
+        invECmin = surveyPtr->invECmin<invECmin?surveyPtr->invECmin:invECmin;
+        invInitECVec.push_back(surveyPtr->invInitEC);
+        invInitEC += surveyPtr->invInitEC;
+    }
+    invInitEC /= invInitECVec.size();
+    physicsPtr->octreeVFEM.setECrange(invECmax, invECmin);
+    vfemInfo.log(spdlog::level::info, "反演电导率范围:[{:.2e}~{:.2e}], 初始电导率:{:.2e}", invECmin, invECmax, invInitEC);
     
     Eigen::MatrixXcd XRef, XInit;
     Eigen::VectorXcd XReal, XOut;
     Eigen::VectorXd logXinit, logXref;
-    XRef  = sureyPtr->invInitEC*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置参考模型,
-    XInit = 1.001*sureyPtr->invInitEC*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
-    
-    //设置参考模型 给物理场模块(似乎已经没用了)
-    physicsPtr->octreeVFEM.setRefModel(XRef);
-    physicsPtr->octreeVFEM.setInvInitModel(XInit);
-
-    /*设置重建数据*/
-    physicsPtr->octreeVFEM.setObsDataFilename(sureyPtr->recData_Filename_);
-
-    /*设置反演参数*/
+    XRef  = invInitEC*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置参考模型,
+    XInit = 1.001*invInitEC*Eigen::MatrixXcd::Ones(physicsPtr->octreeVFEM.modelSize, 1); //设置初始模型
     logXinit = physicsPtr->octreeVFEM.EC2lnEC(XInit).real(); //这是反演中使用的模型
     logXref = physicsPtr->octreeVFEM.EC2lnEC(XRef).real(); //这是反演中使用的模型
     double configModSize = physicsPtr->octreeVFEM.modelSize;// 辅助变量
-    double configDataSize = physicsPtr->octreeVFEM.yObs.size();// 辅助变量
-    GeophysicsInversion::InversionConfig<double> config;
-    auto configPtr = std::make_shared<GeophysicsInversion::InversionConfig<double>>();
-    configPtr->observations.resize(configDataSize*2);
-    configPtr->observations.segment(0, configDataSize) = physicsPtr->octreeVFEM.yObs.real();
-    configPtr->observations.segment(configDataSize, configDataSize) = physicsPtr->octreeVFEM.yObs.imag();
-    configPtr->initialModel.resize(configModSize);
     configPtr->initialModel = logXinit;
-        /*wait modified 还没有加噪声，就设置的0.01的方差*/
-    double Wy_invertRatio = 1.0/sureyPtr->WyRatio;
-    configPtr->observationWeights = (Wy_invertRatio/configPtr->observations.array()).matrix().asDiagonal();
+    
+    /*设置重建数据*/
+    // physicsPtr->octreeVFEM.setObsDataFilename(sureyPtr->recData_Filename_);
+
 
     /*参考模型，正则化因子*/
     configPtr->modelRefs.push_back(logXref);
@@ -350,16 +380,16 @@ void hostInversion(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& phy
     vfemInfo.log(spdlog::level::info, "反演结束...");
 }
 
+
 int main (int argc, char *argv[]) {
-    // 初始化 MPI
-    int rank, size;
+    int rank, size,root = 0;/*初始化 MPI*/
     MPI_Comm mpiComm = MPI_COMM_WORLD;
     MPI_Init(&argc, &argv);
     MPI_Comm_rank(mpiComm, &rank);
     MPI_Comm_size(mpiComm, &size);
-    int root = 0;
-    std::string loadJson = "Default___";
+
     /*解析输入参数是正演还是反演*/
+    std::string loadJson = "Default___";
     bool argv_runINV =false;//是否进行反演
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--inv" || std::string(argv[i]) == "--INV" 
@@ -370,82 +400,99 @@ int main (int argc, char *argv[]) {
         }
     }
 
+    /*获取json路径*/
     char chPtr[1024];
     if(rank==0){
-        if(loadJson=="Default___") loadJson = genDefaultVFEMinfo("./workspace/joint");
+        if(loadJson=="Default___") loadJson = genDefaultJointInfo("./workspace/joint");
         strcpy(chPtr, loadJson.c_str());
         MPI_Bcast(chPtr, 1024, MPI_CHAR, 0, mpiComm);//广播路径
     }else{
         MPI_Bcast(chPtr, 1024, MPI_CHAR, 0, mpiComm);//广播路径
         loadJson = std::string(chPtr);
     }
+
+    /*读取json*/
     nlohmann::json j;
     std::ifstream i(loadJson);
     i >> j;
     i.close();
     VFEMinfo vfemInfo = j;
     vfemInfo.initLogger();
-    auto logger = vfemInfo.getLogger();
-
+    if(rank==root) vfemInfo.logInfomation();
     std::shared_ptr<Grid> gridPtr = vfemInfo.grid_;
-    std::shared_ptr<Survey> sureyPtr = vfemInfo.survey_;
-    std::shared_ptr<Source> sourcePtr = sureyPtr->sourcePtr_->clonePtr();
+    std::vector<std::shared_ptr<Survey>> surveyPtrs = vfemInfo.surveys_;
+    std::vector<int> surveyWorkType;
 
-    SourceType sourceType = sourcePtr->getType();
-    int worktype=1;// 0：AEM，1：WFEM
-    if (sourceType == SourceType::AEM_LOOP || sourceType == SourceType::AEM_Dipole) worktype = 0;
-    if(rank==root) logger->log(spdlog::level::info, "源工作方式：{}, 工作模式：{}", Source::getTypeName(sourceType), worktype==0?"AEM":"WFEM");
-
+    for(int i=0;i<surveyPtrs.size();i++){
+        auto surveyPtr = surveyPtrs[i];
+        SourceType sourceType = surveyPtr->sourcePtr_->getType();
+        if (sourceType == SourceType::AEM_LOOP || sourceType == SourceType::AEM_Dipole) {
+            surveyWorkType.push_back(0);
+        }else{surveyWorkType.push_back(1);}
+        if(rank==root) vfemInfo.log(spdlog::level::info, "survey[{}], 源工作方式：{}, 工作模式：{}", i, Source::getTypeName(sourceType), surveyWorkType[i]==0?"AEM":"WFEM");
+    }
+    
     /*grid*/
-    double halfXYZ = 3.0*std::pow(2,10);
     vec3 halfSize(gridPtr->grid_halfSize_(0), gridPtr->grid_halfSize_(1), gridPtr->grid_halfSize_(2));
     vec3 center(gridPtr->grid_origin_(0), gridPtr->grid_origin_(1), gridPtr->grid_origin_(2));
     auto physicsPtr = std::make_shared<PhysicsFDEM<double>>(center, 1e-6, halfSize, gridPtr->grid_maxDepth_, gridPtr->grid_minDepth_);
     physicsPtr->set_logger(vfemInfo.getLogger());
-    physicsPtr->octreeVFEM.logger = logger;
+    physicsPtr->octreeVFEM.logger = vfemInfo.getLogger();
+    physicsPtr->setMPIComm(mpiComm); /*设置工作模式不在这里，因为可能有多个工作模式，0：AEM，1：WFEM*/
+    int worktype = 20260213;
     physicsPtr->setWorkType(worktype);//设置工作模式，0：AEM，1：WFEM
-    physicsPtr->setMPIComm(mpiComm);
-    
-    /*定义反演区域*/
-    double mayMods[6]={sureyPtr->inv_modRegion_[0], sureyPtr->inv_modRegion_[1], 
-                        sureyPtr->inv_modRegion_[2], sureyPtr->inv_modRegion_[3], 
-                        sureyPtr->inv_modRegion_[4], sureyPtr->inv_modRegion_[5]};
+
+    // /*定义反演区域*/
+    double mayMods[6]={0,0,0,0,0,0};
+    for (int i=0;i<surveyPtrs.size();i++){
+        auto sureyPtr = surveyPtrs[i];
+        if(sureyPtr->inv_modRegion_[0]<mayMods[0]) mayMods[0] = sureyPtr->inv_modRegion_[0];
+        if(sureyPtr->inv_modRegion_[1]>mayMods[1])  mayMods[1] = sureyPtr->inv_modRegion_[1];
+        if(sureyPtr->inv_modRegion_[2]<mayMods[2])  mayMods[2] = sureyPtr->inv_modRegion_[2];
+        if(sureyPtr->inv_modRegion_[3]>mayMods[3])  mayMods[3] = sureyPtr->inv_modRegion_[3];
+        if(sureyPtr->inv_modRegion_[4]<mayMods[4])  mayMods[4] = sureyPtr->inv_modRegion_[4];
+        if(sureyPtr->inv_modRegion_[5]>mayMods[5])  mayMods[5] = sureyPtr->inv_modRegion_[5];
+    }
+    if(rank==root) vfemInfo.log(spdlog::level::info, "反演区域：[{:.1f}~{:.1f}, {:.1f}~{:.1f}, {:.1f}~{:.1f}]", mayMods[0], mayMods[1], mayMods[2], mayMods[3], mayMods[4], mayMods[5]);
     auto isCellModel = [&mayMods](double x, double y, double z) -> bool {
         if(x>mayMods[0] && x<mayMods[1] && y>mayMods[2] && y<mayMods[3] && z>mayMods[4] && z<mayMods[5]) return true;
         return false;
     };
 
     /*生成网格*/
-    if(rank==root)logger->log(spdlog::level::info, "生成网格...");
-    genGrid(gridPtr, sureyPtr, physicsPtr, argv_runINV, rank, size, root);
+    if(rank==root) vfemInfo.log(spdlog::level::info, "生成网格...");
+    genGrid(gridPtr, surveyPtrs, physicsPtr, argv_runINV, rank, size, root);
     if (rank == root) { // output octree
         physicsPtr->octreeVFEM.toVTKFile(gridPtr->grid_Filename_.c_str());
-        logger->log(spdlog::level::info, "outGrid is:{}", gridPtr->grid_Filename_);
+        vfemInfo.log(spdlog::level::info, "outGrid is:{}", gridPtr->grid_Filename_);
     }//endif
 
-    /*从网格信息中获取MUMPS的一些信息*/
+    // /*从网格信息中获取MUMPS的一些信息*/
     int cells = physicsPtr->octreeVFEM.totalLeafCellPtr.size(), edges = physicsPtr->octreeVFEM.totalIndexEdgeNum;
-    std::string baseInfo = "MUMPS_cell_"+std::to_string(cells)+"_edge_"+std::to_string(edges);
+    std::string baseInfo = "MUMPS_" + std::to_string(size)+"_C_"+std::to_string(cells)+"_E_"+std::to_string(edges);
     std::filesystem::path mumpsPath(vfemInfo.mumps_saveDir);
     std::string mumps_saveDir = (mumpsPath/baseInfo).string();
     std::string mumps_prefix = vfemInfo.mumps_savePrefix;
     physicsPtr->setMUMPSPath(mumps_saveDir, mumps_prefix);
 
-    /*设置模型参数矢量*/
+    // /*设置模型参数矢量*/
     physicsPtr->octreeVFEM.updateMaterialsFromCells(isCellModel);//设置模型参数矢量
-    if (rank==root) logger->log(spdlog::level::info, "从网格中更新模型参数到矢量..., size:{}", physicsPtr->octreeVFEM.modelSize);
+    if (rank==root) vfemInfo.log(spdlog::level::info, "从网格中更新模型参数到矢量..., size:{}", physicsPtr->octreeVFEM.modelSize);
 
-    /*开始工作*/
-    if (rank!=root) localWork(vfemInfo, physicsPtr, rank, size, root, mpiComm);
-    else if (!argv_runINV){
+
+    /*分工*/
+    if (rank!=root) {
+        localWork(vfemInfo, physicsPtr, rank, size, root, mpiComm);
+    }else if (!argv_runINV){
         hostSimulation(vfemInfo, physicsPtr, rank, size, root, mpiComm);
     }else{
+        // hostSimulation(vfemInfo, physicsPtr, rank, size, root, mpiComm);
         hostInversion(vfemInfo, physicsPtr, rank, size, root, mpiComm);
     }
-
     int task=-1;
     if (rank==root) MPI_Bcast(&task, 1, MPI_INT, root, mpiComm);
     if (rank==1) vfemInfo.log(spdlog::level::info, "rank[{}], finished!", rank);
     MPI_Finalize();
+    if (rank==root) vfemInfo.log(spdlog::level::info, "finished!");
     return 0;
 }

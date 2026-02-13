@@ -107,7 +107,7 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
     log(spdlog::level::info, "gatherModelInfo...");
     octreeVFEM.gatherModelInfo();//更新模型参数到全部节点
     log(spdlog::level::info, "simulation for yPred...");
-
+    Eigen::VectorXcd yPredsComplex_AEM, yPredsComplex_WFEM;
     switch (workType){
         case 0:
             octreeVFEM.simulation_AEM(comm_, mumps_dir_, mumps_prefix_);
@@ -116,6 +116,15 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
         case 1:
             octreeVFEM.simulation_WFEM(comm_, mumps_dir_, mumps_prefix_);
             octreeVFEM.getYpredWFEM(yPredsComplex);
+            break;
+        case 20260213:/*一个AEM, 一个WFEM*/
+            octreeVFEM.simulation_AEM(comm_,  "AEM"+mumps_dir_, mumps_prefix_);
+            octreeVFEM.getYpred_AEM(yPredsComplex_AEM);
+            octreeVFEM.simulation_WFEM(comm_, "WFEM"+mumps_dir_, mumps_prefix_);
+            octreeVFEM.getYpredWFEM(yPredsComplex_WFEM);
+            yPredsComplex.resize(yPredsComplex_AEM.size()+yPredsComplex_WFEM.size());
+            yPredsComplex.segment(0, yPredsComplex_AEM.size()) = yPredsComplex_AEM;
+            yPredsComplex.segment(yPredsComplex_AEM.size(), yPredsComplex_WFEM.size()) = yPredsComplex_WFEM;
             break;
         default:
             log(spdlog::level::err, "workType is not defined! is {}, did you call PhysicsFDEM.setWorkType() before call a simulation?", workType);
@@ -136,6 +145,7 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
     int yObsSize,modelSize;
     Eigen::MatrixXcd matJacobiComplex;/*计算场值*/
     Eigen::MatrixXcd matJacobi_FEM, matJacobi_IE;
+    Eigen::MatrixXcd jAEM,jWFEM;
     switch (workType){
         case 0:/*AEM*/
             octreeVFEM.genJacobi_AEM(comm_, mumps_dir_, mumps_prefix_);
@@ -146,9 +156,6 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
             octreeVFEM.getJacobiL_AEM(matJacobi_IE);
             matJacobiComplex = matJacobi_FEM + matJacobi_IE;
             // matJacobiComplex = matJacobi_FEM;
-            log(spdlog::level::info, "check jacobi_FEM.norm:{}...", matJacobi_FEM.norm());
-            log(spdlog::level::info, "check jacobi_IE.norm:{}...", matJacobi_IE.norm());
-            log(spdlog::level::info, "check jacobi.norm:{}...", matJacobiComplex.norm());
             vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
             /*计算雅可比矩阵对数电导率的偏导数*/
             matJacobiComplex.noalias() = matJacobiComplex*vec_EC_partial_lnEC.asDiagonal();
@@ -163,6 +170,22 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
             vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
             /*计算雅可比矩阵对数电导率的偏导数*/
             matJacobiComplex.noalias() = matJacobiComplex*vec_EC_partial_lnEC.asDiagonal();
+            break;
+        case 20260213:/*一个AEM, 一个WFEM*/
+            octreeVFEM.genJacobi_AEM(comm_, "AEM"+mumps_dir_, mumps_prefix_);
+            octreeVFEM.getJacobiE_AEM(matJacobi_FEM);
+            octreeVFEM.getJacobiL_AEM(matJacobi_IE);
+            jAEM = matJacobi_FEM + matJacobi_IE;
+            vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
+            jAEM.noalias() = jAEM*vec_EC_partial_lnEC.asDiagonal();
+            /*WFEM*/
+            octreeVFEM.genJacobi_WFEM(comm_, "WFEM"+mumps_dir_, mumps_prefix_);
+            octreeVFEM.getJacobiWFEM(jWFEM);
+            jWFEM.noalias() = jWFEM*vec_EC_partial_lnEC.asDiagonal();
+            /*合并*/
+            matJacobiComplex.resize(jAEM.rows()+jWFEM.rows(), modelSize);
+            matJacobiComplex.block(0, 0, jAEM.rows(), modelSize) = jAEM;
+            matJacobiComplex.block(jAEM.rows(), 0, jWFEM.rows(), modelSize) = jWFEM;
             break;
         default:
             log(spdlog::level::err, "workType is not defined!");

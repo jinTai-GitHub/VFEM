@@ -23,7 +23,6 @@ void genPlantXYZ(Eigen::MatrixXd &xyz) {
 
 void setDefaultGrid(VFEMinfo &vfemInfo) {
     std::shared_ptr<Grid> gridPtr = vfemInfo.getGrid();
-    std::shared_ptr<Survey> surveyPtr = vfemInfo.getSurvey();
 
     /*设置地形信息*/
     Eigen::MatrixXd terine;
@@ -55,16 +54,42 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
 
 }
 
-void setDefaultSurvey(VFEMinfo &vfemInfo) {
-    std::shared_ptr<Survey> surveyPtr = vfemInfo.getSurvey();
-    std::shared_ptr<Grid> gridPtr = vfemInfo.getGrid();
+void setAEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::shared_ptr<Grid>& gridPtr) {
+    /*receivers*/
+    double xMin = -1500, dx = 300;
+    double yMin = -1500, dy = 300;
+    int nx = 21, ny = 21;
+    Eigen::MatrixXd recs(3,nx*ny);
+    recs.setZero();
+    for (int i = 0; i < nx; i++) {
+        double y = yMin + i*dy;
+        for (int j = 0; j < ny; j++) {
+            double x = xMin + j*dx;
+            recs(0,i*ny+j) = x;
+            recs(1,i*ny+j) = y;
+            recs(2,i*ny+j) = gridPtr->terrine_.getZ(x,y)+0.1-50.0; /*需要 build_dem_from_matrix*/
+        }
+    }
+
+    std::vector<double> freqs = {1000};
+    Eigen::MatrixXd srcLocs(3,1);
+    srcLocs << -10.0, 0, 0;
+    auto AEMDipole_sPtr = std::make_shared<AEMDipole>("AEM_Dipole_001_", freqs, srcLocs);
+    surveyPtr->sourcePtr_ = AEMDipole_sPtr;
+    surveyPtr->receivers_.setFieldType(0,0,0,0,0,1);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
+    surveyPtr->WyRatio = 1e-4;
+    surveyPtr->receivers_.setReceiverLocs(recs);
+    surveyPtr->receivers_.setResolution(10.0);
+    surveyPtr->inv_modRegion_ << -1000, 1000, -1000, 1000, 100, 1000;
+}
+
+void setWFEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::shared_ptr<Grid>& gridPtr) {
     /*receivers*/
     double xMin = -1500, dx = 150;
     double yMin = -1500, dy = 150;
     int nx = 21, ny = 21;
     Eigen::MatrixXd recs(3,nx*ny);
     recs.setZero();
-    bool isAEM = true;
 
     for (int i = 0; i < nx; i++) {
         double y = yMin + i*dy;
@@ -72,51 +97,60 @@ void setDefaultSurvey(VFEMinfo &vfemInfo) {
             double x = xMin + j*dx;
             recs(0,i*ny+j) = x;
             recs(1,i*ny+j) = y;
-            recs(2,i*ny+j) = gridPtr->terrine_.getZ(x,y)+0.1 -50.0*isAEM; /*需要 build_dem_from_matrix*/
+            recs(2,i*ny+j) = gridPtr->terrine_.getZ(x,y)+0.1; /*需要 build_dem_from_matrix*/
         }
     }
+    std::vector<double> freqs = {1};
+    std::filesystem::path dataPath = std::filesystem::path(surveyPtr->dataDir_);
+    std::string WFEM_Ep_OFilename_ = (dataPath/"WFEM_Ep_Edges.csv").string();
+    std::string WFEM_Ep_IFilename_ = (dataPath/"WFEM_Ep_Fields.csv").string();
 
-    if(isAEM){
-        std::vector<double> freqs = {100, 500};
-        Eigen::MatrixXd srcLocs(3,1);
-        srcLocs << -10.0, 0, 0;
-        auto AEMDipole_sPtr = std::make_shared<AEMDipole>("AEM_Dipole_001_test", freqs, srcLocs);
-        surveyPtr->sourcePtr_ = AEMDipole_sPtr;
-        surveyPtr->receivers_.setFieldType(0,0,0,0,0,1);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
-        surveyPtr->WyRatio = 1e-4;
-    }else{
-        std::vector<double> freqs = {1};
-        std::filesystem::path dataPath = std::filesystem::path(surveyPtr->dataDir_);
-        std::string WFEM_Ep_OFilename_ = (dataPath/"WFEM_Ep_Edges.csv").string();
-        std::string WFEM_Ep_IFilename_ = (dataPath/"WFEM_Ep_Fields.csv").string();
-        auto WFEM_sPtr = std::make_shared<WFEMSource>("WFEM_Source_001_test",freqs, WFEM_Ep_OFilename_, WFEM_Ep_IFilename_);
-        surveyPtr->sourcePtr_ = WFEM_sPtr;
-        surveyPtr->receivers_.setFieldType(1,0,0,0,0,0);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
-        surveyPtr->WyRatio = 1e-2;
-    }
+    auto WFEM_sPtr = std::make_shared<WFEMSource>("WFEM_Source_001_", freqs, WFEM_Ep_OFilename_, WFEM_Ep_IFilename_);
+    surveyPtr->sourcePtr_ = WFEM_sPtr;
+    surveyPtr->receivers_.setFieldType(1,0,0,0,0,0);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
+    surveyPtr->WyRatio = 1e-2;
 
     surveyPtr->receivers_.setReceiverLocs(recs);
     surveyPtr->receivers_.setResolution(10.0);
     surveyPtr->inv_modRegion_ << -1000, 1000, -1000, 1000, 100, 1000;
 }
 
-std::string genDefaultVFEMinfo(const std::string& dirName) {
+std::string genDefaultJointInfo(const std::string& dirName) {
     VFEMinfo vfemInfo;
+    std::cout<<"initWorkspace"<<std::endl;
     vfemInfo.initWorkspace(dirName);
+    std::cout<<"initLogger"<<std::endl;
     vfemInfo.initLogger();
-
     auto logger = vfemInfo.getLogger();
+    std::cout<<"SET Grid"<<std::endl;
     setDefaultGrid(vfemInfo);
-    setDefaultSurvey(vfemInfo);
+    std::shared_ptr<Survey> AEMsurvey= std::make_shared<Survey>();
+    std::shared_ptr<Survey> WFEMsurvey = std::make_shared<Survey>();
+    std::shared_ptr<Grid> gridPtr = vfemInfo.getGrid();
+    AEMsurvey->obsData_Filename_ = "AEM001_"+AEMsurvey->obsData_Filename_;
+    AEMsurvey->recData_Filename_ = "AEM001_"+AEMsurvey->recData_Filename_;
+    WFEMsurvey->obsData_Filename_ = "WFEM001_"+WFEMsurvey->obsData_Filename_;
+    WFEMsurvey->recData_Filename_ = "WFEM001_"+WFEMsurvey->recData_Filename_;
+    AEMsurvey->initSurveyPath(vfemInfo.getSurveyPath());
+    WFEMsurvey->initSurveyPath(vfemInfo.getSurveyPath());
+    vfemInfo.surveys_.clear();
+    vfemInfo.surveys_.push_back(AEMsurvey);
+    vfemInfo.surveys_.push_back(WFEMsurvey);
+    setAEMSurvey(vfemInfo, AEMsurvey, gridPtr);
+    setWFEMSurvey(vfemInfo, WFEMsurvey, gridPtr);
+    std::cout<<"Generated jointInfo, surveys_.size() = "<<vfemInfo.surveys_.size()<<std::endl;
     std::filesystem::path testJsonPath = std::filesystem::path(vfemInfo.getWorkSpace());
-    testJsonPath /= "test.json";
+    testJsonPath /= "main.json";
     nlohmann::json j = vfemInfo;
     std::ofstream o(testJsonPath.string()+".tmp");
     o << j.dump(4);
     o.close();
     std::filesystem::rename(testJsonPath.string()+".tmp", testJsonPath.string());
     std::string outString = testJsonPath.string();
+    // vfemInfo.logInfomation();
     return outString;
 }
+
+
 
 #endif /* genDefaultJson_h */
