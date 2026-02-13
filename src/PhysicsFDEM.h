@@ -118,9 +118,9 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
             octreeVFEM.getYpredWFEM(yPredsComplex);
             break;
         case 20260213:/*一个AEM, 一个WFEM*/
-            octreeVFEM.simulation_AEM(comm_,  "AEM"+mumps_dir_, mumps_prefix_);
+            octreeVFEM.simulation_AEM(comm_,  mumps_dir_+"AEM", mumps_prefix_);
             octreeVFEM.getYpred_AEM(yPredsComplex_AEM);
-            octreeVFEM.simulation_WFEM(comm_, "WFEM"+mumps_dir_, mumps_prefix_);
+            octreeVFEM.simulation_WFEM(comm_, mumps_dir_+"WFEM", mumps_prefix_);
             octreeVFEM.getYpredWFEM(yPredsComplex_WFEM);
             yPredsComplex.resize(yPredsComplex_AEM.size()+yPredsComplex_WFEM.size());
             yPredsComplex.segment(0, yPredsComplex_AEM.size()) = yPredsComplex_AEM;
@@ -172,14 +172,14 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
             matJacobiComplex.noalias() = matJacobiComplex*vec_EC_partial_lnEC.asDiagonal();
             break;
         case 20260213:/*一个AEM, 一个WFEM*/
-            octreeVFEM.genJacobi_AEM(comm_, "AEM"+mumps_dir_, mumps_prefix_);
+            octreeVFEM.genJacobi_AEM(comm_, mumps_dir_+"AEM", mumps_prefix_);
             octreeVFEM.getJacobiE_AEM(matJacobi_FEM);
             octreeVFEM.getJacobiL_AEM(matJacobi_IE);
             jAEM = matJacobi_FEM + matJacobi_IE;
             vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
             jAEM.noalias() = jAEM*vec_EC_partial_lnEC.asDiagonal();
             /*WFEM*/
-            octreeVFEM.genJacobi_WFEM(comm_, "WFEM"+mumps_dir_, mumps_prefix_);
+            octreeVFEM.genJacobi_WFEM(comm_, mumps_dir_+"WFEM", mumps_prefix_);
             octreeVFEM.getJacobiWFEM(jWFEM);
             jWFEM.noalias() = jWFEM*vec_EC_partial_lnEC.asDiagonal();
             /*合并*/
