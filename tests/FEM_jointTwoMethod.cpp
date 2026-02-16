@@ -336,6 +336,9 @@ void hostInversion(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& phy
     strcpy(physicsPtr->octreeVFEM.invVtkFile, invVtkFile.c_str());
     vfemInfo.log(spdlog::level::info, "反演结果输出到:{}...", invVtkFile);
 
+    /*设置重建数据*/
+    vfemInfo.log(spdlog::level::info, "重建数据设置(暂时这样)...{}", surveys[0]->recData_Filename_);
+    physicsPtr->octreeVFEM.setObsDataFilename(surveys[0]->recData_Filename_);
 
     /*开始反演*/
     //设置电导率变化范围（）必须首先，初始模型和参考模型会根据这两个值改变
@@ -403,7 +406,7 @@ int main (int argc, char *argv[]) {
     /*获取json路径*/
     char chPtr[1024];
     if(rank==0){
-        if(loadJson=="Default___") loadJson = genDefaultJointInfo("./workspace/joint");
+        if(loadJson=="Default___") loadJson = genDefaultJointInfo("./workspace/AEM");
         strcpy(chPtr, loadJson.c_str());
         MPI_Bcast(chPtr, 1024, MPI_CHAR, 0, mpiComm);//广播路径
     }else{
@@ -423,12 +426,17 @@ int main (int argc, char *argv[]) {
     std::vector<std::shared_ptr<Survey>> surveyPtrs = vfemInfo.surveys_;
     std::vector<int> surveyWorkType;
 
+    bool AEM_enable = false; bool WFEM_enable = false;
     for(int i=0;i<surveyPtrs.size();i++){
         auto surveyPtr = surveyPtrs[i];
         SourceType sourceType = surveyPtr->sourcePtr_->getType();
         if (sourceType == SourceType::AEM_LOOP || sourceType == SourceType::AEM_Dipole) {
             surveyWorkType.push_back(0);
-        }else{surveyWorkType.push_back(1);}
+            AEM_enable = true;
+        }else{
+            surveyWorkType.push_back(1);
+            WFEM_enable = true;
+        }
         if(rank==root) vfemInfo.log(spdlog::level::info, "survey[{}], 源工作方式：{}, 工作模式：{}", i, Source::getTypeName(sourceType), surveyWorkType[i]==0?"AEM":"WFEM");
     }
     
@@ -439,11 +447,21 @@ int main (int argc, char *argv[]) {
     physicsPtr->set_logger(vfemInfo.getLogger());
     physicsPtr->octreeVFEM.logger = vfemInfo.getLogger();
     physicsPtr->setMPIComm(mpiComm); /*设置工作模式不在这里，因为可能有多个工作模式，0：AEM，1：WFEM*/
+
+    
     int worktype = 20260213;
+    if (AEM_enable && WFEM_enable){
+        worktype = 20260213;
+    }else if (AEM_enable){
+        worktype = 0;
+    }else{
+        worktype = 1;
+    }
     physicsPtr->setWorkType(worktype);//设置工作模式，0：AEM，1：WFEM
+    if (rank == root) vfemInfo.log(spdlog::level::info, "工作模式：{}", worktype==20260213?"AEM+WFEM":(worktype==0?"AEM":"WFEM"));
 
     // /*定义反演区域*/
-    double mayMods[6]={0,0,0,0,0,0};
+    double mayMods[6]={1e20,-1e20,1e20,-1e20,1e20,-1e20};
     for (int i=0;i<surveyPtrs.size();i++){
         auto sureyPtr = surveyPtrs[i];
         if(sureyPtr->inv_modRegion_[0]<mayMods[0]) mayMods[0] = sureyPtr->inv_modRegion_[0];

@@ -2268,6 +2268,12 @@ void OctreeVFEMmpi::saveSteps(const std::vector<Eigen::VectorXcd> &xHistory, con
     }else if (methodType==1){
         this->logger->info("Saved inversion steps to: {}, method flag: WFEM method", obsThisStep);
         this->write_yPreds_WFEM(obsThisStep);
+    }else if (methodType==20260213){
+        this->logger->info("Saved inversion steps to: {}, method flag: joint (WFEM and AEM) method", obsThisStep);
+        std::string obsThisStepAEM = obsThisStep + "_AEM.csv";
+        std::string obsThisStepWFEM = obsThisStep + "_WFEM.csv";
+        this->saveObsData(obsThisStepAEM);
+        this->write_yPreds_WFEM(obsThisStepWFEM);
     }else{
         this->logger->error("OctreeVFEMmpi::saveSteps, methodType error! input is {}, but should be 0 or 1", methodType);
         return;

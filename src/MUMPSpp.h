@@ -581,7 +581,7 @@ inline void ParallelMumpsSolver<Scalar>::factorize(const std::string &oocDir, co
 {
     if (my_rank_==0) {
         std::filesystem::path oocDirPath = std::filesystem::path(oocDir);
-        if( mumps_struct_.n >800000 || mumps_struct_.nnz > 10000000){
+        if( mumps_struct_.n >500000 || mumps_struct_.nnz > 10000000){
             this->icntl[22] = 1; // Out-of-core factorization and solve phases.
             if (!std::filesystem::exists(oocDirPath)) std::filesystem::create_directories(oocDirPath);
             strcpy(mumps_struct_.ooc_tmpdir, oocDirPath.string().c_str());

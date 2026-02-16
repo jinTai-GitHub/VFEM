@@ -183,10 +183,12 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
             octreeVFEM.getJacobiWFEM(jWFEM);
             jWFEM.noalias() = jWFEM*vec_EC_partial_lnEC.asDiagonal();
             /*合并*/
-            matJacobiComplex.resize(jAEM.rows()+jWFEM.rows(), modelSize);
-            matJacobiComplex.block(0, 0, jAEM.rows(), modelSize) = jAEM;
-            matJacobiComplex.block(jAEM.rows(), 0, jWFEM.rows(), modelSize) = jWFEM;
+            matJacobiComplex.resize(jAEM.rows()+jWFEM.rows(), jAEM.cols());
+            matJacobiComplex.setZero();
+            matJacobiComplex.block(0, 0, jAEM.rows(), jAEM.cols()) = jAEM;
+            matJacobiComplex.block(jAEM.rows(), 0, jWFEM.rows(), jAEM.cols()) = jWFEM;
             yObsSize = matJacobiComplex.rows();
+            modelSize = matJacobiComplex.cols();
             break;
         default:
             log(spdlog::level::err, "workType is not defined!");
@@ -197,6 +199,7 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
     jacobianOut.setZero();
     jacobianOut.block(0, 0, yObsSize, modelSize) = matJacobiComplex.real();
     jacobianOut.block(yObsSize, 0, yObsSize, modelSize) = matJacobiComplex.imag();
+    log(spdlog::level::info, "jAEM.norm={:.2e}, jWFEM.norm={:.2e}, jZ.norm={:.2e}, j.norm={:.2e}", jAEM.norm(), jWFEM.norm(), matJacobiComplex.norm(),jacobianOut.norm());
     return;
 }
 
