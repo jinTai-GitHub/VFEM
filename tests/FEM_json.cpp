@@ -306,7 +306,7 @@ int main (int argc, char *argv[]) {
     char chPtr[1024];
     if(rank==0){
         // std::filesystem::path testJsonPath = std::filesystem::path(argv[1]);
-        if(loadJson=="Default___") loadJson = genDefaultVFEMinfo("./workspace/loadTest");
+        if(loadJson=="Default___") loadJson = genDefaultVFEMinfo("./workspace/AEM4F");
         strcpy(chPtr, loadJson.c_str());
         MPI_Bcast(chPtr, 1024, MPI_CHAR, 0, mpiComm);//广播路径
     }else{

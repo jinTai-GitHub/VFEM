@@ -73,7 +73,7 @@ void setAEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::s
         }
     }
 
-    std::vector<double> freqs = {100, 500, 2000, 5000};
+    std::vector<double> freqs = {100, 500, 1000, 2000};
     Eigen::MatrixXd srcLocs(3,1);
     srcLocs << -10.0, 0, 0;
     auto AEMDipole_sPtr = std::make_shared<AEMDipole>("AEM_Dipole_001_", freqs, srcLocs);
