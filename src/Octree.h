@@ -114,7 +114,8 @@ class OcTreeCell{
     //定位点所在的单元, 修改指针值!,用* &传入指针并修改
     void locateCell(double *inLocPtr, uint64_t locLen, OcTreeCell* &outCellPtr); 
     void getNaturalCoord(double *inLocPtr, double *outLocNaturalPtr); //自然坐标
-    void baseFunc(double *inLocPtr, double *outVecFunsPtr);
+    static void baseFunc(double *inLocPtr, double *outVecFunsPtr);
+    static std::vector<Eigen::MatrixXd> evalBaseFuncAt_gaussPts(const std::vector<int> &wanted_ranks); 
     void baseFunc_curl(double *inLocPtr, double *outVecFunsPtr);
     };
 

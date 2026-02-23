@@ -751,6 +751,34 @@ void OcTreeCell::baseFunc(double *inLocPtr, double *outVecFunsPtr)
     return;
 }
 
+std::vector<Eigen::MatrixXd> OcTreeCell::evalBaseFuncAt_gaussPts(const std::vector<int> &wanted_ranks)
+{
+    std::vector<Eigen::MatrixXd> outBaseFuncs;
+    double xpts[] = {0.0, -1.0/sqrt(3.0),1.0/sqrt(3.0), -sqrt(3.0/5.0), 0.0, sqrt(3.0/5.0)};
+    double wpts[] = {2.0, 1.0, 1.0, 5.0/9.0, 8.0/9.0, 5.0/9.0};
+    int sts[] = {0, 1, 3};/*记录每个阶次的起始编号*/
+    int eds[] = {1, 3, 6};
+    Eigen::Vector3d naturalCoord;
+    Eigen::MatrixXd NiMat(3,12);
+    for (int i = 0; i < wanted_ranks.size(); ++i) {
+        int rank = wanted_ranks[i]<0 ? 0 : (wanted_ranks[i]>2 ? 2 : wanted_ranks[i]);
+        int st = sts[rank];
+        int ed = eds[rank];
+        for (size_t idx =st; idx<ed; idx++){
+            naturalCoord(0) = xpts[idx];
+            for (size_t idy =st; idy<ed; idy++){
+                naturalCoord(1) = xpts[idy];
+                for (size_t idz =st; idz<ed; idz++){
+                    naturalCoord(2) = xpts[idz];
+                    OcTreeCell::baseFunc(naturalCoord.data(), NiMat.data());
+                    outBaseFuncs.push_back(NiMat);
+                }//end z
+            }//end y
+        }//end x
+    }
+    return outBaseFuncs;
+}
+
 void OcTreeCell::baseFunc_curl(double *inLocPtr, double *outVecFunsPtr)
 {
     double xi  = inLocPtr[0];

@@ -90,6 +90,7 @@ public:
     int getDipoleCount() const override { return 1;};
     int getFreqCount() const override { return freqs.size(); };
     double getAirEC() const { return AEM_airEC; };
+    double setAirEC(const double& airEC) { AEM_airEC = airEC; };
     std::vector<double> getFrequencies() const override { return freqs; };
     std::shared_ptr<Source> clonePtr() override { return std::make_shared<AEMDipole>(*this); };
     void toJsonImpl(nlohmann::json& j) const override {
@@ -144,6 +145,7 @@ public:
     int getDipoleCount() const override { return relativeLocs.cols()-1;};
     int getFreqCount() const override { return freqs.size(); };
     double getAirEC() const { return AEM_airEC; };
+    double setAirEC(const double& airEC) { AEM_airEC = airEC; };
     std::vector<double> getFrequencies() const override { return freqs; };
     std::shared_ptr<Source> clonePtr() override { return std::make_shared<AEMLoop>(*this); };
     void toJsonImpl(nlohmann::json& j) const override {

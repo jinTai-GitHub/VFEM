@@ -267,10 +267,13 @@ class Survey: public logsNS::Logger{
 
         /*Background Field*/
         Eigen::VectorXd AEM_IEArea = Eigen::VectorXd::Ones(6);
+        std::vector<double> bgDepth, bgEC;/*层状介质的depth参数和电导率, 用来设置背景场 depth=[], EC=airEC 就是AEM */
+
         double invECmax=1.0, invECmin=1e-3, invInitEC=1e-2, WyRatio=1e-2;/*反演参数*/
 
-        Survey(){inv_modRegion_<< -1000, 1000, -1000, 1000, 100, 1000;
-            AEM_IEArea<< -600, 600, -600, 600, 0, 600;
+        Survey(){
+            inv_modRegion_<< -1000, 1000, -1000, 1000, 100, 1000;
+            AEM_IEArea<< -1200, 1200, -1200, 1200, 0, 1200;
         };
         void initSurveyPath(){
             std::filesystem::path dataPath(dataDir_);
@@ -285,7 +288,7 @@ class Survey: public logsNS::Logger{
         std::string getRecDataFilename(){
             return sourcePtr_->getName()+recData_Filename_;}
 
-        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Survey, method_worktype_, dataDir_, MODEL_IS_ONLY_NOT_AIR,  obsData_Filename_, recData_Filename_, inv_modRegion_, sourcePtr_, receivers_, AEM_IEArea, invECmax, invECmin, invInitEC, WyRatio);
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Survey, method_worktype_, dataDir_, MODEL_IS_ONLY_NOT_AIR,  obsData_Filename_, recData_Filename_, inv_modRegion_, sourcePtr_, receivers_, AEM_IEArea, invECmax, invECmin, invInitEC, WyRatio, bgDepth, bgEC);
         void logInfomation(){
             nlohmann::json j = *this;
             std::string method_worktype_str = j["method_worktype_"].get<std::string>();

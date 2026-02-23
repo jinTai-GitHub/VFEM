@@ -38,9 +38,9 @@ void greenTensorH(double *p_source_1d3, size_t psLen_3,
     const double mu0 = 4.0*M_PI*1e-7;
     const double epsilon0 = 8.854187816292039e-12;
 
-    double rela_x = p_target_1d3[0] -p_source_1d3[0];
-    double rela_y = p_target_1d3[1] -p_source_1d3[1];
-    double rela_z = p_target_1d3[2] -p_source_1d3[2];
+    double rela_x = p_target_1d3[0]-p_source_1d3[0];
+    double rela_y = p_target_1d3[1]-p_source_1d3[1];
+    double rela_z = p_target_1d3[2]-p_source_1d3[2];
 
     double R = std::sqrt(rela_x*rela_x+rela_y*rela_y+rela_z*rela_z);
     double omega = 2.0*M_PI*freqSource;
@@ -49,7 +49,9 @@ void greenTensorH(double *p_source_1d3, size_t psLen_3,
     double mu = mu0*mur;
 
     COMPLEX128_t k  = sqrt(omega*omega*mu*epsilon0 -1.0i*omega*mu*sigma0);
-    COMPLEX128_t paraA =(1.0+1.0i*k*R)*exp(-1.0i*k*R)/(4.0*M_PI*R*R*R);
+    COMPLEX128_t ikr = 1.0i*k*R;
+    COMPLEX128_t paraA =(1.0+ikr)*exp(-ikr)/(4.0*M_PI*R*R*R);
+    
     outTensor_2d33[0*3+0] = 0.0;
     outTensor_2d33[0*3+1] = paraA*rela_z;
     outTensor_2d33[0*3+2] = paraA*-1.0*rela_y;

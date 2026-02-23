@@ -257,8 +257,8 @@ void OctreeVFEMmpi::setBackgroundEC_Green(COMPLEX128_t backgroundEC_Green){
         throw std::invalid_argument("setBackgroundEC_Green: Input BackgroundEC_Green is NaN or Inf");
     }
     this->backgroundEC_Green = backgroundEC_Green;
-    this->backgroundEC_vec.resize(this->totalLeafCellPtr.size());
-    this->backgroundEC_vec.setConstant(backgroundEC_Green);//初始化
+    // this->backgroundEC_vec.resize(this->totalLeafCellPtr.size());
+    // this->backgroundEC_vec.setConstant(backgroundEC_Green);//初始化
 }
 
 void OctreeVFEMmpi::setBackgroundEC_Geometry(std::function<COMPLEX128_t(double, double, double)> EC_geometry){
@@ -273,6 +273,40 @@ void OctreeVFEMmpi::setBackgroundEC_Geometry(std::function<COMPLEX128_t(double, 
         this->logger->error("Error: setBackgroundEC_Geometry: generated BackgroundECvec contains NaN or Inf values");
         throw std::invalid_argument("setBackgroundEC_Geometry: generated BackgroundECvec contains NaN or Inf values");
     }
+}
+
+void OctreeVFEMmpi::evalLayered_bgEC(const std::vector<double> &bgDepth, const std::vector<double> &bgEC, Eigen::VectorXcd &bgECvec_out){
+    if(bgDepth.size() != bgEC.size()-1) this->logger->error("Error: evalLayered_bgEC: 背景电导率层数与深度参数数量不匹配,bgEC应该比bgDepth多一个参数");
+    if(bgDepth.size()==0 && bgEC.size()==1){/*均匀全空间*/
+        bgECvec_out.resize(this->totalLeafCellPtr.size());
+        bgECvec_out.setConstant(bgEC[0]);
+        return;
+    }
+    bgECvec_out.resize(this->totalLeafCellPtr.size());
+    bgECvec_out.setZero();//初始化
+    double cellEC_bg;
+    for (auto cellPtr : this->totalLeafCellPtr){
+        cellEC_bg = bgEC.back();//默认是最后一个参数，也就是最深的背景电导率
+        for(size_t i=0; i<bgDepth.size(); i++){
+            if(cellPtr->center.z < bgDepth[i]){
+                cellEC_bg = bgEC[i];
+                break;
+            }
+        }
+        bgECvec_out.coeffRef(cellPtr->totalIndex) = cellEC_bg;
+    }
+}
+void OctreeVFEMmpi::getBackgroundEC(Eigen::VectorXcd &ECvec_out){
+    ECvec_out = this->backgroundEC_vec;
+}
+void OctreeVFEMmpi::setBackgroundEC(const Eigen::VectorXcd &ECvec_out){
+    if (ECvec_out.size() != this->totalLeafCellPtr.size()){
+        this->logger->error("Error: setBackgroundEC: 输入的背景电导率向量大小({})与单元数量({})不匹配", ECvec_out.size(), this->totalLeafCellPtr.size());
+    }
+    this->backgroundEC_vec = ECvec_out;
+}
+void OctreeVFEMmpi::setLayered_bgEC(const std::vector<double> &bgDepth, const std::vector<double> &bgEC){
+    this->evalLayered_bgEC(bgDepth, bgEC, this->backgroundEC_vec);//计算背景电导率
 }
 
 void OctreeVFEMmpi::updateMaterialsFromCells(std::function<bool(double, double, double)> isModelCell_in){
@@ -1016,7 +1050,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
     MPI_Comm_size(comm, &size);
     MPI_Comm_rank(comm, &rank);
     if (rank==0) evalTimeInfoChrono("simulation_AEM");
-    bool isOutPutLog = false, IsSymmetric=true, isEvalTwoPart = true;
+    bool isOutPutLog = true, IsSymmetric=true, isEvalTwoPart = true;
     /*MPI通信数据类型*/
     MPI_Datatype complex_type;
     MPI_Type_contiguous(2, MPI_DOUBLE_PRECISION, &complex_type);
@@ -1057,7 +1091,8 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
         assert(this->integralRangeForMultiPoint.rows()==6 && "integralRangeForMultiPoint should have 6 rows");
         if(isOutPutLog) this->logger->trace("genIECellsInfo...");
         IE_Range6d = this->integralRangeForMultiPoint;
-        obsPoints_3rows = 0.5*(this->multiSource_Loc + this->multiTarget_Loc);
+        // obsPoints_3rows = 0.5*(this->multiSource_Loc + this->multiTarget_Loc);
+        obsPoints_3rows = this->multiTarget_Loc;//直接用接收点位置计算积分区域，虽然有些过了，但总比用中点位置更准确一些
         this->genIECellsInfo(comm, outPut_IECellsTotalIndex, obsPoints_3rows, IE_Range6d);
     }else{
         this->genIECellsInfo(comm, outPut_IECellsTotalIndex, obsPoints_3rows, IE_Range6d);
@@ -1161,10 +1196,13 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 // Eigen::SparseMatrix<COMPLEX128_t> eval_IEpx = singleSourceInfo.matIE_partical_x;
                 
                 /*plan B*/
+                if (rank==mpiRoot && isOutPutLog) this->logger->trace("获取一次场...");
                 this->getEp_AEM_RW(comm, singleSourceInfo, savePrefixEp, (save_root_dir/"AEM_EP_IE").string());
+                if (rank==mpiRoot && isOutPutLog) this->logger->trace("获取积分方程矩阵...");
                 this->getIE_AEM_RW(comm, singleSourceInfo, savePrefixIE, (save_root_dir/"AEM_EP_IE").string());
+                if (rank==mpiRoot && isOutPutLog) this->logger->trace("计算矩阵L...");
                 Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*deltaMod_inIECells_triple;
-
+                
                 // Eigen::VectorXcd read_Ep = singleSourceInfo.ElecFieldPrimary;
                 // Eigen::SparseMatrix<COMPLEX128_t> read_IE = singleSourceInfo.matIntgralEquationOfEs;
                 // Eigen::SparseMatrix<COMPLEX128_t> read_IEpx = singleSourceInfo.matIE_partical_x;
@@ -1211,6 +1249,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     groupDataShift = loop*size*this->zipSize;/*偏移____压缩后棱边数量*/
                     mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>( writeMatEsSingleFreq.data() + groupDataShift, this->zipSize, rhs_cols));
 
+                    if (rank==mpiRoot && isOutPutLog) this->logger->trace("设置RHS完成, 开始求解, mumpsPPSolver.solve();...");
                     mumpsPPSolver.solve(); //求解器求解
                     time_solve_phase = evalTimeInfoChrono("simulation_AEM_solve_phase");
                     
@@ -1756,31 +1795,51 @@ void OctreeVFEMmpi::computeSingleSource(AEMSourceInfo &sourceInfo, bool isEvalAd
 
 
 void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
+    /*在全部测点footPrint并集中，哪些点是本测点的footprint*/
     std::vector<OcTreeCell*> cells;
-    std::vector<int64_t> cellModIndex;
-    cells.clear();
-    cellModIndex.clear();
-    // this->collectCells(cells, cellModIndex, 
-    //                     sourceInfo.receiverLoc.coeff(0) +sourceInfo.IE_intRange.coeff(0), 
-    //                     sourceInfo.receiverLoc.coeff(0) +sourceInfo.IE_intRange.coeff(1), 
-    //                     sourceInfo.receiverLoc.coeff(1) +sourceInfo.IE_intRange.coeff(2), 
-    //                     sourceInfo.receiverLoc.coeff(1) +sourceInfo.IE_intRange.coeff(3), 
-    //                     sourceInfo.receiverLoc.coeff(2) +sourceInfo.IE_intRange.coeff(4), 
-    //                     sourceInfo.receiverLoc.coeff(2) +sourceInfo.IE_intRange.coeff(5));
+    std::vector<double> cellWeight;
+    std::vector<bool> cellEnabled;
+    std::vector<int64_t> cellModIndex;/*对模型的偏导数需要用到*/
+    cellWeight.resize(this->recored_ECellsTotalIndex.size());
+    cellEnabled.resize(this->recored_ECellsTotalIndex.size());
+    cellModIndex.reserve(this->recored_ECellsTotalIndex.size());
+    cells.reserve(this->recored_ECellsTotalIndex.size());
+    double Lx = 0.5*(sourceInfo.IE_intRange.coeff(1) - sourceInfo.IE_intRange.coeff(0)),
+           Ly = 0.5*(sourceInfo.IE_intRange.coeff(3) - sourceInfo.IE_intRange.coeff(2)),
+           Lz = 0.5*(sourceInfo.IE_intRange.coeff(5) - sourceInfo.IE_intRange.coeff(4));
+    /*过渡区宽度*/
+    double linearZoneRatio = 1.0;
+    double linearLx = Lx*linearZoneRatio, linearLy = Ly*linearZoneRatio, linearLz = Lz*linearZoneRatio;
 
     for (int i = 0; i < this->recored_ECellsTotalIndex.size(); i++) {
         int totalIndex = this->recored_ECellsTotalIndex[i];
-        assert(totalIndex >= 0 && totalIndex < this->totalLeafCellPtr.size() && "OctreeVFEMmpi::eval_IntegralEquationMatrix: totalIndex out of range");
+        if(totalIndex < 0 || totalIndex >= this->totalLeafCellPtr.size()){
+            this->logger->error("计算积分方程矩阵(eval_IntegralEquationMatrix): 下标超出合理范围, totalIndex: {}, totalLeafCellPtr.size(): {}", totalIndex, this->totalLeafCellPtr.size());
+        }
+
+        /*判断是否启用本单元*/
+        double dx = (std::fabs(this->totalLeafCellPtr[totalIndex]->center.x - sourceInfo.receiverLoc.coeff(0)) -Lx)/linearLx;
+        double dy = (std::fabs(this->totalLeafCellPtr[totalIndex]->center.y - sourceInfo.receiverLoc.coeff(1)) -Ly)/linearLy;
+        double dz = (std::fabs(this->totalLeafCellPtr[totalIndex]->center.z - sourceInfo.receiverLoc.coeff(2)) -Lz)/linearLz;
+        // 直接赋值，不依赖初始值
+        cellWeight[i] = (dx < 0 ? 1.0 : (dx < 1 ? 1.0 - dx : 0.0)) *
+                        (dy < 0 ? 1.0 : (dy < 1 ? 1.0 - dy : 0.0)) *
+                        (dz < 0 ? 1.0 : (dz < 1 ? 1.0 - dz : 0.0));
+        cellEnabled[i] = (dx < 1.0 && dy < 1.0 && dz < 1.0);
         cells.push_back(this->totalLeafCellPtr[totalIndex]);
         cellModIndex.push_back(this->totalLeafCellPtr[totalIndex]->modIndex);
     }
-    static double xpts[] = {0.0, -1.0/sqrt(3.0),1.0/sqrt(3.0), -sqrt(3.0/5.0), 0.0, sqrt(3.0/5.0)};
-    static double wpts[] = {2.0, 1.0, 1.0, 5.0/9.0, 8.0/9.0, 5.0/9.0};
-    static int sts[] = {0, 1, 3};
-    static int eds[] = {1, 3, 6};
-    static int matShifts[] = {0,1,9};
-    static int maxGaussNum=3;
+
+    static const double xpts[] = {0.0, -1.0/sqrt(3.0),1.0/sqrt(3.0), -sqrt(3.0/5.0), 0.0, sqrt(3.0/5.0)};
+    static const double wpts[] = {2.0, 1.0, 1.0, 5.0/9.0, 8.0/9.0, 5.0/9.0};
+    static const int sts[] = {0, 1, 3};
+    static const int eds[] = {1, 3, 6};
+    static const int matShifts[] = {0,1,9};
+    // static const std::vector<int> wanted_gaussRanks={0,1,2};//想要计算的高斯积分类型，0:单点，1:两点，2:三点
+    // static std::vector<Eigen::MatrixXd> matBaseNiVecs = OcTreeCell::evalBaseFuncAt_gaussPts(wanted_gaussRanks);/*将n=0~2的高斯积分全部静态存储*/
     std::vector<Eigen::MatrixXd> matBaseNiVecs;
+    matBaseNiVecs.clear();
+    matBaseNiVecs.reserve(36);/*最多36个积分点，单点1个，两点8个，三点27个*/
     double naturalCoord[3];//每个单元的积分点，采用的积分矩阵是相同的
     Eigen::MatrixXd Ni_value(3,12);
     for(int gaussNum = 0; gaussNum < 3; gaussNum++){//计算三个类型
@@ -1792,85 +1851,88 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
                 naturalCoord[1] = xpts[idy];
                 for (size_t idz =st; idz<ed; idz++){
                     naturalCoord[2] = xpts[idz];
-                    cells[0]->baseFunc(naturalCoord, Ni_value.data());
+                    /*调用八成树单元类函数*/
+                    OcTreeCell::baseFunc(naturalCoord, Ni_value.data());
                     //映射成为3行12列的矩阵
                     matBaseNiVecs.push_back(Ni_value);
                 }//end z
             }//end y
         }//end x
     }//end gaussNum
+
+    int64_t modifiedMatColsNum, gaussNum, modIndex, curCellIndex_inIECells=0;/*单元在模型中的编号以及在积分方程单元中的编号*/
+    double detJ, distance, distanceRT=(sourceInfo.receiverLoc -sourceInfo.sourceLoc).norm();//detJ= dx*dy*dz/8
+
+    Eigen::Matrix3cd GemMat;/*并矢格林函数, 由磁偶极子在某处激发的电场*/
+    Eigen::Vector3d globalCoord;
     Eigen::MatrixXcd IE_EsMatCell;
+
     Eigen::SparseMatrix<double> modifiedMat;
     std::vector<BinEdge*> cellEdgePtr;
     //稀疏矩阵的赋值时间复杂度非常高，因此，采用 triplet_IEmat 来存储，最后再一次性赋值
     //同一位置的也可以分别加入Triplet，最后会自动相加
     std::vector<Eigen::Triplet<COMPLEX128_t>> triplet_IEmat, triplet_IEmat_partical_x;
-    triplet_IEmat.reserve(cells.size()*maxGaussNum*maxGaussNum*maxGaussNum*3*12);
-    triplet_IEmat_partical_x.reserve(cells.size()*maxGaussNum*maxGaussNum*maxGaussNum*3*12);
-    size_t modifiedMatColsNum;
-    int64_t modIndex, curCellIndex_inIECells=0;/*单元在模型中的编号以及在积分方程单元中的编号*/
-    COMPLEX128_t deltaSigma,cellEC, cellEC_bg, greenTensor[3][3];
-    double detJ,distance,distanceRT;//detJ= dx*dy*dz/8
-    Eigen::Vector3d globalCoord;
-    int rank;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    distanceRT = (sourceInfo.receiverLoc -sourceInfo.sourceLoc).norm();
-    int gaussNum;
-    for(auto cellPtr : cells){
-        modIndex = cellModIndex[curCellIndex_inIECells];
-        cellEC  = this->materials[this->TOTAL][cellPtr->totalIndex];
-        cellEC_bg = this->backgroundEC_vec[cellPtr->totalIndex];
-        deltaSigma = cellEC-cellEC_bg;
 
+    
+
+    for(size_t idCell=0; idCell<cells.size(); idCell++){
+        auto cellPtr = cells[idCell];
+        /*判断是否启用本单元,若没有启用，则之间跳过*/
+        if (!cellEnabled[idCell]) {continue;}
+        /*启用本单元,计算关于本单元的积分矩阵和偏导数矩阵*/
+        modIndex = cellModIndex[idCell];
         detJ = cellPtr->halfSize.x*cellPtr->halfSize.y*cellPtr->halfSize.z;
         cellPtr->getTransFromMat_new(modifiedMat, cellEdgePtr);
         modifiedMatColsNum = modifiedMat.cols();
-        IE_EsMatCell.resize(3, modifiedMatColsNum);
         //计算量太大了不太好，分情况确定积分点数量，较远的点就用单点积分就行了
         globalCoord<<cellPtr->center.x, cellPtr->center.y, cellPtr->center.z;
         distance = (globalCoord-sourceInfo.receiverLoc).norm();
-
-#if MANUAL_GAUSS_INTEGRAL_PTNUM
-        gaussNum=MANUAL_GAUSS_INTEGRAL_PTNUM-1;
+#ifdef MANUAL_GAUSS_INTEGRAL_PTNUM
+        gaussNum = MANUAL_GAUSS_INTEGRAL_PTNUM;
 #else
-        if(distance > 10*distanceRT){
-            gaussNum=2;
-        }else if (distance > 5*distanceRT){
-            gaussNum=2;
-        }else{
-            gaussNum=2;
-        }
+        gaussNum=0;
 #endif
         int st = sts[gaussNum];
         int ed = eds[gaussNum];
+        int gaussLen = ed-st;
         for (size_t idx =st; idx<ed; idx++){
+            double xNatural = xpts[idx] ;
             for (size_t idy =st; idy<ed; idy++){
+                double yNatural = xpts[idy] ;
                 for (size_t idz =st; idz<ed; idz++){
-                    greenTensorH(globalCoord.data(), 3,
-                                sourceInfo.receiverLoc.data(), 3,
-                                (COMPLEX128_t*)greenTensor, 9,
-                                this->backgroundEC_Green, sourceInfo.frequency);
-                    globalCoord<<cellPtr->center.x+xpts[idx]*cellPtr->halfSize.x, cellPtr->center.y+xpts[idy]*cellPtr->halfSize.y, cellPtr->center.z+xpts[idz]*cellPtr->halfSize.z;
+                    double zNatural = xpts[idz] ;
+                    globalCoord<<cellPtr->center.x+xNatural*cellPtr->halfSize.x, 
+                                cellPtr->center.y+yNatural*cellPtr->halfSize.y, 
+                                cellPtr->center.z+zNatural*cellPtr->halfSize.z;
+                    greenTensorH(sourceInfo.receiverLoc.data(), 3,globalCoord.data(), 3,
+                                GemMat.data(), 9, this->backgroundEC_Green, sourceInfo.frequency);
                     
-                    Eigen::Map<Eigen::Matrix<COMPLEX128_t, 3, 3>> Green_JH_Trans(&greenTensor[0][0]);//映射成为3行3列的矩阵,注意列优先存储,greenTensor是行优先计算的，使用时候需要转置
-                    // IE_EsMatCell = Green_JH_Trans.transpose()*matBaseNiVec[idx*len_int*len_int+idy*len_int+idz]*modifiedMat;
-                    IE_EsMatCell = Green_JH_Trans.transpose()*matBaseNiVecs[matShifts[gaussNum]+(idx-st)*(ed-st)*(ed-st)+(idy-st)*(ed-st)+(idz-st)]*modifiedMat;
-                    IE_EsMatCell *=wpts[idx]*wpts[idy]*wpts[idz]*detJ;
+                    /*基函数编号, matShift是不同高斯点数量的起始点号, */
+                    int baseIndex = matShifts[gaussNum] + (idx-st)*gaussLen*gaussLen + (idy-st)*gaussLen + (idz-st);
+                    /*因为根据互易定理和对偶性， Gme(r,r') = -Gem(r',r)
+                    其中Gem(r',r) 是源点为r时电偶极子在r'点产生的电场，Gme(r,r') 是源点为r'时电偶极子在r点产生的电场。
+                    根据对偶性，需要加上负号*/
+                    if(baseIndex<0 || baseIndex>=matBaseNiVecs.size()){
+                        this->logger->error("baseIndex 不在合理范围内,baseIndex: {}, matBaseNiVecs.size(): {}", baseIndex, matBaseNiVecs.size());
+                    }
+                    IE_EsMatCell = -GemMat*matBaseNiVecs[baseIndex]*modifiedMat;
+                    IE_EsMatCell *= wpts[idx]*wpts[idy]*wpts[idz]*detJ;
+                    IE_EsMatCell *= cellWeight[idCell];/*再乘上距离的权重*/
                     //赋值到三元组
                     for (int idRow=0; idRow<3; idRow++){
+                        /*IEmat, 与积分区域内全部的单元有关，航空电磁法非模型区域电导率差异不一定为0，所以这样设置*/
+                        uint64_t idRowIEmat = idRow*cells.size()+idCell;
                         for(int idCol=0; idCol<modifiedMatColsNum; idCol++){
-                            /*IEmat, 与积分区域内全部的单元有关，航空电磁法非模型区域电导率差异不一定为0，所以这样设置*/
-                            uint64_t idRowIEmat = idRow*cells.size()+curCellIndex_inIECells;
                             triplet_IEmat.push_back(Eigen::Triplet<COMPLEX128_t>(idRowIEmat, cellEdgePtr[idCol]->index, IE_EsMatCell.coeff(idRow, idCol)));
                             /*IEpx, 与积分区域内全部的模型单元有关。如果modIndex >=0. 是模型单元，则有偏导数*/
                             if (modIndex>=0) triplet_IEmat_partical_x.push_back(Eigen::Triplet<COMPLEX128_t>(idRow*this->modelSize+modIndex, cellEdgePtr[idCol]->index, IE_EsMatCell.coeff(idRow, idCol)));
                         }//endfor idCol
                     }//endfor idRow
+
                 } //end idz
             }//end idy
         }//end idx
         cellEdgePtr.clear();
-        curCellIndex_inIECells++;
     }//endfor auto
     //赋值两个矩阵
     sourceInfo.matIntgralEquationOfEs.resize(3*cells.size(), this->unZipSize);
@@ -1887,8 +1949,17 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
     triplet_IEmat_partical_x.clear();
 }
 
+
+
+
+
 void OctreeVFEMmpi::collectCells(std::vector<OcTreeCell *> &cellsVec, std::vector<int64_t> &cellModIndex, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
 {
+    /* 找到全部在积分区域内的单元，按照单元在模型中的编号顺序排列.
+    xIntRange_min <= cell center x <= xIntRange_max
+    yIntRange_min <= cell center y <= yIntRange_max
+    zIntRange_min <= cell center z <= zIntRange_max
+    */
     // std::vector<OcTreeCell*> leafVec;
     // std::vector<uint64_t> leafMortonCode;
     // this->root->getLeafNodes(leafMortonCode, leafVec);
@@ -1896,16 +1967,20 @@ void OctreeVFEMmpi::collectCells(std::vector<OcTreeCell *> &cellsVec, std::vecto
     cellModIndex.clear();
     //在全部单元中找
     // this->totalLeafCellPtr
-    cellsVec.reserve(this->totalLeafCellPtr.size());
-    cellModIndex.reserve(this->totalLeafCellPtr.size());
+    // cellsVec.reserve(this->totalLeafCellPtr.size());
+    // cellModIndex.reserve(this->totalLeafCellPtr.size());
     for(auto leafCellPtr : this->totalLeafCellPtr){
-        if(leafCellPtr->center.x>=xIntRange_min && leafCellPtr->center.x<=xIntRange_max && leafCellPtr->center.y>=yIntRange_min && leafCellPtr->center.y<=yIntRange_max && leafCellPtr->center.z>=zIntRange_min && leafCellPtr->center.z<=zIntRange_max && leafCellPtr->center.z>=0.0){
+        /* 若不是背景单元，则跳过, 目前，用1e-5作为电导率的阈值，认为小于这个值的单元是背景单元(空气)*/
+        // if (this->materials[TOTAL][leafCellPtr->totalIndex].real() <1e-5) continue;
+        if( leafCellPtr->center.x>=xIntRange_min && leafCellPtr->center.x<=xIntRange_max 
+            && leafCellPtr->center.y>=yIntRange_min && leafCellPtr->center.y<=yIntRange_max 
+            && leafCellPtr->center.z>=zIntRange_min && leafCellPtr->center.z<=zIntRange_max){
             cellsVec.push_back(leafCellPtr);
             cellModIndex.push_back(leafCellPtr->modIndex);
         }//endif
     }//endfor
-    cellsVec.shrink_to_fit();
-    cellModIndex.shrink_to_fit();
+    // cellsVec.shrink_to_fit();
+    // cellModIndex.shrink_to_fit();
 }
 
 void OctreeVFEMmpi::solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver){
@@ -3516,15 +3591,16 @@ void OctreeVFEMmpi::genConstraintWm(std::vector<Eigen::SparseMatrix<double>> &mo
     modelConstraints.push_back(Wm_vol);
 }
 void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut_IECellsTotalIndex, Eigen::MatrixXd& obsPoints_3rows, Eigen::VectorXd& IE_Range6d){
+    /*并行获取全部测点积分区域的并集*/
     int rank, size, mpiRoot=0;
     MPI_Comm_rank(comm, &rank);
     MPI_Comm_size(comm, &size);
     if (this->recoded_IECells_index_version == this->IECells_index_version){
         outPut_IECellsTotalIndex = recored_ECellsTotalIndex;
-        if (rank==mpiRoot) this->logger->info("IECells index version not changed, return the recored IECells index");
+        if (rank==mpiRoot) this->logger->info("积分区域编号版本未改变，直接返回记录的积分区域编号");
         return;
     }else{
-        if (rank==mpiRoot) this->logger->info("IECells index version changed, recoding IECells index");
+        if (rank==mpiRoot) this->logger->info("积分区域编号版本已改变，重新计算积分区域编号, IErange=[{}, {}, {}, {}, {}, {}], 扩充两倍搜索.", IE_Range6d(0), IE_Range6d(1), IE_Range6d(2), IE_Range6d(3), IE_Range6d(4), IE_Range6d(5));
     }
 
     int ptSize, neighborsSize;
@@ -3535,7 +3611,6 @@ void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut
         assert(IE_Range6d.size()==6 && "IE_Range6d should have 6 elements");
         ptSize = obsPoints_3rows.cols();
         //如果邻居数量大于点数量-1，则取点数量,相当于同步全部相邻节点
-        
         MPI_Bcast(&ptSize, 1, MPI_INT, mpiRoot, comm);
         MPI_Bcast(obsPoints_3rows.data(), 3*ptSize, MPI_DOUBLE, mpiRoot, comm);
         MPI_Bcast(IE_Range6d.data(), 6, MPI_DOUBLE, mpiRoot, comm);
@@ -3559,18 +3634,24 @@ void OctreeVFEMmpi::genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut
         /*如果电导率小于某个值，应该是空气，不积分*/
         if (this->materials[TOTAL][cellPtr->totalIndex].real() <1e-5) continue;
         /*不是空气，那么，检查是否在每个测点的积分区间*/
-        Eigen::VectorXi isInIE_of_pts(ptSize);
-        isInIE_of_pts.setZero();
-        Eigen::Vector3d cellCenter = Eigen::Vector3d(cellPtr->center.x, cellPtr->center.y, cellPtr->center.z);
+
+        // Eigen::VectorXi isInIE_of_pts(ptSize);
+        // isInIE_of_pts.setZero();
+
+        /*计算出 能包含本单元的测点坐标范围
+        Ptx + IEx0 <= cX <= Ptx + IEx1 ==> cX - IEx0 >= Ptx  && cX - IEx1 <= Ptx, 
+        cX - IEx1 <= Ptx <= cX - IEx0
+        */
+        const double ptXMax = cellPtr->center.x -2*IE_Range6d(0), ptXMin = cellPtr->center.x - 2*IE_Range6d(1),
+                     ptYMax = cellPtr->center.y -2*IE_Range6d(2), ptYMin = cellPtr->center.y - 2*IE_Range6d(3),
+                     ptZMax = cellPtr->center.z -2*IE_Range6d(4), ptZMin = cellPtr->center.z - 2*IE_Range6d(5);
+        
         for (int idpt = 0; idpt < ptSize; idpt++) {
-            if (cellCenter[0]-obsPoints_3rows(0, idpt) >= IE_Range6d[0] && 
-                cellCenter[0]-obsPoints_3rows(0, idpt) <= IE_Range6d[1] &&
-                cellCenter[1]-obsPoints_3rows(1, idpt) >= IE_Range6d[2] && 
-                cellCenter[1]-obsPoints_3rows(1, idpt) <= IE_Range6d[3] &&
-                cellCenter[2]-obsPoints_3rows(2, idpt) >= IE_Range6d[4] && 
-                cellCenter[2]-obsPoints_3rows(2, idpt) <= IE_Range6d[5]) {
+            if (obsPoints_3rows(0, idpt) > ptXMin && obsPoints_3rows(0, idpt) < ptXMax &&
+                obsPoints_3rows(1, idpt) > ptYMin && obsPoints_3rows(1, idpt) < ptYMax &&
+                obsPoints_3rows(2, idpt) > ptZMin && obsPoints_3rows(2, idpt) < ptZMax) {
                 cellsTotalIndex.push_back(cellPtr->totalIndex);
-                break; //只要在一个点的积分区间内，就加入IE单元,跳出检查测点
+                break; // 只要在一个点的积分区间内, 就加入IE单元, 跳出检查测点
             }
         }//endfor idpt
     }

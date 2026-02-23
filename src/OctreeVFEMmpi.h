@@ -8,6 +8,8 @@
 #include "MUMPSpp.h"
 #include "matrix_io.hpp"
 #include <filesystem>
+typedef std::complex<double> COMPLEX128_t;
+typedef std::complex<float> COMPLEX64_t;
 class OctreeVFEMmpi: public Octree{
     public:
     std::string analyzePrefix="analyze_defaultprefix"; //分析文件前缀
@@ -171,7 +173,11 @@ class OctreeVFEMmpi: public Octree{
     void setBackgroundEC_Green(COMPLEX128_t backgroundEC_Green);
     void setBackgroundEC_Geometry(std::function<COMPLEX128_t(double, double, double)> EC_geometry);
     void setBackgroundECvec(const Eigen::VectorXcd &ECvec);/*设置 backgroundEC_vec*/
-
+    /*设置分层背景场参数，生成backgroundEC_vec*/
+    void setLayered_bgEC(const std::vector<double> &bgDepth, const std::vector<double> &bgEC);
+    void evalLayered_bgEC(const std::vector<double> &bgDepth, const std::vector<double> &bgEC, Eigen::VectorXcd &bgECvec_out);
+    void getBackgroundEC(Eigen::VectorXcd &ECvec_out);
+    void setBackgroundEC(const Eigen::VectorXcd &ECvec_out);
     /*WFEM modules*/
     Eigen::VectorXcd backgroundEC_vec/*一次场的（背景）电导率, nCells*/;//可能别的地方也要用
     Eigen::MatrixXd receLocsWFEM/*接受点位置(3, nLocs)*/;

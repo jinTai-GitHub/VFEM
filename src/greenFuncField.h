@@ -44,17 +44,19 @@ void greenFuncField(const Eigen::Map<Eigen::Vector3d> sourceDirection,
     if (r<1e-10){
         r = 1e-10;
     }
-    COMPLEX128_t k = sqrt(-1i*omega*mu*sigmaFullSpace +omega*omega *mu *M_epsilon0);
+    COMPLEX128_t k = sqrt(-1.0i*omega*mu*sigmaFullSpace +omega*omega *mu *M_epsilon0);
     COMPLEX128_t kr = k*r;
     COMPLEX128_t ikr = 1.0i*kr;
+    const Eigen::Vector3d m_hat = sourceDirection.normalized();
 
     double x = receiverXYZ[0];
     double y = receiverXYZ[1];
     double z = receiverXYZ[2];
     double r2 = r*r;
+    double r3 = r2*r;
     Eigen::Matrix3cd outGreenFunc;
     if (outMagField){/*true outField is magnetic field*/
-        COMPLEX128_t subA = magMomnent/(4.0*M_PI*std::pow(r,3.0))*exp(-1.0i*kr);
+        COMPLEX128_t subA = magMomnent/(4.0*M_PI*r3)*exp(-1.0i*kr);
         COMPLEX128_t sumA = -1.0*kr*kr+3.0*ikr+3.0;
         COMPLEX128_t sumB = kr*kr-ikr-1.0;
         outGreenFunc(0, 0) = subA*(sumA*(x*x/r2) +sumB);
@@ -68,20 +70,32 @@ void greenFuncField(const Eigen::Map<Eigen::Vector3d> sourceDirection,
         outGreenFunc(0, 2) = subA*sumA*(x*z/r2);
         outGreenFunc(1, 2) = subA*sumA*(y*z/r2);
         outGreenFunc(2, 2) = subA*(sumA*(z*z/r2) +sumB);
+
+        outFieldXYZ = outGreenFunc*m_hat;
     }else{/*false outField is electric field*/
         COMPLEX128_t subA = 1.0i*omega*mu*magMomnent/(4.0*M_PI*r*r)*exp(-1.0i*kr)*(ikr+1.0);
-        outGreenFunc(0, 0) = 0.0;
-        outGreenFunc(1, 0) = subA*z/r;
-        outGreenFunc(2, 0) = -1.0*subA*y/r;
+        const double rx = x/r, ry = y/r, rz = z/r;
+        // 直接计算 r̂ × m_hat（叉乘）
+        outFieldXYZ <<  subA*(ry * m_hat[2] - rz * m_hat[1]),
+                        subA*(rz * m_hat[0] - rx * m_hat[2]),
+                        subA*(rx * m_hat[1] - ry * m_hat[0]);
 
-        outGreenFunc(0, 1) = -1.0*subA*z/r;
-        outGreenFunc(1, 1) = 0.0;
-        outGreenFunc(2, 1) = subA*x/r;
+        // outGreenFunc<< 0.0,         subA*z/r,       -1.0*subA*y/r, /*第一列*/
+        //             -1.0*subA*z/r,  0.0,            subA*x/r, /*第二列*/
+        //             subA*y/r,       -1.0*subA*x/r,  0.0;    /*第三列*/
+        // outFieldXYZ = outGreenFunc*(sourceDirection.normalized());
+        // outGreenFunc(0, 0) = 0.0;
+        // outGreenFunc(1, 0) = subA*z/r;
+        // outGreenFunc(2, 0) = -1.0*subA*y/r;
 
-        outGreenFunc(0, 2) = subA*y/r;
-        outGreenFunc(1, 2) = -1.0*subA*x/r;
-        outGreenFunc(2, 2) = 0.0;
+        // outGreenFunc(0, 1) = -1.0*subA*z/r;
+        // outGreenFunc(1, 1) = 0.0;
+        // outGreenFunc(2, 1) = subA*x/r;
+
+        // outGreenFunc(0, 2) = subA*y/r;
+        // outGreenFunc(1, 2) = -1.0*subA*x/r;
+        // outGreenFunc(2, 2) = 0.0;
     }//endif
-    outFieldXYZ = outGreenFunc*(sourceDirection.normalized());
+    
     }//endFunc
 #endif

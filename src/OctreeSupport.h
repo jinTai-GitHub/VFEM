@@ -22,6 +22,7 @@
 #include <bitset>
 
 typedef std::complex<double> COMPLEX128_t;
+typedef std::complex<float> COMPLEX64_t;
 
 #ifndef FaceIndex
 #define FaceIndex

@@ -23,10 +23,13 @@ public:
     void setWorkType(int workType) {this->workType = workType;}
     void setMUMPSPath(const std::string& mumps_dir, const std::string& mumps_prefix) {this->mumps_dir_ = mumps_dir;this->mumps_prefix_ = mumps_prefix;}
     void setMPIComm(MPI_Comm comm) {this->comm_ = comm;}
+    void setBgEC_AEM(const Eigen::VectorXcd& bgEC_AEM) {this->bgEC_AEM = bgEC_AEM;}
+    void setBgEC_WFEM(const Eigen::VectorXcd& bgEC_WFEM) {this->bgEC_WFEM = bgEC_WFEM;}
 private:
     std::string mumps_dir_="./mumps_physics/", mumps_prefix_="mumps_physics";
     MPI_Comm comm_=MPI_COMM_WORLD;
     EigenDenseVector xInModel;
+    Eigen::VectorXcd bgEC_AEM, bgEC_WFEM;
     int workType=-1;
 };
 
@@ -104,22 +107,30 @@ inline void PhysicsFDEM<Scalar>::operator() (const PhysicsFDEM<Scalar>::EigenDen
     
     log(spdlog::level::info, "updateSimulationModel...");
     octreeVFEM.updateSimulationModel(vecEC);//更新到materials
-    log(spdlog::level::info, "gatherModelInfo...");
-    octreeVFEM.gatherModelInfo();//更新模型参数到全部节点
+    // log(spdlog::level::info, "gatherModelInfo...");
+    // octreeVFEM.gatherModelInfo();//更新模型参数到全部节点
     log(spdlog::level::info, "simulation for yPred...");
     Eigen::VectorXcd yPredsComplex_AEM, yPredsComplex_WFEM;
     switch (workType){
         case 0:
+            octreeVFEM.setBackgroundEC(bgEC_AEM);
+            octreeVFEM.gatherModelInfo();//更新模型参数到全部节点
             octreeVFEM.simulation_AEM(comm_, mumps_dir_, mumps_prefix_);
             octreeVFEM.getYpred_AEM(yPredsComplex);
             break;
         case 1:
+            octreeVFEM.setBackgroundEC(bgEC_WFEM);
+            octreeVFEM.gatherModelInfo();//更新模型参数到全部节点
             octreeVFEM.simulation_WFEM(comm_, mumps_dir_, mumps_prefix_);
             octreeVFEM.getYpredWFEM(yPredsComplex);
             break;
         case 20260213:/*一个AEM, 一个WFEM*/
+            octreeVFEM.setBackgroundEC(bgEC_AEM);
+            octreeVFEM.gatherModelInfo();//更新模型参数到全部节点
             octreeVFEM.simulation_AEM(comm_,  mumps_dir_+"AEM", mumps_prefix_);
             octreeVFEM.getYpred_AEM(yPredsComplex_AEM);
+            octreeVFEM.setBackgroundEC(bgEC_WFEM);
+            octreeVFEM.gatherModelInfo();//更新模型参数到全部节点
             octreeVFEM.simulation_WFEM(comm_, mumps_dir_+"WFEM", mumps_prefix_);
             octreeVFEM.getYpredWFEM(yPredsComplex_WFEM);
             yPredsComplex.resize(yPredsComplex_AEM.size()+yPredsComplex_WFEM.size());
@@ -148,6 +159,8 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
     Eigen::MatrixXcd jAEM,jWFEM;
     switch (workType){
         case 0:/*AEM*/
+            octreeVFEM.setBackgroundEC(bgEC_AEM);/*不确定是否需要，好像不需要啊*/
+            octreeVFEM.gatherModelInfo();
             octreeVFEM.genJacobi_AEM(comm_, mumps_dir_, mumps_prefix_);
             octreeVFEM.getYpred_AEM(yPredsComplex);
             yObsSize = yPredsComplex.size();
@@ -161,6 +174,8 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
             matJacobiComplex.noalias() = matJacobiComplex*vec_EC_partial_lnEC.asDiagonal();
             break;
         case 1:/*WFEM*/
+            octreeVFEM.setBackgroundEC(bgEC_WFEM);/*不确定是否需要，好像不需要啊*/
+            octreeVFEM.gatherModelInfo();
             octreeVFEM.genJacobi_WFEM(comm_, mumps_dir_, mumps_prefix_);
             octreeVFEM.getYpredWFEM(yPredsComplex);
             yObsSize = yPredsComplex.size();
@@ -172,6 +187,8 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
             matJacobiComplex.noalias() = matJacobiComplex*vec_EC_partial_lnEC.asDiagonal();
             break;
         case 20260213:/*一个AEM, 一个WFEM*/
+            octreeVFEM.setBackgroundEC(bgEC_AEM);/*不确定是否需要，好像不需要啊*/
+            octreeVFEM.gatherModelInfo();
             octreeVFEM.genJacobi_AEM(comm_, mumps_dir_+"AEM", mumps_prefix_);
             octreeVFEM.getJacobiE_AEM(matJacobi_FEM);
             octreeVFEM.getJacobiL_AEM(matJacobi_IE);
@@ -179,6 +196,8 @@ inline void PhysicsFDEM<Scalar>::computeJacobian(PhysicsFDEM<Scalar>::EigenDense
             vec_EC_partial_lnEC = octreeVFEM.EC_partial_lnEC(xInModel.cast<COMPLEX128_t>());
             jAEM.noalias() = jAEM*vec_EC_partial_lnEC.asDiagonal();
             /*WFEM*/
+            octreeVFEM.setBackgroundEC(bgEC_WFEM);/*不确定是否需要，好像不需要啊*/
+            octreeVFEM.gatherModelInfo();
             octreeVFEM.genJacobi_WFEM(comm_, mumps_dir_+"WFEM", mumps_prefix_);
             octreeVFEM.getJacobiWFEM(jWFEM);
             jWFEM.noalias() = jWFEM*vec_EC_partial_lnEC.asDiagonal();
@@ -212,14 +231,18 @@ inline void PhysicsFDEM<Scalar>::computeGradient(const EigenDenseVector &residua
     Eigen::MatrixXcd matJacobi_FEM, matJacobi_IE;
     switch (workType){
         case 0:/*AEM*/{
-                /*航空电磁法要求解的右端项太多了,和计算雅可比矩阵差不了多少*/
-                PhysicsFDEM<Scalar>::EigenDenseMatrix jacobiAEM;
-                computeJacobian(jacobiAEM);
-                /*计算梯度*/
-                gradientOut = jacobiAEM.adjoint() * residual;/*adjoint()为转置共轭*/
-                break;
+            /*航空电磁法要求解的右端项太多了,和计算雅可比矩阵差不了多少*/
+            PhysicsFDEM<Scalar>::EigenDenseMatrix jacobiAEM;
+            octreeVFEM.setBackgroundEC(bgEC_AEM);
+            octreeVFEM.gatherModelInfo();
+            computeJacobian(jacobiAEM);
+            /*计算梯度*/
+            gradientOut = jacobiAEM.adjoint() * residual;/*adjoint()为转置共轭*/
+            break;
         }case 1:{/*WFEM*/
             /*如果是广域电磁法，通常只有一两个源，那么求解雅可比矩阵就很划不来了,直接把残差带进去算梯度更好*/
+            octreeVFEM.setBackgroundEC(bgEC_WFEM);
+            octreeVFEM.gatherModelInfo();
             Eigen::VectorXcd residualErrorComplex(residual.size()/2);
             residualErrorComplex.real() = residual.segment(0, residual.size()/2);
             residualErrorComplex.imag() = residual.segment(residual.size()/2, residual.size()/2);
@@ -237,6 +260,7 @@ inline void PhysicsFDEM<Scalar>::computeGradient(const EigenDenseVector &residua
             {log(spdlog::level::err, "workType is not defined!");
             break;}
     }
+    log(spdlog::level::info, "gradient.norm={:.2e}", gradientOut.norm());
     return;
 }
 

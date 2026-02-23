@@ -127,7 +127,12 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics, VFEMinfo& vf
     /*set data*/
     octree.setReceLocsWFEM(locs, receFieldsInd);
     octree.setFreqsWFEM(freqsMap);
-    /*AEM*/
+    
+    /*设置到physics 全部单元的背景电导率*/
+    octree.setLayered_bgEC(sureyPtr->bgDepth, sureyPtr->bgEC);
+    Eigen::VectorXcd bgECvec;
+    octree.evalLayered_bgEC(sureyPtr->bgDepth, sureyPtr->bgEC, bgECvec);
+    physics->setBgEC_WFEM(bgECvec);
     // octree.setBackgroundEC_Green(1e-6);
     // octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max
 }
@@ -194,8 +199,16 @@ void setAEMsurvey(std::shared_ptr<PhysicsFDEM<Scalar>> physics, VFEMinfo& vfemIn
                         Eigen::Map<Eigen::MatrixXd> (multiTarget_Dir.data(), 3, nPt),
                         Eigen::Map<Eigen::MatrixXi> (multiSource_IsMagDipole.data(), 1, nPt));
     octree.setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> (multi_momentForEachSource.data(), 1, nFreqs),
-                            Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource.data(), 1, nFreqs));
-    octree.setBackgroundEC_Green(airEC);/*设置计算中空气电导率*/
+                            Eigen::Map<Eigen::MatrixXd> (multi_freqsForEachSource.data(), 1, nFreqs));    
+    /*设置分层背景电导率, 计算中会根据测点位置自动选择背景电导率作为背景场介质电导率*/
+    octree.setBackgroundEC_Green(airEC);/*设置计算中空气电导率(背景场介质电导率)*/
+    octree.setLayered_bgEC(sureyPtr->bgDepth, sureyPtr->bgEC);
+
+    /*设置到physics 全部单元的背景电导率*/
+    Eigen::VectorXcd bgECvec;
+    octree.evalLayered_bgEC(sureyPtr->bgDepth, sureyPtr->bgEC, bgECvec);
+    physics->setBgEC_AEM(bgECvec);
+
     octree.setIntegralRangeForMultiPoint(AEM_IEArea(0), AEM_IEArea(1), AEM_IEArea(2), AEM_IEArea(3), AEM_IEArea(4), AEM_IEArea(5));
     vfemInfo.log(spdlog::level::info, "AEM_survey, IEArea:{}", AEM_IEArea.transpose());
     vfemInfo.log(spdlog::level::info, "AEM_survey, airEC:{}", airEC);
@@ -298,6 +311,12 @@ void hostInversion(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& phy
             configDataSize += yObsTemp.size();
             vfemInfo.log(spdlog::level::info, "读取观测数据成功, size:{}, filename:{}", yObsTemp.size(), surveyPtr->obsData_Filename_);
             if (!getWFEMEP(physicsPtr, vfemInfo, surveyPtr, true)) return;
+            /*设置到physics 全部单元的背景电导率*/
+            octree.setLayered_bgEC(surveyPtr->bgDepth, surveyPtr->bgEC);
+            Eigen::VectorXcd bgECvec;
+            octree.evalLayered_bgEC(surveyPtr->bgDepth, surveyPtr->bgEC, bgECvec);
+            vfemInfo.log(spdlog::level::info, "设置WFEM背景电导率(size:{})到物理求解器...", bgECvec.size());
+            physicsPtr->setBgEC_WFEM(bgECvec);
         }else{
             physicsPtr->octreeVFEM.readObsData(surveyPtr->obsData_Filename_);
             yObsTemp = physicsPtr->octreeVFEM.yObs;
@@ -311,7 +330,17 @@ void hostInversion(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& phy
             vfemInfo.log(spdlog::level::info, "(AEM)AirEC:{:.2e}, IE积分区域:[{}~{},{}~{}, {}~{}]", AirEC, surveyPtr->AEM_IEArea[0], surveyPtr->AEM_IEArea[1], surveyPtr->AEM_IEArea[2], surveyPtr->AEM_IEArea[3], surveyPtr->AEM_IEArea[4], surveyPtr->AEM_IEArea[5]);
             physicsPtr->octreeVFEM.setIntegralRangeForMultiPoint(surveyPtr->AEM_IEArea[0], surveyPtr->AEM_IEArea[1], surveyPtr->AEM_IEArea[2], surveyPtr->AEM_IEArea[3], surveyPtr->AEM_IEArea[4], surveyPtr->AEM_IEArea[5]);
             physicsPtr->octreeVFEM.setBackgroundEC_Green(AirEC);
+        
+            /*设置分层背景电导率, 计算中会根据测点位置自动选择背景电导率作为背景场介质电导率*/
+            octree.setBackgroundEC_Green(AirEC);/*设置计算中空气电导率(背景场介质电导率)*/
+            octree.setLayered_bgEC(surveyPtr->bgDepth, surveyPtr->bgEC);
             physicsPtr->octreeVFEM.gatherSimulationInfo();
+            /*设置到physics 全部单元的背景电导率*/
+            Eigen::VectorXcd bgECvec;
+            octree.evalLayered_bgEC(surveyPtr->bgDepth, surveyPtr->bgEC, bgECvec);
+            vfemInfo.log(spdlog::level::info, "设置AEM背景电导率(size:{})到物理求解器...", bgECvec.size());
+            physicsPtr->setBgEC_AEM(bgECvec);
+            
         }
     }
     /*设置观测数据, y1.r, y1.i, y2.r, y2.i,....*/
@@ -406,7 +435,7 @@ int main (int argc, char *argv[]) {
     /*获取json路径*/
     char chPtr[1024];
     if(rank==0){
-        if(loadJson=="Default___") loadJson = genDefaultJointInfo("./workspace/AEM");
+        if(loadJson=="Default___") loadJson = genDefaultJointInfo("./workspace/joint");
         strcpy(chPtr, loadJson.c_str());
         MPI_Bcast(chPtr, 1024, MPI_CHAR, 0, mpiComm);//广播路径
     }else{
@@ -479,7 +508,7 @@ int main (int argc, char *argv[]) {
 
     /*生成网格*/
     if(rank==root) vfemInfo.log(spdlog::level::info, "生成网格...");
-    genGrid(gridPtr, surveyPtrs, physicsPtr, argv_runINV, rank, size, root);
+    genGrid(gridPtr, surveyPtrs, physicsPtr, true, rank, size, root);
     if (rank == root) { // output octree
         physicsPtr->octreeVFEM.toVTKFile(gridPtr->grid_Filename_.c_str());
         vfemInfo.log(spdlog::level::info, "outGrid is:{}", gridPtr->grid_Filename_);

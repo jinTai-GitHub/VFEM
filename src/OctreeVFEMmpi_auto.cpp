@@ -34,7 +34,6 @@ auto OctreeVFEMmpi::getIE_AEM_RW(const MPI_Comm &comm, AEMSourceInfo &sourceInfo
     MPI_Comm_rank(comm, &rank);
     std::filesystem::path save_dir_path(save_dir);
     if (rank==mpiRoot && !std::filesystem::exists(save_dir_path)) std::filesystem::create_directories(save_dir_path);
-
     /*计算出本文件名字，组合多个信息来生成文件名，避免因为改参数导致文件读写错误*/
     uint32_t IEmatCols = this->unZipSize, IEpxMatRows = this->modelSize;
     std::string save_IE_name   = save_prefix + "_cols_" + std::to_string(IEmatCols) + "_IE.spmtx";
@@ -43,6 +42,7 @@ auto OctreeVFEMmpi::getIE_AEM_RW(const MPI_Comm &comm, AEMSourceInfo &sourceInfo
     std::filesystem::path save_IEpx_name_full = save_dir_path / save_IEpx_name;
     /*检查文件是否存在，如果存在，则直接读取，否则，计算*/
     if(std::filesystem::exists(save_IE_name_full) && std::filesystem::exists(save_IEpx_name_full)){
+        if(rank==mpiRoot) this->logger->trace("读取已存在的积分方程矩阵...");
         auto mmapSPmatrix = std::make_shared<mmapSparseMatrix<COMPLEX128_t>>(save_IE_name_full.string()); /*创建 MMap 对象*/
         auto [IE_mmap, IE_isValid_labdaFunc] = mmapSPmatrix->mmapMatrix(); /*获取安全引用*/
         if(!IE_isValid_labdaFunc()) this->logger->error("getIE_AEM_RW: mmapSPmatrix IE_mmap  is not valid");
@@ -52,6 +52,7 @@ auto OctreeVFEMmpi::getIE_AEM_RW(const MPI_Comm &comm, AEMSourceInfo &sourceInfo
         if(!IEpx_isValid_labdaFunc()) this->logger->error("getIE_AEM_RW: mmapSPmatrix IEpx_mmap is not valid");
         sourceInfo.matIE_partical_x = IEpx_mmap;/*复制到RAM*/
     }else{
+        if(rank==mpiRoot) this->logger->trace("计算积分方程矩阵...");
         this->eval_IntegralEquationMatrix(sourceInfo);
         auto mmapSPmatrix = std::make_shared<mmapSparseMatrix<COMPLEX128_t>>(); /*创建 MMap 对象*/
         Eigen::Map<Eigen::SparseMatrix<COMPLEX128_t>> IE_ramMap(

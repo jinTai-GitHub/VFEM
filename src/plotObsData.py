@@ -124,10 +124,10 @@ if __name__ == "__main__":
         fig.colorbar(im1, ax=ax1, fraction=0.046, pad=0.04)
         fig.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04)
         save_obsDataFile = save_obsDataFile.replace('.png', f'_freq{plotFreqID}.png')
-        plt.show()
+        # plt.show()
         fig.savefig(save_obsDataFile, dpi=300)
 
-    if True:
+    if False:
         gridDataContrast = obsDataContrast.reshape((freqsNum, xSize, ySize))
         # plt.figure()
         fig, ((ax1, ax2),(ax3, ax4), (ax5, ax6)) = plt.subplots(3, 2, figsize=(7, 10), num='obsData', sharex=True, sharey=True,                                        # constrained_layout=False,
