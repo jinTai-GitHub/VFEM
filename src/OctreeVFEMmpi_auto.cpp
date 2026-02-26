@@ -46,11 +46,20 @@ auto OctreeVFEMmpi::getIE_AEM_RW(const MPI_Comm &comm, AEMSourceInfo &sourceInfo
         auto mmapSPmatrix = std::make_shared<mmapSparseMatrix<COMPLEX128_t>>(save_IE_name_full.string()); /*创建 MMap 对象*/
         auto [IE_mmap, IE_isValid_labdaFunc] = mmapSPmatrix->mmapMatrix(); /*获取安全引用*/
         if(!IE_isValid_labdaFunc()) this->logger->error("getIE_AEM_RW: mmapSPmatrix IE_mmap  is not valid");
+        
+        evalTimeInfoChrono("copy_IE");
         sourceInfo.matIntgralEquationOfEs = IE_mmap;/*复制到RAM*/
+        double timeCopyIE = evalTimeInfoChrono("copy_IE");
+        
         mmapSPmatrix = std::make_shared<mmapSparseMatrix<COMPLEX128_t>>(save_IEpx_name_full.string()); /*创建 MMap 对象*/
         auto [IEpx_mmap, IEpx_isValid_labdaFunc]  = mmapSPmatrix->mmapMatrix(); /*获取安全引用*/
         if(!IEpx_isValid_labdaFunc()) this->logger->error("getIE_AEM_RW: mmapSPmatrix IEpx_mmap is not valid");
+        
+        evalTimeInfoChrono("copy_IEpx");
         sourceInfo.matIE_partical_x = IEpx_mmap;/*复制到RAM*/
+        double timeCopyIEpx = evalTimeInfoChrono("copy_IEpx");
+        if(rank==mpiRoot) this->logger->trace("mmap 读取积分方程矩阵, copy IE: {:.3f}s, copy IEpx: {:.3f}s, 共计: {:.3f}s", timeCopyIE/1e6, timeCopyIEpx/1e6,(timeCopyIE+timeCopyIEpx)/1e6);
+
     }else{
         if(rank==mpiRoot) this->logger->trace("计算积分方程矩阵...");
         this->eval_IntegralEquationMatrix(sourceInfo);

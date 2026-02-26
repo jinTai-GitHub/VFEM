@@ -143,7 +143,7 @@ void setWFEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::
 std::string genDefaultJointInfo(const std::string& dirName) {
     VFEMinfo vfemInfo;
     vfemInfo.initWorkspace(dirName);
-    vfemInfo.logInfo_.logLevel_ = spdlog::level::trace;
+    vfemInfo.logInfo_->logLevel_ = spdlog::level::trace;
     vfemInfo.initLogger();
     auto logger = vfemInfo.getLogger();
     setDefaultGrid(vfemInfo);

@@ -1135,18 +1135,21 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
             time_evalSysMat = evalTimeInfoChrono("eval_sysMat_WFEM");
             
             evalTimeInfoChrono("analyzeAndFactorize");
-            if (isOutPutLog) this->logger->trace("analyzeAndFactorize...");
+            if (isOutPutLog) this->logger->trace("开始分析分解(analyzeAndFactorize)...");
             mumpsPPSolver.setMatrix(matSysWFEM_Upper);
             mumpsPPSolver.analyzeAndFactorize(save_freq_dir.string(), this->analyzePrefix, (save_root_dir/("Analyze")).string(), this->analyzePrefix); //mpi并行求解器，分析并计算LU分解
 
-            if (isOutPutLog) this->logger->trace("analyzeAndFactorize finished...");
+            if (isOutPutLog) this->logger->trace("完成分析分解(analyzeAndFactorize)...");
             time_AnaFacorize = evalTimeInfoChrono("analyzeAndFactorize");
 
             /* 就在这里保存吧，如果求解后保存，也存不下所有的解，因此测点太多需要多次求解 */
             evalTimeInfoChrono("saveState");
+            if (isOutPutLog) this->logger->trace("保存矩阵状态(saveState)...");
             mumpsPPSolver.saveState(save_freq_dir.string(), save_prefix);
             time_saveMUMPSState = evalTimeInfoChrono("saveState");
+
             /*计算前把需要保存的信息初始化*/
+            if (isOutPutLog) this->logger->trace("初始化矩阵信息...");
             writeMatLSingleFreq.resize(this->zipSize, this->multiSourceNum);
             writeMatEsSingleFreq.resize(this->zipSize, this->multiSourceNum);
             gatherRHS_Freq.resize(this->zipSize, this->multiSourceNum);
@@ -1158,8 +1161,8 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
         /*各个节点组装右端项目，计算出 求解次数 */
         COMPLEX128_t coeff_rhsFreq = -1.0i*2.0*M_PI*current_MPI_Frequency;//非单元信息（源信息）
         Eigen::SparseMatrix<COMPLEX128_t> spMat_freq_MC_for_rhs_eval = coeff_rhsFreq*(this->matSystem_M_NotModel_RHS + this->matSystem_M_Model_RHS)*this->constrainMatrix.transpose();
-
         evalTimeInfoChrono("time_allgroup_solve_in_one_freq");
+        if (rank==mpiRoot && isOutPutLog) this->logger->trace("开始循环计算每个测点的响应...Loop:{}", LOOP);
         for( int loop = 0; loop < LOOP; loop++){/*计算所有的源位置*/
             evalTimeInfoChrono("total_time_this_group");
             int idPt = loop*size + rank;/*计算本节点应该执行的任务*/
@@ -1186,39 +1189,26 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     singleSourceInfo.receiverDir(0)*deltaMod_inIECells,
                     singleSourceInfo.receiverDir(1)*deltaMod_inIECells,
                     singleSourceInfo.receiverDir(2)*deltaMod_inIECells;
-                /*plan A*/
-                // this->computeSingleSource(singleSourceInfo, isEvalAdjoint);
-                // if(rank==mpiRoot)
-                //     this->logger->trace("matC:({},{}), matIE:({},{}), deltaIEMod:{}", this->constrainMatrix.rows(), this->constrainMatrix.cols(), singleSourceInfo.matIntgralEquationOfEs.rows(), singleSourceInfo.matIntgralEquationOfEs.cols(), deltaMod_inIECells_triple.size());
-                // Eigen::VectorXcd matL_SingleCol_gen = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*deltaMod_inIECells_triple;
-                // Eigen::VectorXcd eval_Ep = singleSourceInfo.ElecFieldPrimary;
-                // Eigen::SparseMatrix<COMPLEX128_t> eval_IE = singleSourceInfo.matIntgralEquationOfEs;
-                // Eigen::SparseMatrix<COMPLEX128_t> eval_IEpx = singleSourceInfo.matIE_partical_x;
                 
-                /*plan B*/
-                if (rank==mpiRoot && isOutPutLog) this->logger->trace("获取一次场...");
-                this->getEp_AEM_RW(comm, singleSourceInfo, savePrefixEp, (save_root_dir/"AEM_EP_IE").string());
-                if (rank==mpiRoot && isOutPutLog) this->logger->trace("获取积分方程矩阵...");
-                this->getIE_AEM_RW(comm, singleSourceInfo, savePrefixIE, (save_root_dir/"AEM_EP_IE").string());
-                if (rank==mpiRoot && isOutPutLog) this->logger->trace("计算矩阵L...");
-                Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*deltaMod_inIECells_triple;
+                /* 获取本测点的一次场和积分方程矩阵*/
+                if (rank==mpiRoot && isOutPutLog) this->logger->trace("获取一次场Ep 与积分方程矩阵IE,IEpx...");
+                double time_getEp, time_getIE, time_evalL;
+                evalTimeInfoChrono("getEp_AEM_RW");
+                    this->getEp_AEM_RW(comm, singleSourceInfo, savePrefixEp, (save_root_dir/"AEM_EP_IE").string());
+                time_getEp = evalTimeInfoChrono("getEp_AEM_RW");
                 
-                // Eigen::VectorXcd read_Ep = singleSourceInfo.ElecFieldPrimary;
-                // Eigen::SparseMatrix<COMPLEX128_t> read_IE = singleSourceInfo.matIntgralEquationOfEs;
-                // Eigen::SparseMatrix<COMPLEX128_t> read_IEpx = singleSourceInfo.matIE_partical_x;
+                evalTimeInfoChrono("getIE_AEM_RW");
+                    this->getIE_AEM_RW(comm, singleSourceInfo, savePrefixIE, (save_root_dir/"AEM_EP_IE").string());
+                time_getIE = evalTimeInfoChrono("getIE_AEM_RW");
 
-                // /*检查两种方式哪个不对*/
-                // if (rank==mpiRoot){
-                //     this->logger->trace("检查两种方式哪个不对...");
-                //     this->logger->trace("eval_Ep.norm:{:.6e}, read_Ep.norm:{:.6e}", eval_Ep.norm(), read_Ep.norm());
-                //     this->logger->trace("eval_IE.norm:{:.6e}, read_IE.norm:{:.6e}", eval_IE.norm(), read_IE.norm());
-                //     this->logger->trace("eval_IEpx.norm:{:.6e}, read_IEpx.norm:{:.6e}", eval_IEpx.norm(), read_IEpx.norm());
-                //     this->logger->trace("matL_SingleCol_gen.norm:{:.6e}, matL_SingleCol.norm:{:.6e}", matL_SingleCol_gen.norm(), matL_SingleCol.norm());
-                // }
+                evalTimeInfoChrono("getIEpx_AEM_RW");
+                Eigen::VectorXcd matL_SingleCol = this->constrainMatrix.transpose()*singleSourceInfo.matIntgralEquationOfEs.transpose()*deltaMod_inIECells_triple;
+                time_evalL = evalTimeInfoChrono("getIEpx_AEM_RW");
+                
                 time_getEpAndIE_AEM_RW =  evalTimeInfoChrono("getEpAndIE_AEM_RW");
-                if (rank==mpiRoot && isOutPutLog) this->logger->trace("获取一次场, 耗时：{:.3f} s", time_getEpAndIE_AEM_RW/1e6);
-                /*eval matrix L single col*/
-                /*gather rhs and set to solver*/
+                if (rank==mpiRoot && isOutPutLog) this->logger->trace("获取一次场, 耗时：{:.3f} s, Ep:{:.3f} s, IE: {:.3f} s, L: {:.3f} s", time_getEpAndIE_AEM_RW/1e6, time_getEp/1e6, time_getIE/1e6, time_evalL/1e6);
+
+                /*eval matrix L single col, gather rhs and set to solver*/
                 if (rank==mpiRoot) {
                     //计算每个节点上rhs数量和偏移量,基础矩阵，未放大
                     Eigen::MatrixXi recvcounts_displs_base(size, 2);
@@ -1228,6 +1218,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                         recvcounts_displs_base(i, 1) = recvcounts_displs_base(i, 0)+ recvcounts_displs_base(i-1, 1);
 
                     /*聚合Ep, 用在伴随正演*/
+                    if (rank==mpiRoot && isOutPutLog) this->logger->trace("聚合Ep...");
                     evalTimeInfoChrono("gather_Ep");
                     Eigen::MatrixXi recvcounts_displs = singleSourceInfo.ElecFieldPrimary.size()*recvcounts_displs_base;
                     int groupDataShift = loop*size*this->unZipSize;/*放大成棱边数量*/
@@ -1236,11 +1227,14 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     
                     /*不聚合rhs, 使用聚合得到的Ep， 计算出rhs*/
                     evalTimeInfoChrono("simulation_AEM_eval_rhs_phase");
-                    if (rank==mpiRoot && isOutPutLog) this->logger->trace("使用聚合得到的Ep,计算出rhs...");
-                    singleSourceInfo.rhs.resize(this->zipSize);
-                    writeMatEsSingleFreq.block(0, loop*size, this->zipSize, rhs_cols) = spMat_freq_MC_for_rhs_eval*writeMatEpSingleFreq.block(0, loop*size, this->unZipSize, rhs_cols);
+                    singleSourceInfo.rhs = spMat_freq_MC_for_rhs_eval*singleSourceInfo.ElecFieldPrimary;/*计算出本节点的RHS,下一步聚合*/
+                    recvcounts_displs = recvcounts_displs_base*singleSourceInfo.rhs.size();/*放大成棱边数量*/
+                    groupDataShift = loop*size*singleSourceInfo.rhs.size();/*偏移____压缩后棱边数量*/
+                    MPI_Gatherv(singleSourceInfo.rhs.data(), singleSourceInfo.rhs.size(), complex_type, writeMatEsSingleFreq.data()+groupDataShift, recvcounts_displs.data(), recvcounts_displs.data()+size, complex_type, mpiRoot, comm);
                     time_eval_rhs_phase = evalTimeInfoChrono("simulation_AEM_eval_rhs_phase");
-                    
+
+                    if (rank==mpiRoot && isOutPutLog) this->logger->trace("使用聚合得到的Ep,计算出rhs. ({},{})x({},{}), nnz:{}, 耗时：{:.3f} s", spMat_freq_MC_for_rhs_eval.rows(), spMat_freq_MC_for_rhs_eval.cols(), writeMatEpSingleFreq.rows(), writeMatEpSingleFreq.cols(), spMat_freq_MC_for_rhs_eval.nonZeros(), time_eval_rhs_phase/1e6);
+
 
                     /*设置rhs 右端项并求解获得Es, 把RHS设置到Es，求解之后直接放在Es上*/
                     evalTimeInfoChrono("simulation_AEM_solve_phase");
@@ -1249,7 +1243,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     groupDataShift = loop*size*this->zipSize;/*偏移____压缩后棱边数量*/
                     mumpsPPSolver.setRhs(Eigen::Map<MUMPSpp::ParallelMumpsSolver<COMPLEX128_t>::EigenDenseMatrix>( writeMatEsSingleFreq.data() + groupDataShift, this->zipSize, rhs_cols));
 
-                    if (rank==mpiRoot && isOutPutLog) this->logger->trace("设置RHS完成, 开始求解, mumpsPPSolver.solve();...");
+                    if (rank==mpiRoot && isOutPutLog) this->logger->trace("设置RHS完成, 开始求解, mumpsPPSolver.solve()...");
                     mumpsPPSolver.solve(); //求解器求解
                     time_solve_phase = evalTimeInfoChrono("simulation_AEM_solve_phase");
                     
@@ -1362,6 +1356,9 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     /*聚合Ep*/
                     MPI_Gatherv(singleSourceInfo.ElecFieldPrimary.data(), singleSourceInfo.ElecFieldPrimary.size(), complex_type,
                     nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合Ep*/
+                    /*计算出本节点的RHS,下一步聚合*/
+                    singleSourceInfo.rhs = spMat_freq_MC_for_rhs_eval*singleSourceInfo.ElecFieldPrimary;
+                    MPI_Gatherv(singleSourceInfo.rhs.data(), singleSourceInfo.rhs.size(), complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);
                     /*求解器求解*/
                     mumpsPPSolver.solve();
                     /*聚合matL*/
@@ -1388,6 +1385,7 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                 // this->logger->warn("rank {} has no data to process.", rank);
                 Eigen::VectorXcd null_rhs_L_EpEs(this->zipSize), yPred_null(this->modelSize);
                 MPI_Gatherv(null_rhs_L_EpEs.data(), 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合Ep*/
+                MPI_Gatherv(null_rhs_L_EpEs.data(), 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合RHS*/
                 mumpsPPSolver.solve();/*求解*/ 
                 MPI_Gatherv(null_rhs_L_EpEs.data(), 0, complex_type, nullptr, nullptr, nullptr, complex_type, mpiRoot, comm);/*聚合matL*/
                 MPI_Scatterv(nullptr, nullptr, nullptr, complex_type, null_rhs_L_EpEs.data(), 0, complex_type, mpiRoot, comm);/*分发Es*/
