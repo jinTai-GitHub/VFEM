@@ -263,6 +263,7 @@ template<SupportedScalar Scalar> inline void ShermanMorrisonWoodburySolver<Scala
 template<SupportedScalar Scalar>
 inline void ShermanMorrisonWoodburySolver<Scalar>::solveHostBlocked(const EigenDenseMatrix& U, const EigenDenseMatrix& V, const EigenDenseMatrix& RHS, EigenDenseMatrix & Xout, const int& blockSize)
 {
+    // EigenDenseMatrix U=Uin, V=Vin;
     /*这里V不以转置的形式输入， U,V 形状应该相同, U*/
     log(spdlog::level::info, "块smwpp: 开始计算, U.shape:({},{}), V.shape:({},{}), RHS.shape:({},{}), blockSize={}",
          U.rows(), U.cols(), V.rows(), V.cols(), RHS.rows(), RHS.cols(), blockSize);
@@ -270,6 +271,20 @@ inline void ShermanMorrisonWoodburySolver<Scalar>::solveHostBlocked(const EigenD
     if (V.cols() != U.cols()) log(spdlog::level::err, "块smwpp: V.cols({}) != U.cols({})", V.cols(), U.cols());
     if (U.rows() != RHS.rows()) log(spdlog::level::err, "块smwpp: U.rows({}) != RHS.rows({})", U.rows(), RHS.rows());
     
+    /*按照blockSize 从U,V中抽取数据重新排序*/
+    // if(true){
+    //     int blockNum = U.cols()/blockSize + (U.cols()%blockSize == 0 ? 0 : 1);/*确定总共有多少个block*/
+    //     int elemInLastBlock = U.cols()%blockSize;/*最后一块的元素少一些，有 elemInLastBlock 个*/
+    //     /*更新U,V*/
+    //     for(int i=0;i<U.cols();i++){
+    //         int rowIndex = i/blockNum, colIndex = i%blockNum; /*编号按行排列时的, i 对应的行列号, index(row,col) =i */
+    //         int oriIndex = rowIndex*blockNum + colIndex; /*编号按列排列时的, i 对应的行列号, index(row,col) =i */
+    //         if( rowIndex >elemInLastBlock) oriIndex -= (rowIndex - elemInLastBlock); /*减去超过的元素*/
+    //         U.col(U.cols()-i-1) = Uin.col(oriIndex);
+    //         V.col(V.cols()-i-1) = Vin.col(oriIndex);
+    //     }
+    // }
+
     /*
     求解 (A + \sum_{i=1}^{n} U_i V_i^T) X = RHS
     其中 A 是一个简单矩阵，容易求逆的.

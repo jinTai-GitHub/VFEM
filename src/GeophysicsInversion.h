@@ -569,7 +569,6 @@ public:
         file.close();
         configJson = stateJson["config"];/*保存在config*/
         resultsJson = stateJson["result"];//保存在results
-
         /*stateJson*/
         taskName = stateJson["taskName"];//任务名称
         workSpacePath_ = std::filesystem::path(stateJson["workSpacePath"]);
@@ -1164,16 +1163,17 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(const std::string& worksp
         //可以修正为回调函数  callBack_不进行收敛测试，直接进入下一次迭代
         if(result_.linearSearchSuccess){//default 
             for (int i=0; i<config_->lambdas.size(); i++){
-                log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*config_->lambda_adjustFactor_success);
+                log(spdlog::level::info, "未达到收敛标准 lambda 减小: lambda_{:2d}: {:.2e} * {:.2f}==>{:.2e}", 
+                    i, config_->lambdas[i], config_->lambda_adjustFactor_success, config_->lambdas[i]*config_->lambda_adjustFactor_success);
                 config_->lambdas[i] *= config_->lambda_adjustFactor_success;
             }// end for lambda
         }else{
             for(int i=0; i<config_->lambdas.size(); i++){
-                log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.6e}==>{:.6e}", i, config_->lambdas[i], config_->lambdas[i]*config_->lambda_adjustFactor_fail);
+                log(spdlog::level::info, "线搜索失败 lambda 增大: lambda_{:2d}: {:.2e} * {:.2f}==>{:.2e}", 
+                i, config_->lambdas[i], config_->lambda_adjustFactor_fail, config_->lambdas[i]*config_->lambda_adjustFactor_fail);
                 config_->lambdas[i] *= config_->lambda_adjustFactor_fail;
             }
         }//endif
-
     }//invLoop
     return ;
 

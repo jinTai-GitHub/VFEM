@@ -1950,9 +1950,6 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
 }
 
 
-
-
-
 void OctreeVFEMmpi::collectCells(std::vector<OcTreeCell *> &cellsVec, std::vector<int64_t> &cellModIndex, double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max)
 {
     /* 找到全部在积分区域内的单元，按照单元在模型中的编号顺序排列.
