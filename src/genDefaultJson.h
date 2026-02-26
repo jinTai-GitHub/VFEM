@@ -73,17 +73,17 @@ void setAEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::s
             recs(2,i*ny+j) = gridPtr->terrine_.getZ(x,y)-50.0; /*需要 build_dem_from_matrix*/
         }
     }
-    std::vector<double> freqs = {100};
+    std::vector<double> freqs = {500, 5000};
     Eigen::MatrixXd srcLocs(3,1);
     srcLocs << -10.0, 0.0, 0.0;
     auto AEMDipole_sPtr = std::make_shared<AEMDipole>("AEM_Dipole_001_", freqs, srcLocs);
     AEMDipole_sPtr->setAirEC(1e-6);/*设置计算中空气电导率(背景场介质电导率)*/
     surveyPtr->sourcePtr_ = AEMDipole_sPtr;
     surveyPtr->receivers_.setFieldType(0,0,0,0,0,1);/*是否接收 Ex, Ey, Ez, Hx, Hy, Hz*/
-    surveyPtr->WyRatio = 1e-5;
+    surveyPtr->WyRatio = 1e-4;
     surveyPtr->receivers_.setReceiverLocs(recs);
     surveyPtr->receivers_.setResolution(10.0);
-    surveyPtr->inv_modRegion_ << -600, 600, -600, 600, 100, 600;
+    surveyPtr->inv_modRegion_ << -1000, 1000, -1000, 1000, 100, 1000;
     surveyPtr->AEM_IEArea<<-600, 600, -600, 600, 0, 600;/*AEM积分方程的积分区域*/
     /*设置背景场参数*/
     surveyPtr->bgDepth.clear();
@@ -96,7 +96,7 @@ void setWFEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::
     double xMin = -1500, dx = 150;
     double yMin = -1500, dy = 150;
     int nx = 21, ny = 21;
-    Eigen::MatrixXd recs(3,nx*ny);
+    Eigen::MatrixXd recs(3,nx*ny + nx);
     recs.setZero();
 
     for (int i = 0; i < nx; i++) {
@@ -108,6 +108,16 @@ void setWFEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::
             recs(2,i*ny+j) = gridPtr->terrine_.getZ(x,y)+0.1; /*需要 build_dem_from_matrix*/
         }
     }
+
+    /*设置源信息*/
+    double xMin_tunnel = -1000, dx_tunnel = 100;
+    for (int i = 0; i < nx; i++) {
+        double x = xMin_tunnel + i*dx_tunnel;
+        recs(0,nx*ny+i) = x;
+        recs(1,nx*ny+i) = 0.0;
+        recs(2,nx*ny+i) = gridPtr->terrine_.getZ(x,0.0) + 50.0; /*需要 build_dem_from_matrix*/
+    }
+
     std::vector<double> freqs = {1, 10, 100, 200};
     std::filesystem::path dataPath = std::filesystem::path(surveyPtr->dataDir_);
     std::string WFEM_Ep_OFilename_ = (dataPath/"WFEM_Ep_Edges.csv").string();
@@ -116,7 +126,7 @@ void setWFEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::
     auto WFEM_sPtr = std::make_shared<WFEMSource>("WFEM_Source_001_", freqs, WFEM_Ep_OFilename_, WFEM_Ep_IFilename_);
     surveyPtr->sourcePtr_ = WFEM_sPtr;
     surveyPtr->receivers_.setFieldType(1,0,0,0,0,0);/*是否接收 Ex,Ey,Ez, Hx,Hy,Hz*/
-    surveyPtr->WyRatio = 1e-3;
+    surveyPtr->WyRatio = 1e-2;
 
     surveyPtr->receivers_.setReceiverLocs(recs);
     surveyPtr->receivers_.setResolution(5.0);

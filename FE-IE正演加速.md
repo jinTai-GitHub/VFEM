@@ -59,16 +59,16 @@ $$
 \mathbf{L} \mathbf{U}
 \end{align*}
 $$
-- 1.前代，求解方程$\mathbf{L} \mathbf{\eta} = \mathbf{B}$,则有：
+- 1.前代，求解方程$\mathbf{L} \mathbf{y} = \mathbf{B}$,则有：
 $$\begin{align*}
-\mathbf{\eta}_1 &= \mathbf{B}_1 \\
-\mathbf{\eta}_2 &= \mathbf{V}^T \mathbf{A}_1^{-1} \mathbf{\eta}_1 = \mathbf{V}^T \mathbf{A}_1^{-1} \mathbf{B}_1
+\mathbf{y}_1 &= \mathbf{B}_1 \\
+\mathbf{y}_2 &= \mathbf{V}^T \mathbf{A}_1^{-1} \mathbf{y}_1 = \mathbf{V}^T \mathbf{A}_1^{-1} \mathbf{B}_1
 \end{align*}$$
 
-- 2.回代，求解方程$\mathbf{U} \mathbf{E}_s = \mathbf{\eta}$,则有：
+- 2.回代，求解方程$\mathbf{U} \mathbf{E}_s = \mathbf{y}$,则有：
 $$\begin{align*}
 \mathbf{E}_s^a
-    &= (\mathbf{A}_2 - \mathbf{V}^T \mathbf{A}_1^{-1} \mathbf{V})^{-1} \mathbf{\eta}_2 
+    &= (\mathbf{A}_2 - \mathbf{V}^T \mathbf{A}_1^{-1} \mathbf{V})^{-1} \mathbf{y}_2 
     &= (\mathbf{A}_2 - \mathbf{V}^T \mathbf{A}_1^{-1} \mathbf{V})^{-1} \mathbf{V}^T \mathbf{A}_1^{-1} \mathbf{B}_1,\\
 \mathbf{E}_s^g 
     &= \mathbf{A}_1^{-1} (\mathbf{B}_1 - \mathbf{V} \mathbf{E}_s^a)
