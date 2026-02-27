@@ -1133,6 +1133,13 @@ void Octree::toVTKFile(const char *filename)
     for(auto leafCellPtr : this->totalLeafCellPtr){
         fprintf(file, "%lld\n", leafCellPtr->depth);//输出标量数据
     }
+
+    fprintf(file, "SCALARS cell_halfZ double 1\n");//标量数据，名称，类型，每点数据数量
+    fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
+    for(auto leafCellPtr : this->totalLeafCellPtr){
+        fprintf(file, "%.4f\n", leafCellPtr->halfSize.z);//输出标量数据
+    }
+
     fprintf(file, "SCALARS cell_EC double 1\n");//标量数据，名称，类型，每点数据数量
     fprintf(file, "LOOKUP_TABLE default\n");//查找表，默认
     for(auto leafCellPtr : this->totalLeafCellPtr){

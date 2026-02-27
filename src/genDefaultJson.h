@@ -61,7 +61,7 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     gridPtr->addAnomaly(anomaly1);
     gridPtr->addAnomaly(anomaly2);
     gridPtr->addAnomaly(invRegion);
-    
+
 }
 
 void setAEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::shared_ptr<Grid>& gridPtr) {
@@ -80,7 +80,7 @@ void setAEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::s
             recs(2,i*ny+j) = gridPtr->terrine_.getZ(x,y)-50.0; /*需要 build_dem_from_matrix*/
         }
     }
-    std::vector<double> freqs = {100};
+    std::vector<double> freqs = {500, 1000};
     Eigen::MatrixXd srcLocs(3,1);
     srcLocs << -10.0, 0.0, 0.0;
     auto AEMDipole_sPtr = std::make_shared<AEMDipole>("AEM_Dipole_001_", freqs, srcLocs);
