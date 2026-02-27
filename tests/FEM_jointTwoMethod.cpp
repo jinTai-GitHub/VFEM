@@ -71,9 +71,9 @@ void genGrid(std::shared_ptr<Grid>& gridPtr, std::vector<std::shared_ptr<Survey>
     }
     // octree.subdivideWithMetralFunc(terrine.maxDepth_, terrine.minDepth_, 0.01, targetBBox, 6, terrine);/*terrine 有operator(x,y,z)*/
     /*异常体, 若当前是反演，不需要剖分异常体区域，只需要剖分反演区域*/
-    AnomalyType divideType = argv_runINV ? AnomalyType::InvRegion : AnomalyType::Anomaly;
+    AnomalyType skipType = argv_runINV ? AnomalyType::Anomaly : AnomalyType::InvRegion;
     for(auto anomoly : gridPtr->anomalies_){
-        if(anomoly.type_ != divideType) continue;/*若不是当前需要剖分的类型，跳过*/
+        if(anomoly.type_ == skipType) continue;/*若不是当前需要剖分的类型，跳过*/
         octree.subdivideWithMetralFunc(anomoly.maxDepth_, anomoly.minDepth_, 0.01, 
                                     anomoly.range_.data(), anomoly.range_.size(), anomoly, anomoly.maxInnerDepth_);
         if(rank==root) gridPtr->log(spdlog::level::info, "生成异常体: anomoly BBox: {}, Depth:[{},{}], divide...",anomoly.range_, anomoly.minDepth_,anomoly.maxDepth_);
@@ -423,6 +423,7 @@ int main (int argc, char *argv[]) {
     /*解析输入参数是正演还是反演*/
     std::string loadJson = "Default___";
     bool argv_runINV =false;//是否进行反演
+    bool invGridEnabled=false;
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--inv" || std::string(argv[i]) == "--INV" 
         || std::string(argv[i]) == "-inv" || std::string(argv[i]) == "-INV") {
@@ -430,7 +431,11 @@ int main (int argc, char *argv[]) {
         if (std::string(argv[i]) == "-json" || std::string(argv[i]) == "-Json"){
             loadJson = std::string(argv[i+1]);
         }
+        if (std::string(argv[i]) == "--invGridEnabled" 
+            || std::string(argv[i]) == "--INVGRIDENABLED") invGridEnabled = true;
+            
     }
+    
 
     /*获取json路径*/
     char chPtr[1024];
@@ -508,7 +513,11 @@ int main (int argc, char *argv[]) {
 
     /*生成网格*/
     if(rank==root) vfemInfo.log(spdlog::level::info, "生成网格...");
-    genGrid(gridPtr, surveyPtrs, physicsPtr, true, rank, size, root);
+    if(invGridEnabled){
+        genGrid(gridPtr, surveyPtrs, physicsPtr, true, rank, size, root);
+    }else{
+        genGrid(gridPtr, surveyPtrs, physicsPtr, argv_runINV, rank, size, root);
+    }
     if (rank == root) { // output octree
         physicsPtr->octreeVFEM.toVTKFile(gridPtr->grid_Filename_.c_str());
         vfemInfo.log(spdlog::level::info, "outGrid is:{}", gridPtr->grid_Filename_);

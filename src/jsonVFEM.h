@@ -10,13 +10,13 @@ enum class DipoleType {Electric/*电偶极子 */,Magnetic /*磁偶极子*/, Unkn
 // enum class SourceType {ElecDipoles/*电偶极子 */,MagDipoles/*磁偶极子 */, FieldFromFile/*从文件中读取一次场*/, Unknown=-1,};
 enum class FieldType  {Ex,Ey,Ez,Hx,Hy,Hz, Unknown=-1};
 enum class WorkType   {AEM,WFEM};
-enum class AnomalyType {Anomaly, InvRegion, Unknown=-1};
+enum class AnomalyType {Anomaly, InvRegion, Refined, Unknown=-1};
 // map TaskState values to JSON as strings
 NLOHMANN_JSON_SERIALIZE_ENUM( DipoleType,   {{DipoleType::Electric, "Electric"},{DipoleType::Magnetic, "Magnetic"},{DipoleType::Unknown, nullptr},});
 // NLOHMANN_JSON_SERIALIZE_ENUM( SourceType,   {{SourceType::ElecDipoles, "ElecDipoles"},{SourceType::MagDipoles, "MagDipoles"},{SourceType::FieldFromFile, "FieldFromFile"},{SourceType::Unknown, nullptr},});
 NLOHMANN_JSON_SERIALIZE_ENUM( FieldType,    {{FieldType::Ex, "Ex"}, {FieldType::Ey, "Ey"},{FieldType::Ez, "Ez"},{FieldType::Hx, "Hx"},{FieldType::Hy, "Hy"},{FieldType::Hz, "Hz"},{FieldType::Unknown, nullptr},});
 NLOHMANN_JSON_SERIALIZE_ENUM( WorkType,     {{WorkType::AEM, "AEM"}, {WorkType::WFEM, "WFEM"},});
-NLOHMANN_JSON_SERIALIZE_ENUM( AnomalyType,  {{AnomalyType::Anomaly, "Anomaly"},{AnomalyType::InvRegion, "InvRegion"},{AnomalyType::Unknown, nullptr},});
+NLOHMANN_JSON_SERIALIZE_ENUM( AnomalyType,  {{AnomalyType::Anomaly, "Anomaly"},{AnomalyType::InvRegion, "InvRegion"}, {AnomalyType::Refined, "Refined"}, {AnomalyType::Unknown, nullptr},});
 
 class Receiver{
     public:
@@ -227,6 +227,8 @@ class Grid: public logsNS::Logger{
         };
         double getMaterial(double x, double y, double z){
             for (auto& anomaly : anomalies_) {
+                /*Refined类型的anomaly不参与初始网格的划分，只参与后续的细化*/
+                if (anomaly.type_ == AnomalyType::Refined) continue;
                 if (anomaly(x, y, z) == -1) return anomaly.getMaterial();
             }
             if (terrine_(x, y, z) == -1) return terrine_.getMaterial();

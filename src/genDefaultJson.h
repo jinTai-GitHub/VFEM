@@ -25,7 +25,7 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     std::shared_ptr<Grid> gridPtr = vfemInfo.getGrid();
 
     // double gridHalfsize = 3072;
-    gridPtr->grid_halfSize_ << 3072, 3072, 1536;
+    gridPtr->grid_halfSize_ << 2048, 2048, 1536;
     gridPtr->grid_origin_   << 0, 0, 512;
     /*设置地形信息*/
     Eigen::MatrixXd terine;
@@ -35,7 +35,7 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     gridPtr->terrine_.setDivideDepth(7, 7);
 
     /*设置异常体信息*/
-    Anomaly anomaly1, anomaly2,invRegion;
+    Anomaly anomaly1, anomaly2,invRegion, AEMRefined;
     anomaly1.setRange(-500, 0, -500, 500, 512-128-128, 512+128-128);
     anomaly1.setMaterial(0.02);
     anomaly1.setDivideDepth(8,7,7);
@@ -51,10 +51,17 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     invRegion.setDivideDepth(7,7,7);
     invRegion.setAnomalyType(AnomalyType::InvRegion);
 
+
+    AEMRefined.setRange(-1200, 1200, -1200, 1200, 0, 100);
+    AEMRefined.setMaterial(0.01);
+    AEMRefined.setDivideDepth(8,8,8);
+    AEMRefined.setAnomalyType(AnomalyType::Refined);
+
+    gridPtr->addAnomaly(AEMRefined);
     gridPtr->addAnomaly(anomaly1);
     gridPtr->addAnomaly(anomaly2);
     gridPtr->addAnomaly(invRegion);
-
+    
 }
 
 void setAEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::shared_ptr<Grid>& gridPtr) {
@@ -73,7 +80,7 @@ void setAEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::s
             recs(2,i*ny+j) = gridPtr->terrine_.getZ(x,y)-50.0; /*需要 build_dem_from_matrix*/
         }
     }
-    std::vector<double> freqs = {500, 5000};
+    std::vector<double> freqs = {100};
     Eigen::MatrixXd srcLocs(3,1);
     srcLocs << -10.0, 0.0, 0.0;
     auto AEMDipole_sPtr = std::make_shared<AEMDipole>("AEM_Dipole_001_", freqs, srcLocs);
@@ -143,7 +150,7 @@ void setWFEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::
 std::string genDefaultJointInfo(const std::string& dirName) {
     VFEMinfo vfemInfo;
     vfemInfo.initWorkspace(dirName);
-    vfemInfo.logInfo_->logLevel_ = spdlog::level::trace;
+    vfemInfo.logInfo_->logLevel_ = spdlog::level::info;
     vfemInfo.initLogger();
     auto logger = vfemInfo.getLogger();
     setDefaultGrid(vfemInfo);
