@@ -49,5 +49,5 @@ typedef std::complex<double> COMPLEX128_t;
 #define ALWAYSE_USE_HPZ_TO_NOMALIZE  false
 
 #define LOCK_GROUND_METERIAL false //是否锁定地面材质
-
+#define DropFunction ture
 #endif // base_h

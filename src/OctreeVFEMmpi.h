@@ -10,6 +10,7 @@
 #include <filesystem>
 typedef std::complex<double> COMPLEX128_t;
 typedef std::complex<float> COMPLEX64_t;
+
 class OctreeVFEMmpi: public Octree{
     public:
     std::string analyzePrefix="analyze_defaultprefix"; //分析文件前缀
@@ -79,9 +80,18 @@ class OctreeVFEMmpi: public Octree{
     double maxSigma = 10.0;
     double minSigma = 1e-3;
 
+    auto getEp_AEM_RW(const MPI_Comm& comm, AEMSourceInfo& sourceInfo,const std::string &save_prefix = "AEM_Ep_MTX", const std::string &save_dir = "./getEp_AEM_RW");
+    auto getIE_AEM_RW(const MPI_Comm& comm, AEMSourceInfo& sourceInfo,const std::string &save_prefix = "AEM_IE_SPMTX", const std::string &save_dir = "./getIE_AEM_RW");
 
     // resorted funcs used;
     void updateIndex();
+    void gatherSimulationInfo();
+    void gatherModelInfo(); //广播materials[MODEL], materials[TOTAL]
+    /*设置分层背景场参数，生成backgroundEC_vec*/
+    void setLayered_bgEC(const std::vector<double> &bgDepth, const std::vector<double> &bgEC);
+    void evalLayered_bgEC(const std::vector<double> &bgDepth, const std::vector<double> &bgEC, Eigen::VectorXcd &bgECvec_out);
+    void getBackgroundEC(Eigen::VectorXcd &ECvec_out);
+    void setBackgroundEC(const Eigen::VectorXcd &ECvec_out);
 
     /// @brief 设置多源信息
     /// @params multiSource_Loc，multiSource_Dir，multiTarget_Loc，multiTarget_Dir: 每个源的空间信息，
@@ -91,22 +101,19 @@ class OctreeVFEMmpi: public Octree{
     void setMultiPointInfo(Eigen::Map<Eigen::MatrixXd> multiSource_Loc, Eigen::Map<Eigen::MatrixXd> multiSource_Dir, Eigen::Map<Eigen::MatrixXd> multiTarget_Loc, Eigen::Map<Eigen::MatrixXd> multiTarget_Dir, Eigen::Map<Eigen::MatrixXi> multiSource_IsMagDipole);
     void setInfoForEachSource(Eigen::Map<Eigen::MatrixXd> multi_momentForEachSource, Eigen::Map<Eigen::MatrixXd> multi_freqsForEachSource);
     void setIntegralRangeForMultiPoint(double xIntRange_min, double xIntRange_max, double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max);
-    
-    void gatherSimulationInfo();
-    void gatherModelInfo(); //广播materials[MODEL], materials[TOTAL]
+    void setBackgroundEC_Green(COMPLEX128_t backgroundEC_Green); //设置背景场参数
+    void saveObsData(const std::string& filename);
+    void readObsData(const std::string& filename);
 
     void checkConstrain(); //检查边界和悬挂棱边
     void checkHangEdges(int *edgeTypeArr, uint64_t arrLen); //检查悬挂棱边
 
-    void runPredictionParallel(bool IsSymmetric=true, bool isEvalAdjoint=false);
+
     void simulation_AEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = ""); //正演
     void genJacobi_AEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = ""); //伴随正演，生成雅可比矩阵
     inline void getYpred_AEM(Eigen::VectorXcd &yPreds);
     inline void getJacobiE_AEM(Eigen::MatrixXcd &matJacobi_E);
     inline void getJacobiL_AEM(Eigen::MatrixXcd &matJacobi_L);
-
-    void saveObsData(const std::string& filename);
-    void readObsData(const std::string& filename);
 
     void setECrange(double maxSigma, double minSigma);
     Eigen::VectorXcd lnEC2EC(const Eigen::VectorXcd &xIn);
@@ -122,7 +129,7 @@ class OctreeVFEMmpi: public Octree{
  
     void genConstraintWm();
     void genDataConstraintWy();
-    void setlambda(double lambda_m, double lambda_diff1_x, double lambda_diff1_y, double lambda_diff1_z);
+    
 
     /// @brief 按照非模型单元和模型单元生成系统矩阵，非模型单元在不同频率下的矩阵是相同的，模型单元在不同频率下矩阵不同，因此多频计算时候只需要计算一次非模型单元矩阵
     /// @param IsSymmetric 是否生成对称矩阵。是的话，矩阵的右上角和左下角是对称的，不会填充另一半
@@ -136,14 +143,10 @@ class OctreeVFEMmpi: public Octree{
     void assembleSystemMatrx_twoPart_Brhs(AEMSourceInfo &sourceInfo);
     void assembleSystemMatrx_twoPart_Amat(MUMPSEigenSolver &solver, double Frequency);
     
-    
     void collectCells(std::vector<OcTreeCell*>& cellsVec, std::vector<int64_t> &cellModIndex, double xIntRange_min, double xIntRange_max,double yIntRange_min, double yIntRange_max, double zIntRange_min, double zIntRange_max);
     void eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo);
     
-    void solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver);
-    void solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver);
-    void evalAdjoint_Row(AEMSourceInfo &sourceInfo, Eigen::Map<Eigen::MatrixXcd> solvedvT);
-   
+
     void eval_Hp(AEMSourceInfo &sourceInfo);
     void eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdjoint);
     
@@ -167,17 +170,11 @@ class OctreeVFEMmpi: public Octree{
     void saveInvModels(const std::vector<Eigen::VectorXcd> &xInvLogs, const int &invStps);//保存反演结果，到vtk(可视化)
 
     //将单元的材料参数更新从网格中更新到materials[MODEL]，materials[TOTAL]中
-    void updateMaterialsMatrix();//这个函数兼容性有问题，只支持AEM的数据。需要调整
     void updateMaterialsFromCells(std::function<bool(double, double, double)> isModelCell_in);
-    bool isModCell(OcTreeCell *cellptr, double &maxDistance2);
-    void setBackgroundEC_Green(COMPLEX128_t backgroundEC_Green);
+    
     void setBackgroundEC_Geometry(std::function<COMPLEX128_t(double, double, double)> EC_geometry);
     void setBackgroundECvec(const Eigen::VectorXcd &ECvec);/*设置 backgroundEC_vec*/
-    /*设置分层背景场参数，生成backgroundEC_vec*/
-    void setLayered_bgEC(const std::vector<double> &bgDepth, const std::vector<double> &bgEC);
-    void evalLayered_bgEC(const std::vector<double> &bgDepth, const std::vector<double> &bgEC, Eigen::VectorXcd &bgECvec_out);
-    void getBackgroundEC(Eigen::VectorXcd &ECvec_out);
-    void setBackgroundEC(const Eigen::VectorXcd &ECvec_out);
+
     /*WFEM modules*/
     Eigen::VectorXcd backgroundEC_vec/*一次场的（背景）电导率, nCells*/;//可能别的地方也要用
     Eigen::MatrixXd receLocsWFEM/*接受点位置(3, nLocs)*/;
@@ -208,28 +205,36 @@ class OctreeVFEMmpi: public Octree{
     void evalMatrixL_Loc_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::MatrixXi& receFieldsWFEM, Eigen::SparseMatrix<double> &matLLocWFEM, const auto logFlag);
     void evalMatrixL_Freq_WFEM(const Eigen::MatrixXd &receLocs, const Eigen::MatrixXi& receFieldsWFEM, const Eigen::VectorXd &freqsWFEM, Eigen::MatrixXcd &matLfreqWFEM);
     void evalMatrixL_WFEM(Eigen::SparseMatrix<COMPLEX128_t> &matLWFEM, const Eigen::SparseMatrix<double> &matLLocWFEM, const Eigen::VectorXcd &matLfreqWFEM_col);
-    void simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjoint);
-    void simulation_WFEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = ""); /*只正演，并且保存数据到指定路径*/
+    /*只正演，并且保存数据到指定路径*/
+    void simulation_WFEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = ""); 
     /*从指定路径获取mumps状态，进行伴随正演获取jacobi矩阵*/
     void genJacobi_WFEM(const MPI_Comm& comm, const std::string &save_dir = "", const std::string &save_prefix = "");
     void genGradient_WFEM(Eigen::VectorXcd &residualError, Eigen::VectorXcd &outGradient, const MPI_Comm &comm, const std::string &save_dir, const std::string &save_prefix);
-
     /*将模型单元分组，在各个节点上生成mats_CMCt*/
     void genDistributedMats_CMCt(const MPI_Comm& comm);
     void evalDistributedJacobian(Eigen::MatrixXcd& jacobian_Hostout, const Eigen::MatrixXcd& matVt_cols, const MPI_Comm& comm, const double& frequency, const Eigen::MatrixXcd &Ep_plus_Es, const int& workType=0);/*workType=0,AEM, EpEs.cols=Vt.cols; workType=1, EpEs.cols=1, WFEM*/
     
-
     /// @brief 生成模型约束矩阵 Wmx,Wmy,Wmz,Wm
     /// @param modelConstraints 
     void genConstraintWm(std::vector<Eigen::SparseMatrix<double>> &modelConstraints);
-    
     /*让某一个通信子的成员来计算，每个测点的观测数据需要的积分方程单元*/
     Eigen::VectorXi recored_ECellsTotalIndex;
-    
     int IECells_index_version =20250807, recoded_IECells_index_version=-20250806;
     void genIECellsInfo(const MPI_Comm& comm, Eigen::VectorXi& outPut_IECellsTotalIndex, Eigen::MatrixXd& obsPoints_3rows, Eigen::VectorXd& IE_Range6d);
 
-    auto getEp_AEM_RW(const MPI_Comm& comm, AEMSourceInfo& sourceInfo,const std::string &save_prefix = "AEM_Ep_MTX", const std::string &save_dir = "./getEp_AEM_RW");
-    auto getIE_AEM_RW(const MPI_Comm& comm, AEMSourceInfo& sourceInfo,const std::string &save_prefix = "AEM_IE_SPMTX", const std::string &save_dir = "./getIE_AEM_RW");
+
+
+#if DropFunction
+/*把那些不用的函数放在这里准备删掉*/
+    void runPredictionParallel(bool IsSymmetric=true, bool isEvalAdjoint=false);
+    void simulation_WFEM(const MPI_Comm& comm, const bool& isEvalAdjoint);
+
+    void solveWithMUMPS(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver);
+    void solveWithMUMPSAdjoint(AEMSourceInfo &sourceInfo, MUMPSEigenSolver &solver);
+    void evalAdjoint_Row(AEMSourceInfo &sourceInfo, Eigen::Map<Eigen::MatrixXcd> solvedvT);
+    void setlambda(double lambda_m, double lambda_diff1_x, double lambda_diff1_y, double lambda_diff1_z);
+    bool isModCell(OcTreeCell *cellptr, double &maxDistance2);
+    void updateMaterialsMatrix();//这个函数兼容性有问题，只支持AEM的数据。需要调整
+#endif
 };
 #endif

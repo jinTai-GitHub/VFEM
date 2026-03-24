@@ -23,10 +23,7 @@ void localWork(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& physics
         //等待任务
         MPI_Bcast(&task, 1, MPI_INT, root, mpiComm);
         if(rank==1) vfemInfo.log(spdlog::level::info, "子节点[{}]收到任务[{}]", rank, task);
-        if (task == 1 || task==2) {//run 并行任务
-            bool isEvalAdjoint = (task == 2);
-            physicsPtr->octreeVFEM.simulation_WFEM(mpiComm, isEvalAdjoint);
-        }else if (task == -1) {//终止
+        if (task == -1) {//终止
             break;
         }else if (task == 3) {//同步仿真源和位置参数
             physicsPtr->octreeVFEM.gatherSimulationInfo();
@@ -133,8 +130,6 @@ void setWFEMReceivers(std::shared_ptr<PhysicsFDEM<Scalar>> physics, VFEMinfo& vf
     Eigen::VectorXcd bgECvec;
     octree.evalLayered_bgEC(sureyPtr->bgDepth, sureyPtr->bgEC, bgECvec);
     physics->setBgEC_WFEM(bgECvec);
-    // octree.setBackgroundEC_Green(1e-6);
-    // octree.setIntegralRangeForMultiPoint(-300, 300, -300, 300, 0, 500);//x_min, x_max, y_min, y_max, z_min, z_max
 }
 
 bool getWFEMEP(std::shared_ptr<PhysicsFDEM<double>>& physicsPtr, VFEMinfo& vfemInfo, std::shared_ptr<Survey>& sureyPtr, const bool& logEn=false){
