@@ -3,6 +3,15 @@
 #include "../src/eigenJson.h" 
 #include "../src/jsonVFEM.h"  
 
+inline double terrain_z(double& x, double& y) {
+    double pi = 3.1415926;
+    double z = (400 * std::sin(pi * x / 3000) * std::cos(pi * y / 4500) +  // 主山脉，波长6000/9000m
+         200 * std::sin(pi * x / 1500 + 1) * std::cos(pi * y / 2000 + 2) +  // 次级山脊
+         0*80 * std::sin(2 * pi * x / 600) * std::sin(2 * pi * y / 800) +  // 丘陵
+         0*25 * std::sin(2 * pi * x / 150) * std::cos(2 * pi * y / 200));  // 粗糙度
+    return z;
+}
+
 void genPlantXYZ(Eigen::MatrixXd &xyz) {
     double xmin = -4000, dx = 100;
     double ymin = -4000, dy = 100;
@@ -16,7 +25,8 @@ void genPlantXYZ(Eigen::MatrixXd &xyz) {
             double r = std::sqrt(x*x+y*y);
             xyz(0,i*ny+j) = x;
             xyz(1,i*ny+j) = y;
-            xyz(2,i*ny+j) = 0.0*std::cos(r/100.0)*std::exp(-r/1000.0)+0.01;
+            // xyz(2,i*ny+j) = 0.0*std::cos(r/100.0)*std::exp(-r/1000.0)+0.01;
+            xyz(2,i*ny+j) = terrain_z(x,y)*0.5;
         }
     }
 }
@@ -61,7 +71,6 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     gridPtr->addAnomaly(anomaly1);
     gridPtr->addAnomaly(anomaly2);
     gridPtr->addAnomaly(invRegion);
-
 }
 
 void setAEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::shared_ptr<Grid>& gridPtr) {
@@ -165,7 +174,7 @@ std::string genDefaultJointInfo(const std::string& dirName) {
     WFEMsurvey->initSurveyPath(vfemInfo.getSurveyPath());
     vfemInfo.surveys_.clear();
     vfemInfo.surveys_.push_back(AEMsurvey);
-    // vfemInfo.surveys_.push_back(WFEMsurvey);
+    vfemInfo.surveys_.push_back(WFEMsurvey);
     setAEMSurvey(vfemInfo, AEMsurvey, gridPtr);
     setWFEMSurvey(vfemInfo, WFEMsurvey, gridPtr);
     std::filesystem::path testJsonPath = std::filesystem::path(vfemInfo.getWorkSpace());
