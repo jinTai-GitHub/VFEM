@@ -13,6 +13,7 @@
 #include "unsupported/Eigen/MatrixFunctions"
 #include "Eigen/Sparse"
 #include <format>
+#include "./diffField.h" /*这个分支测试场差分的效果*/
 
 #pragma optimize("", off) //关闭优化选项
 #include "LoggerSpdlog.h"
@@ -1081,8 +1082,18 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(const std::string& worksp
         forwardModel_->saveModels(result_.model_History, result_.gradient_History);//可以保存模型
         /* TO DO 是不是应该在这里保存结果，或者重启结果？  */
         log(spdlog::level::info, "记录参数,保存到工作空间 state to config and data, iter:{:4d}...", iter);
+#if true
+        log(spdlog::level::info, "仅在这个分支，测试差分场的计算方案，能不能改进梯度。开始,每个频率数据量强行设置为441....");
+        auto matDiffL = genDiffFieldMatrix(result_.currentResidual.size(), 441);
+        result_.gradient_History.pop_back();/*把保存的梯度删掉*/
+        auto tempResidual = matDiffL.transpose()*matDiffL*result_.currentResidual;
+        auto modifiedGrid = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*tempResidual;
+        result_.gradient_History.push_back(modifiedGrid);/*把计算出来的梯度保存起来*/
+        log(spdlog::level::info, "仅在这个分支，测试差分场的计算方案，修正g = J.T @Wy.T @ Wy @L.T @L @ Res");
+        log(spdlog::level::info, "仅在这个分支，测试差分场的计算方案，能不能改进梯度。保存到.vtk....");
+        log(spdlog::level::info, "仅在这个分支，测试差分场的计算方案，能不能改进梯度。结束....");
+#endif
         stateManager_.saveState(config_, result_);
-
         //收敛检查前回调 preConvergenceCheckCallback
         for (const auto& callback : callbacks_) {
             callback->preConvergenceCheck(iter, config_, result_);
