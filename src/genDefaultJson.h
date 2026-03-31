@@ -75,7 +75,7 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     gridPtr->addAnomaly(AEMRefined);
     gridPtr->addAnomaly(anomaly1);
     gridPtr->addAnomaly(anomaly2);
-    gridPtr->addAnomaly(sourceAnomaly);
+    // gridPtr->addAnomaly(sourceAnomaly);
     gridPtr->addAnomaly(invRegion);
 }
 
@@ -140,7 +140,7 @@ void setWFEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::
         recs(2,nx*ny+i) = gridPtr->terrine_.getZ(x,0.0) + 50.0; /*需要 build_dem_from_matrix*/
     }
 
-    std::vector<double> freqs = {1, 10, 100, 200};
+    std::vector<double> freqs = {100, 200};
     std::filesystem::path dataPath = std::filesystem::path(surveyPtr->dataDir_);
     std::string WFEM_Ep_OFilename_ = (dataPath/"WFEM_Ep_Edges.csv").string();
     std::string WFEM_Ep_IFilename_ = (dataPath/"WFEM_Ep_Fields.csv").string();
@@ -152,7 +152,7 @@ void setWFEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::
 
     surveyPtr->receivers_.setReceiverLocs(recs);
     surveyPtr->receivers_.setResolution(5.0);
-    surveyPtr->inv_modRegion_ << -1000, 1000, -1000, 1000, 100, 1000;
+    surveyPtr->inv_modRegion_ << -1000, 1000, -1000, 9000, 100, 1000;
 
     /*设置背景场参数*/
     surveyPtr->bgDepth.clear();
