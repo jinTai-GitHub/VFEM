@@ -45,7 +45,7 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     gridPtr->terrine_.setDivideDepth(7, 7);
 
     /*设置异常体信息*/
-    Anomaly anomaly1, anomaly2,invRegion, AEMRefined;
+    Anomaly anomaly1, anomaly2,sourceAnomaly,invRegion, AEMRefined;
     anomaly1.setRange(-500, 0, -500, 500, 512-128-128, 512+128-128);
     anomaly1.setMaterial(0.02);
     anomaly1.setDivideDepth(8,7,7);
@@ -55,6 +55,11 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     anomaly2.setMaterial(0.005);
     anomaly2.setDivideDepth(8,7,7);
     anomaly2.setAnomalyType(AnomalyType::Anomaly);
+
+    sourceAnomaly.setRange(-500, 500, 8000-500, 8000+500, 512-128-128, 512+128-128);
+    sourceAnomaly.setMaterial(0.02);
+    sourceAnomaly.setDivideDepth(8,7,7);
+    sourceAnomaly.setAnomalyType(AnomalyType::Anomaly);
 
     invRegion.setRange(-1000, 1000, -1000, 1000, 100, 1000);
     invRegion.setMaterial(0.01);
@@ -70,6 +75,7 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     gridPtr->addAnomaly(AEMRefined);
     gridPtr->addAnomaly(anomaly1);
     gridPtr->addAnomaly(anomaly2);
+    gridPtr->addAnomaly(sourceAnomaly);
     gridPtr->addAnomaly(invRegion);
 }
 
@@ -109,9 +115,9 @@ void setAEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::s
 
 void setWFEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::shared_ptr<Grid>& gridPtr) {
     /*receivers*/
-    double xMin = -1500, dx = 300;
-    double yMin = -1500, dy = 300;
-    int nx = 11, ny = 11;
+    double xMin = -1500, dx = 150;
+    double yMin = -1500, dy = 150;
+    int nx = 21, ny = 21;
     Eigen::MatrixXd recs(3,nx*ny + nx);
     recs.setZero();
 
