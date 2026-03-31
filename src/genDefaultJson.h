@@ -61,9 +61,9 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     sourceAnomaly.setDivideDepth(8,7,7);
     sourceAnomaly.setAnomalyType(AnomalyType::Anomaly);
 
-    invRegion.setRange(-1000, 1000, -1000, 1000, 100, 1000);
+    invRegion.setRange(-1000, 1000, -1000, 8000+1000, 100, 1000);
     invRegion.setMaterial(0.01);
-    invRegion.setDivideDepth(7,7,7);
+    invRegion.setDivideDepth(6,6,6);
     invRegion.setAnomalyType(AnomalyType::InvRegion);
 
 
