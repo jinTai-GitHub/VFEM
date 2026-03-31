@@ -55,6 +55,8 @@ void genGrid(std::shared_ptr<Grid>& gridPtr, std::vector<std::shared_ptr<Survey>
     terrine.build_dem_from_matrix(terrine.terrineXYZ_);
     double targetBBox[6];
     terrine.getBoundingBox(targetBBox[0], targetBBox[1], targetBBox[2], targetBBox[3], targetBBox[4], targetBBox[5]);
+    if(rank==root) gridPtr->log(spdlog::level::info, 
+        "生成地形，bbox: [{}~{}, {}~{}, {}~{}]", targetBBox[0], targetBBox[1], targetBBox[2], targetBBox[3], targetBBox[4], targetBBox[5]);
     std::vector<Eigen::MatrixXd> demClouds;
     std::vector<int> depths;
     terrine.getDemClouds(demClouds, depths);
@@ -433,8 +435,8 @@ int main (int argc, char *argv[]) {
     /*获取json路径*/
     char chPtr[1024];
     if(rank==0){
-        if(loadJson=="Default___") loadJson = genDefaultJointInfo("./workspace/lastRun");
-        strcpy(chPtr, loadJson.c_str());
+        if(loadJson=="Default___") loadJson = genDefaultJointInfo("./workspace/sourceEffect_base");
+        strcpy(chPtr, loadJson.c_str()); 
         MPI_Bcast(chPtr, 1024, MPI_CHAR, 0, mpiComm);//广播路径
     }else{
         MPI_Bcast(chPtr, 1024, MPI_CHAR, 0, mpiComm);//广播路径

@@ -15,18 +15,18 @@ inline double terrain_z(double& x, double& y) {
 void genPlantXYZ(Eigen::MatrixXd &xyz) {
     double xmin = -4000, dx = 100;
     double ymin = -4000, dy = 100;
-    int nx = 81, ny = 81;
+    int nx = 81, ny = 201;
     xyz.resize(3,nx*ny);
     /*用sin(xy)函数生成地形数据*/
     for (int i = 0; i < nx; i++) {
-        double y = ymin + i*dy;
+        double x = xmin + i*dx;
         for (int j = 0; j < ny; j++) {
-            double x = xmin + j*dx;
+            double y = ymin + j*dy;
             double r = std::sqrt(x*x+y*y);
             xyz(0,i*ny+j) = x;
             xyz(1,i*ny+j) = y;
-            // xyz(2,i*ny+j) = 0.0*std::cos(r/100.0)*std::exp(-r/1000.0)+0.01;
-            xyz(2,i*ny+j) = terrain_z(x,y)*0.5;
+            xyz(2,i*ny+j) = 0.0*std::cos(r/100.0)*std::exp(-r/1000.0)+0.01;
+            // xyz(2,i*ny+j) = terrain_z(x,y)*0.0+0.01;/*地形数据，乘以0.0是为了测试平坦地形的情况，乘以1.0则是正常地形*/
         }
     }
 }
@@ -35,8 +35,8 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     std::shared_ptr<Grid> gridPtr = vfemInfo.getGrid();
 
     // double gridHalfsize = 3072;
-    gridPtr->grid_halfSize_ << 2048, 2048, 1536;
-    gridPtr->grid_origin_   << 0, 0, 512;
+    gridPtr->grid_halfSize_ << 2048*2, 2048*3, 1536;
+    gridPtr->grid_origin_   << 0, 4096, 512;
     /*设置地形信息*/
     Eigen::MatrixXd terine;
     genPlantXYZ(terine);
@@ -109,9 +109,9 @@ void setAEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::s
 
 void setWFEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::shared_ptr<Grid>& gridPtr) {
     /*receivers*/
-    double xMin = -1500, dx = 150;
-    double yMin = -1500, dy = 150;
-    int nx = 21, ny = 21;
+    double xMin = -1500, dx = 300;
+    double yMin = -1500, dy = 300;
+    int nx = 11, ny = 11;
     Eigen::MatrixXd recs(3,nx*ny + nx);
     recs.setZero();
 
@@ -173,7 +173,7 @@ std::string genDefaultJointInfo(const std::string& dirName) {
     AEMsurvey->initSurveyPath(vfemInfo.getSurveyPath());
     WFEMsurvey->initSurveyPath(vfemInfo.getSurveyPath());
     vfemInfo.surveys_.clear();
-    vfemInfo.surveys_.push_back(AEMsurvey);
+    // vfemInfo.surveys_.push_back(AEMsurvey);
     vfemInfo.surveys_.push_back(WFEMsurvey);
     setAEMSurvey(vfemInfo, AEMsurvey, gridPtr);
     setWFEMSurvey(vfemInfo, WFEMsurvey, gridPtr);
@@ -186,7 +186,6 @@ std::string genDefaultJointInfo(const std::string& dirName) {
     std::filesystem::rename(testJsonPath.string()+".tmp", testJsonPath.string());
     std::string outString = testJsonPath.string();
     // vfemInfo.logInfomation();
-
     return outString;
 }
 
