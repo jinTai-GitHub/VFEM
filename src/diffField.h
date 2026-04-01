@@ -12,12 +12,12 @@
 /// @param groupSize 每组数据的个数, Nd 中每组数据的个数，每组之间互相做差
 void genDiffFieldMatrix(Eigen::SparseMatrix<double> &diffField, const int& dataDim, const int& groupSize){
     /*生成一个矩阵，将数据两两做差*/
-    const double Nd = dataDim;
     const int Ng = dataDim/groupSize;
     const int dimG = groupSize*(groupSize-1)/2;
     const int Ndiff = Ng*dimG;
     std::vector<Eigen::Triplet<double>> tripletList;
-
+    diffField.resize(Ndiff, dataDim);
+    tripletList.reserve(static_cast<size_t>(Ndiff) * 2);
     for(int i=0; i<Ng; i++){
         int bShift = i*dimG;/*每个组有多少行*/
         int dShift = i*groupSize;/*每个组数据起始行*/

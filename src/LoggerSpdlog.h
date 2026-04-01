@@ -1,15 +1,27 @@
 #ifndef LoggerSpdlog_h
 #define LoggerSpdlog_h
 
+
+#include <spdlog/fmt/ostr.h> // Required for Eigen support
+#include  <Eigen/Dense>
+#include  <Eigen/Sparse>
+/*通用vector的formatter  让 fmt 能用 range 格式打印 vector, 可以调用 log(spdlog::level::level_enum lvl, const char* fmt, std::vector<T> vector);*/
+//为 Eigen 特化 formatter（必须在 spdlog 之前！）
+template <typename T>
+struct fmt::formatter<T, std::enable_if_t<std::is_base_of_v<Eigen::DenseBase<T>, T>>>: fmt::ostream_formatter {};
+// 为具体类型显式特化，而非 SFINAE
+template <>
+struct fmt::formatter<Eigen::MatrixXd> : fmt::ostream_formatter {};
+template <>
+struct fmt::formatter<Eigen::VectorXd> : fmt::ostream_formatter {};
+template <>
+struct fmt::formatter<Eigen::Matrix3d> : fmt::ostream_formatter {};
+template <>
+struct fmt::formatter<Eigen::Vector3d> : fmt::ostream_formatter {};
 #include "spdlog/spdlog.h"//日志库
 #include "spdlog/sinks/basic_file_sink.h"//文件日志
 #include "spdlog/sinks/stdout_color_sinks.h"//color need 应该是指多进程多线程之类的
 #include "spdlog/fmt/bundled/ranges.h" // 支持容器格式化
-#include <spdlog/fmt/ostr.h> // Required for Eigen support
-#include  <Eigen/Dense>
-#include  <Eigen/Sparse>
-
-/*通用vector的formatter  让 fmt 能用 range 格式打印 vector, 可以调用 log(spdlog::level::level_enum lvl, const char* fmt, std::vector<T> vector);*/
 
 namespace spdlog {
 namespace level {

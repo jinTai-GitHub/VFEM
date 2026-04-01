@@ -126,17 +126,83 @@ if __name__ == '__main__':
                 print(f"保存文件至: {savePath}")
     
     print("绘制场值的差")
-    # 绘制差值
-    #无场源
-    # 200,-450,0,0.11,8.6684e-08,-2.25334e-07
-    # 200,450,0,0.11,-9.78517e-08,1.87634e-07
+    if False:
+        exit()
+    
+    #将观测数据给网格化：
+    #把数据维度换一个顺序
+    obsDatas = np.transpose(obsDatas, (0, 2, 1)) # 更换维度信息
+    sqrtDataNum = int(np.sqrt(LocNum))
+    print(f"sqrtDataNum:{sqrtDataNum}")
+    obsDatas=obsDatas.reshape(freqNum, len(containFields_indices), sqrtDataNum, sqrtDataNum)
+    print(f"4维张量形状(频率数量，场数量,Nx,Ny): {obsDatas.shape}")
+    x = obsLocs[:,0].reshape(sqrtDataNum, sqrtDataNum)
+    y = obsLocs[:,1].reshape(sqrtDataNum, sqrtDataNum)
 
-    # 200,-450,0,0.11,5.25708e-07,-1.0234e-06
-    # 200,450,0,0.11,3.03008e-07,-6.60789e-07
+    obsDatas =getattr(obsDatas, usedKey)
+    for idf in range(obsDatas.shape[0]):
+        for idD in range(obsDatas.shape[1]):
+            curData = obsDatas[idf,idD,:,:]
+            fig, ax = plt.subplots(figsize=(4, 3))
+            clb = ax.tripcolor(x.flatten(), y.flatten(), curData.flatten(), cmap='jet')
+            fig.colorbar(clb, ax=ax)
+            ax.set_title(f"{totalFieldName[idD]} at {freqs[idf]}Hz")
+            ax.set_xlabel("x (m)")
+            ax.set_ylabel("y (m)")
+            ax.set_xlim((np.min(x), np.max(x)))
+            ax.set_ylim((np.min(y), np.max(y)))
+            savePath = os.path.join(outPutDir, f"{used_outPrefix}_{totalFieldName[idD]}_{freqs[idf]:.0f}Hz.png")
+            fig.savefig(savePath, dpi=300, bbox_inches='tight')
+            print(f"保存文件至: {savePath}")
+    
+    #绘制一个卷积核处理后的数据
+    convCoreMain = np.array([[-1,0,0, 0,1,0, 0,0,0],
+                             [0,-1,0, 0,1,0, 0,0,0],
+                             [0,0,-1, 0,1,0, 0,0,0],
 
-    # d1 = 8.6684e-08-9.78517e-08
-    # d2 = -2.25334e-07-1.87634e-07
-    # d3 = 5.25708e-07-3.03008e-07
-    # d4 = -1.0234e-06-6.60789e-07
-    # print(f"差值: {(d1-d3)/d1}")
-    # print(f"差值: {(d2-d4)/d2}")
+                             [0,0,0, -1,1,0, 0,0,0],
+                             [0,0,0, 0,1,0, 0,0,0],
+                             [0,0,0, 0,1,-1, 0,0,0],
+
+                             [0,0,0, 0,1,0, -1,0,0],
+                             [0,0,0, 0,1,0, 0,-1,0],
+                             [0,0,0, 0,1,0, 0,0,-1]]
+                             )
+
+    def conv2d(matA, core, x, y, extend=False):
+        """二维卷积函数,matA为输入矩阵，core为卷积核"""
+        if extend:
+            matAExtended = np.pad(matA, ((1, 1), (1, 1)), mode='constant', constant_values=0)
+            xOut = x
+            yOut = y
+        else:
+            matAExtended = matA
+            xOut = x[1:-1, 1:-1]
+            yOut = y[1:-1, 1:-1]
+        
+        convResult = np.zeros((matAExtended.shape[0]-2, matAExtended.shape[1]-2))
+        for i in range(matAExtended.shape[0]-2):
+            for j in range(matAExtended.shape[1]-2):
+                convResult[i, j] = np.sum(matAExtended[i:i+3, j:j+3] * core)
+        return convResult, xOut, yOut
+
+    xOriginal = x
+    yOriginal = y
+    for idf in range(obsDatas.shape[0]):
+        for idD in range(obsDatas.shape[1]):
+            curData = obsDatas[idf,idD,:,:]
+            fig,axs= plt.subplots(3,3,figsize=(12, 12))
+            for idCore in range(convCoreMain.shape[0]):
+                convCore = convCoreMain[idCore,:].reshape(3,3)
+                convData, x, y = conv2d(curData, convCore, xOriginal, yOriginal, extend=False)
+                ax = axs[idCore//3, idCore%3]
+                clb = ax.tripcolor(x.flatten(), y.flatten(), convData.flatten(), cmap='jet')
+                fig.colorbar(clb, ax=ax)
+                ax.set_title(f"convCore_{idCore}")
+                ax.set_xlabel("x (m)")
+                ax.set_ylabel("y (m)")
+                ax.set_xlim((np.min(x), np.max(x)))
+                ax.set_ylim((np.min(y), np.max(y)))
+            savePath = os.path.join(outPutDir, f"{used_outPrefix}_{totalFieldName[idD]}_{freqs[idf]:.0f}Hz_conv.png")
+            fig.savefig(savePath, dpi=300, bbox_inches='tight')
+            print(f"保存文件至: {savePath}")

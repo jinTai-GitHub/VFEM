@@ -15,7 +15,7 @@ inline double terrain_z(double& x, double& y) {
 void genPlantXYZ(Eigen::MatrixXd &xyz) {
     double xmin = -4000, dx = 100;
     double ymin = -4000, dy = 100;
-    int nx = 81, ny = 201;
+    int nx = 81, ny = 401;
     xyz.resize(3,nx*ny);
     /*用sin(xy)函数生成地形数据*/
     for (int i = 0; i < nx; i++) {
@@ -35,8 +35,8 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     std::shared_ptr<Grid> gridPtr = vfemInfo.getGrid();
 
     // double gridHalfsize = 3072;
-    gridPtr->grid_halfSize_ << 2048*2, 2048*3, 1536;
-    gridPtr->grid_origin_   << 0, 4096, 512;
+    gridPtr->grid_halfSize_ << 2048*2, 2048*5, 1600;
+    gridPtr->grid_origin_   << 0, 4096*2, 400;
     /*设置地形信息*/
     Eigen::MatrixXd terine;
     genPlantXYZ(terine);
@@ -45,10 +45,10 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     gridPtr->terrine_.setDivideDepth(7, 7);
 
     /*设置异常体信息*/
-    Anomaly anomaly1, anomaly2,sourceAnomaly,invRegion, AEMRefined;
+    Anomaly anomaly1, anomaly2,sourceAnomaly,invRegion, AEMRefined,AEMRefined_s;
     anomaly1.setRange(-500, 0, -500, 500, 512-128-128, 512+128-128);
     anomaly1.setMaterial(0.02);
-    anomaly1.setDivideDepth(8,7,7);
+    anomaly1.setDivideDepth(9,7,7);
     anomaly1.setAnomalyType(AnomalyType::Anomaly);
 
     anomaly2.setRange(0, 500, -500, 500, 512-128-128, 512+128-128);
@@ -56,26 +56,31 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     anomaly2.setDivideDepth(8,7,7);
     anomaly2.setAnomalyType(AnomalyType::Anomaly);
 
-    sourceAnomaly.setRange(-500, 500, 8000-500, 8000+500, 512-128-128, 512+128-128);
+    sourceAnomaly.setRange(-500, 500, 8000*2-500, 8000*2+500, 512-128-128, 512+128-128);
     sourceAnomaly.setMaterial(0.02);
     sourceAnomaly.setDivideDepth(8,7,7);
     sourceAnomaly.setAnomalyType(AnomalyType::Anomaly);
 
-    invRegion.setRange(-1000, 1000, -1000, 8000+1000, 100, 1000);
+    invRegion.setRange(-1000, 1000, -1000, 8000*2+1000, 100, 1500);
     invRegion.setMaterial(0.01);
     invRegion.setDivideDepth(6,6,6);
     invRegion.setAnomalyType(AnomalyType::InvRegion);
-
 
     AEMRefined.setRange(-1200, 1200, -1200, 1200, 0, 100);
     AEMRefined.setMaterial(0.01);
     AEMRefined.setDivideDepth(8,8,8);
     AEMRefined.setAnomalyType(AnomalyType::Refined);
 
+    AEMRefined_s.setRange(-200, 200, 16000-200, 16000+200, -20, 100);
+    AEMRefined_s.setMaterial(0.01);
+    AEMRefined_s.setDivideDepth(8,8,8);
+    AEMRefined_s.setAnomalyType(AnomalyType::Refined);
+
     gridPtr->addAnomaly(AEMRefined);
+    gridPtr->addAnomaly(AEMRefined_s);
     gridPtr->addAnomaly(anomaly1);
     gridPtr->addAnomaly(anomaly2);
-    // gridPtr->addAnomaly(sourceAnomaly);
+    gridPtr->addAnomaly(sourceAnomaly);
     gridPtr->addAnomaly(invRegion);
 }
 
@@ -118,7 +123,8 @@ void setWFEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::
     double xMin = -1500, dx = 150;
     double yMin = -1500, dy = 150;
     int nx = 21, ny = 21;
-    Eigen::MatrixXd recs(3,nx*ny + nx);
+    int addTunnelPts = 0;
+    Eigen::MatrixXd recs(3,nx*ny + addTunnelPts);
     recs.setZero();
 
     for (int i = 0; i < nx; i++) {
@@ -133,7 +139,7 @@ void setWFEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::
 
     /*设置源信息*/
     double xMin_tunnel = -1000, dx_tunnel = 100;
-    for (int i = 0; i < nx; i++) {
+    for (int i = 0; i < addTunnelPts; i++) {
         double x = xMin_tunnel + i*dx_tunnel;
         recs(0,nx*ny+i) = x;
         recs(1,nx*ny+i) = 0.0;
@@ -152,7 +158,7 @@ void setWFEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::
 
     surveyPtr->receivers_.setReceiverLocs(recs);
     surveyPtr->receivers_.setResolution(5.0);
-    surveyPtr->inv_modRegion_ << -1000, 1000, -1000, 9000, 100, 1000;
+    surveyPtr->inv_modRegion_ << -1000, 1000, -1000, 8000*2+1000, 100, 1500;
 
     /*设置背景场参数*/
     surveyPtr->bgDepth.clear();

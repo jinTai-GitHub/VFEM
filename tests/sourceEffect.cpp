@@ -435,7 +435,7 @@ int main (int argc, char *argv[]) {
     /*获取json路径*/
     char chPtr[1024];
     if(rank==0){
-        if(loadJson=="Default___") loadJson = genDefaultJointInfo("./workspace/sourceEffect_base");
+        if(loadJson=="Default___") loadJson = genDefaultJointInfo("./workspace/sourceEffect_FWD_test");
         strcpy(chPtr, loadJson.c_str()); 
         MPI_Bcast(chPtr, 1024, MPI_CHAR, 0, mpiComm);//广播路径
     }else{

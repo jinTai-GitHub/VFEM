@@ -1079,20 +1079,28 @@ inline void GaussNewtonInverter<Scalar>::iterationLoop(const std::string& worksp
         result_.phi_m_History.push_back(result_.current_phi_m);// 模型拟合项 目标函数值
         result_.objective_History.push_back(result_.currentObjective);//计算目标函数值。 残差二范数 + 正则化项
         result_.RMS_History.push_back(result_.currentRMS);
-        forwardModel_->saveModels(result_.model_History, result_.gradient_History);//可以保存模型
-        /* TO DO 是不是应该在这里保存结果，或者重启结果？  */
-        log(spdlog::level::info, "记录参数,保存到工作空间 state to config and data, iter:{:4d}...", iter);
+        
 #if true
         log(spdlog::level::info, "仅在这个分支，测试差分场的计算方案，能不能改进梯度。开始,每个频率数据量强行设置为441....");
-        auto matDiffL = genDiffFieldMatrix(result_.currentResidual.size(), 441);
+        Eigen::SparseMatrix<double> matDiffL;
+        genDiffFieldMatrix(matDiffL, result_.currentResidual.size(), 4);
+        Eigen::MatrixXd denseDiffL = matDiffL.toDense();
+        log(spdlog::level::info,"printMatrix:{}", denseDiffL);
+        log(spdlog::level::info, "仅在这个分支，测试差分场的计算方案，生成差分矩阵完成, iter:{:4d}...", iter);
         result_.gradient_History.pop_back();/*把保存的梯度删掉*/
-        auto tempResidual = matDiffL.transpose()*matDiffL*result_.currentResidual;
-        auto modifiedGrid = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*config_->observationWeights*real_imag_transform.asDiagonal()*tempResidual;
+        log(spdlog::level::info, "仅在这个分支，测试差分场的计算方案，删除旧梯度完成, iter:{:4d}...", iter);
+        auto tempResidual = matDiffL.transpose()*matDiffL*config_->observationWeights*result_.currentResidual;
+        log(spdlog::level::info, "仅在这个分支，测试差分场的计算方案，计算差分残差完成, iter:{:4d}...", iter);
+        auto modifiedGrid = result_.jacobian.adjoint()*config_->observationWeights.adjoint()*tempResidual;
+        log(spdlog::level::info, "仅在这个分支，测试差分场的计算方案，计算差分梯度完成, iter:{:4d}...", iter);
         result_.gradient_History.push_back(modifiedGrid);/*把计算出来的梯度保存起来*/
         log(spdlog::level::info, "仅在这个分支，测试差分场的计算方案，修正g = J.T @Wy.T @ Wy @L.T @L @ Res");
         log(spdlog::level::info, "仅在这个分支，测试差分场的计算方案，能不能改进梯度。保存到.vtk....");
         log(spdlog::level::info, "仅在这个分支，测试差分场的计算方案，能不能改进梯度。结束....");
 #endif
+forwardModel_->saveModels(result_.model_History, result_.gradient_History);//可以保存模型
+        /* TO DO 是不是应该在这里保存结果，或者重启结果？  */
+        log(spdlog::level::info, "记录参数,保存到工作空间 state to config and data, iter:{:4d}...", iter);
         stateManager_.saveState(config_, result_);
         //收敛检查前回调 preConvergenceCheckCallback
         for (const auto& callback : callbacks_) {
