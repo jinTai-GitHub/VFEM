@@ -73,6 +73,7 @@ class Anomaly{
         NLOHMANN_DEFINE_TYPE_INTRUSIVE(Anomaly, type_, range_, material_, maxDepth_, minDepth_, maxInnerDepth_);
 };
 
+
 class Terrine: public logsNS::Logger{
     public:
         Eigen::MatrixXd terrineXYZ_; // 3xN
@@ -231,7 +232,32 @@ class Grid: public logsNS::Logger{
                 if (anomaly.type_ == AnomalyType::Refined) continue;
                 if (anomaly(x, y, z) == -1) return anomaly.getMaterial();
             }
-            if (terrine_(x, y, z) == -1) return terrine_.getMaterial();
+            
+            if (terrine_(x, y, z) == -1) {
+                if false{
+                    /*把地下修改出层状介质的感觉*/
+                    double z_surface = terrine_.getZ(x, y);
+                    double depth = z - z_surface; // 从地表向下的深度，z轴向下
+                    
+                    // 层状介质：组合水平层、倾斜层、起伏层
+                    // 1) 整体倾斜：地层向某个方向倾斜
+                    double tilt = 0.06 * x + 0.04 * y;
+                    // 2) 局部起伏：地层界面的局部弯曲
+                    double undulation = 25.0 * std::sin(x / 350.0 + 0.7) * std::cos(y / 450.0 + 1.2);
+                    // 3) 大尺度褶皱
+                    double fold = 40.0 * std::cos((x - 0.5 * y) / 900.0 + 2.0);
+                    
+                    double effectiveDepth = depth - tilt - undulation - fold;
+                    if (effectiveDepth < 0.0) effectiveDepth = 0.0;
+                    
+                    // 根据地层深度赋予不同电导率 (S/m)
+                    if (effectiveDepth < 100.0)  return 0.025;  // 表层覆盖层
+                    if (effectiveDepth < 400.0) return 0.012;  // 上层沉积
+                    if (effectiveDepth < 800.0) return 0.006;  // 中层含水层
+                    if (effectiveDepth < 1500.0) return 0.002;  // 下层基岩
+                }
+                return terrine_.getMaterial();             // 深部高阻层
+            }
             return material_;
         };
         int getNearDepth(double resolution){/*返回resolution的网格尺寸大致对应着哪个深度*/

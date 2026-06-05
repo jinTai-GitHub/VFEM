@@ -4,19 +4,60 @@
 #include "../src/jsonVFEM.h"  
 
 void genPlantXYZ(Eigen::MatrixXd &xyz) {
-    double xmin = -4000, dx = 100;
-    double ymin = -4000, dy = 100;
-    int nx = 81, ny = 81;
-    xyz.resize(3,nx*ny);
-    /*用sin(xy)函数生成地形数据*/
+    double xmin = -4000, dx = 50;
+    double ymin = -4000, dy = 50;
+    int nx = 161, ny = 161;
+    xyz.resize(3, nx * ny);
+
+    // 使用多层正弦/余弦叠加 + 高斯山峰来生成自然多变的地形
+    auto terrain = [&](double x, double y) -> double {
+        double z = 0.0;
+
+        // 1. 大尺度缓慢起伏 (低频)
+        z += 80.0 * std::sin(x / 1200.0) * std::cos(y / 900.0);
+        z += 60.0 * std::sin((x + y) / 1500.0 + 1.2);
+
+        // 2. 中尺度地形起伏
+        z += 40.0 * std::sin(x / 400.0 + 0.5) * std::cos(y / 350.0 + 2.1);
+        z += 30.0 * std::sin(x / 300.0 - y / 500.0 + 0.8);
+        z += 25.0 * std::cos(x / 250.0) * std::sin(y / 450.0 + 1.5);
+
+        // 3. 小尺度细节
+        z += 15.0 * std::sin(x / 120.0 + 2.3) * std::cos(y / 100.0 - 0.7);
+        z += 10.0 * std::sin((x - y) / 80.0 + 3.1);
+        z += 8.0  * std::cos(x / 60.0 + 1.0) * std::sin(y / 70.0 + 4.2);
+
+        // 4. 几个独立的局部山峰/山谷 (高斯型)
+        auto gauss = [&](double cx, double cy, double amp, double sigma) -> double {
+            double dx_ = x - cx;
+            double dy_ = y - cy;
+            return amp * std::exp(-(dx_ * dx_ + dy_ * dy_) / (2.0 * sigma * sigma));
+        };
+
+        z += gauss(-1500, -1200,  120.0, 600.0); // 西北大丘陵
+        z += gauss( 1800,  1000,  -90.0, 700.0); // 东南盆地
+        z += gauss( -500,  2000,   70.0, 400.0); // 北边小山
+        z += gauss( 2000, -1800,  -60.0, 500.0); // 西南低洼
+        // z += gauss(    0,     0,   50.0, 300.0); // 中心小丘
+        z += gauss(-2500,  1500,   55.0, 350.0); // 西南偏西小丘
+        z += gauss( 1200, -500,   -45.0, 280.0); // 东部小盆地
+
+        // 5. 整体衰减，使边界趋于平缓（可选）
+        double r = std::sqrt(x * x + y * y);
+        double boundaryFade = 1.0 - std::exp(-(4500.0 - r) / 800.0);
+        if (boundaryFade < 0.0) boundaryFade = 0.0;
+        z *= boundaryFade;
+
+        return z + 5.0; // 整体抬升，避免大量负值贴近0
+    };
+
     for (int i = 0; i < nx; i++) {
-        double y = ymin + i*dy;
+        double y = ymin + i * dy;
         for (int j = 0; j < ny; j++) {
-            double x = xmin + j*dx;
-            double r = std::sqrt(x*x+y*y);
-            xyz(0,i*ny+j) = x;
-            xyz(1,i*ny+j) = y;
-            xyz(2,i*ny+j) = 0.0*std::cos(r/100.0)*std::exp(-r/1000.0)+0.01;
+            double x = xmin + j * dx;
+            xyz(0, i * ny + j) = x;
+            xyz(1, i * ny + j) = y;
+            xyz(2, i * ny + j) = terrain(x, y)+0.1;
         }
     }
 }
@@ -25,17 +66,17 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     std::shared_ptr<Grid> gridPtr = vfemInfo.getGrid();
 
     // double gridHalfsize = 3072;
-    gridPtr->grid_halfSize_ << 2048, 2048, 1536;
+    gridPtr->grid_halfSize_ << 3072, 3072, 3072;
     gridPtr->grid_origin_   << 0, 0, 512;
     /*设置地形信息*/
     Eigen::MatrixXd terine;
     genPlantXYZ(terine);
     gridPtr->terrine_.build_dem_from_matrix(terine);
     gridPtr->terrine_.setMaterial(0.01);/*设置地形界面以下的介质参数(电导率)*/
-    gridPtr->terrine_.setDivideDepth(7, 7);
+    gridPtr->terrine_.setDivideDepth(8, 8);
 
     /*设置异常体信息*/
-    Anomaly anomaly1, anomaly2,invRegion, AEMRefined;
+    Anomaly anomaly1, anomaly2, invRegion, AEMRefined;
     anomaly1.setRange(-500, 0, -500, 500, 512-128-128, 512+128-128);
     anomaly1.setMaterial(0.02);
     anomaly1.setDivideDepth(8,7,7);
@@ -57,7 +98,7 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     AEMRefined.setDivideDepth(8,8,8);
     AEMRefined.setAnomalyType(AnomalyType::Refined);
 
-    gridPtr->addAnomaly(AEMRefined);
+    // gridPtr->addAnomaly(AEMRefined);
     gridPtr->addAnomaly(anomaly1);
     gridPtr->addAnomaly(anomaly2);
     gridPtr->addAnomaly(invRegion);
@@ -165,7 +206,7 @@ std::string genDefaultJointInfo(const std::string& dirName) {
     WFEMsurvey->initSurveyPath(vfemInfo.getSurveyPath());
     vfemInfo.surveys_.clear();
     vfemInfo.surveys_.push_back(AEMsurvey);
-    // vfemInfo.surveys_.push_back(WFEMsurvey);
+    vfemInfo.surveys_.push_back(WFEMsurvey);
     setAEMSurvey(vfemInfo, AEMsurvey, gridPtr);
     setWFEMSurvey(vfemInfo, WFEMsurvey, gridPtr);
     std::filesystem::path testJsonPath = std::filesystem::path(vfemInfo.getWorkSpace());
