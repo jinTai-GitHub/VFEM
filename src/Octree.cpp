@@ -414,6 +414,8 @@ void OcTreeCell::divideWithMetralFunc(uint64_t &MaxDepth, uint64_t &innerDepth, 
     bool isFullyInside = (inRangePtr[0] <= myBBox(0) && inRangePtr[1] >= myBBox(1) &&
                          inRangePtr[2] <= myBBox(2) && inRangePtr[3] >= myBBox(3) &&
                          inRangePtr[4] <= myBBox(4) && inRangePtr[5] >= myBBox(5));
+    // if (isFullyInside) return;
+    /*3.部分相交，细分, 子节点调用*/
     if (true) {
         /*检查8个角点，如果符号不一样，说明需要细分*/
         bool hasPositive = false, hasNegative = false;

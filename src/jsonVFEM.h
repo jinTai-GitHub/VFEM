@@ -79,7 +79,7 @@ class Terrine: public logsNS::Logger{
         Eigen::MatrixXd terrineXYZ_; // 3xN
         int maxDepth_ = 20, minDepth_ = 5;
         double resolutionX_= 5.0, resolutionY_ = 5.0;
-        double maxDistFMM_ = 100.0;
+        double maxDistFMM_ = 1e6;
         double material_=-999.0;
         Terrine(){};
         void setMaterial(double material){material_ = material;};
