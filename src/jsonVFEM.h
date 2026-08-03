@@ -234,7 +234,7 @@ class Grid: public logsNS::Logger{
             }
             
             if (terrine_(x, y, z) == -1) {
-                if false{
+                if (false){
                     /*把地下修改出层状介质的感觉*/
                     double z_surface = terrine_.getZ(x, y);
                     double depth = z - z_surface; // 从地表向下的深度，z轴向下

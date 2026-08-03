@@ -115,6 +115,8 @@ private:
         const int di[8] = {-1, 1, 0, 0, -1, -1, 1, 1};
         const int dj[8] = {0, 0, -1, 1, -1, 1, -1, 1};
         
+        int pIdx = idx(i, j);
+        double Tp = distMap[pIdx];        // 当前待填点的到达时间
         double weightSum = 0;
         double zSum = 0;
         
@@ -125,12 +127,21 @@ private:
             
             int nIdx = idx(ni, nj);
             if (known_[nIdx] == 0) continue;  // 跳过未知点
-            
-            double d = distMap[nIdx];
-            if (d > 1e10) continue;  // 未到达的点
+            double Tq = distMap[nIdx];
+            if (Tq > 1e10) continue;  // 未到达的点
             
             // 权重：距离越近权重越大，避免除零
-            double w = 1.0 / (d + 1e-6);
+            // double w = 1.0 / (Tq + 1e-6); #错的
+
+            // dst: 几何距离平方的倒数（d0 = 1）
+            double geo2 = di[k]*di[k] + dj[k]*dj[k];  // 1 或 2
+            double dst = 1.0 / geo2;
+
+            // lev: 水平集差（T0 = 1）
+            double lev = 1.0 / (1.0 + std::fabs(Tp - Tq));
+
+            double w = dst * lev;
+
             weightSum += w;
             zSum += w * dem_[nIdx];
         }
