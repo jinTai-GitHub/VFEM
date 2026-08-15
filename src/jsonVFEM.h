@@ -146,6 +146,15 @@ class Terrine: public logsNS::Logger{
             int nDepth = maxDepth_ - minDepth_ + 1;
             depths.resize(nDepth);
             for (int i = 0; i < nDepth; i++) depths[i] = minDepth_ + i;
+            /*若只有一个深度，不需要分组*/
+            if(nDepth==1) {
+                Eigen::MatrixXd demCloud_signal(3,nx_ * ny_);
+                /*把每个点的数据分发到这一个demClouds*/
+                for (int i = 0; i < nx_ * ny_; i++) {
+                    demCloud_signal.col(i)<< x0_ + i % nx_ * resolutionX_, y0_ + i / nx_ * resolutionY_, dem_[i];
+                }
+                return;
+            }
             /*计算每个点的梯度*/
             Eigen::MatrixXd grad = Eigen::MatrixXd::Zero(2, nx_*ny_);
             Eigen::SparseMatrix<double> diffX, diffY;

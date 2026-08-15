@@ -431,11 +431,10 @@ int main (int argc, char *argv[]) {
             
     }
     
-
     /*获取json路径*/
     char chPtr[1024];
     if(rank==0){
-        if(loadJson=="Default___") loadJson = genDefaultJointInfo("./workspace/joint");
+        if(loadJson=="Default___") loadJson = genDefaultJointInfo("./workspace/phd_ch4_01");
         strcpy(chPtr, loadJson.c_str());
         MPI_Bcast(chPtr, 1024, MPI_CHAR, 0, mpiComm);//广播路径
     }else{
