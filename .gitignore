@@ -75,3 +75,4 @@ CMakeCache.txt
 *.exe
 *.out
 *.app
+*.pyc
