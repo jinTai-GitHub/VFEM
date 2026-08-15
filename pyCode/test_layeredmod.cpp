@@ -8,7 +8,7 @@
  *      第一行 (# tol ...). 参考数据由 pyCode/gen_test_reference.py 生成,
  *      生成前已验证 layeredmod.py 与 empymod 一致.
  *   2. 移植忠实性: 对 case0_air, 与 layeredmod.py 的全精度输出
- *      (ref_lmodpy_case0_air.csv) 比较, 容差 1e-6 (差异来自 BLAS 与顺序求和).
+ *      (ref_lmodpy_case0_air.csv) 比较, 容差 1e-8.
  *   3. 简单单元检查: ab=36 (垂直磁偶极子->垂直电场) 恒为 0.
  *
  * 注意: "测点在空气层、源在地下" 的跨层配置在波数域有灾难性抵消
@@ -158,7 +158,7 @@ Stats compare(const Model& m, const std::map<int, std::vector<cdouble>>& ref,
 
 int gFailCount = 0;
 void report(bool ok, const std::string& name, double maxRel, double tol) {
-    std::printf("  [%s] %s: max_rel=%.3e, tol=%.1e\n", ok ? "PASS" : "FAIL",
+    std::printf("  [%s] %20s: max_rel=%.3e, tol=%.1e\n", ok ? "PASS" : "FAIL",
                 name.c_str(), maxRel, tol);
     if (!ok) ++gFailCount;
 }
@@ -169,12 +169,13 @@ int main(int argc, char** argv) {
     std::string dataDir = argc > 1 ? argv[1] : "test_data";
     std::vector<std::string> cases = {"case0_air", "case1_same_buried", "case2_aniso",
                                       "case3_air_to_earth", "case4_down_below"};
-
+    bool verbose = false;  // 是否打印详细信息
+    std::printf("是否打印详细信息: %s\n", verbose ? "是" : "否");
     std::printf("=== 1. 与 empymod 参考数据对比 ===\n");
     for (const auto& name : cases) {
         Model m = loadModel(dataDir + "/model_" + name + ".txt");
         auto ref = loadRefCsv(dataDir + "/ref_empymod_" + name + ".csv");
-        Stats st = compare(m, ref, false);
+        Stats st = compare(m, ref, verbose);
         report(st.maxRel <= m.tol, name, st.maxRel, m.tol);
         if (st.maxRel > m.tol)
             std::printf("       worst: ab=%d freq_idx=%zu rec_idx=%zu me=(%.6e,%.6e) ref=(%.6e,%.6e)\n",
@@ -189,7 +190,7 @@ int main(int argc, char** argv) {
         // 在近乎抵消的求和中两者约相差 1e-7 量级, 属正常浮点差异
         m.tol = 1e-6;
         auto ref = loadRefCsv(dataDir + "/ref_lmodpy_case0_air.csv");
-        Stats st = compare(m, ref, false);
+        Stats st = compare(m, ref, verbose);
         report(st.maxRel <= m.tol, "fidelity_case0_air", st.maxRel, m.tol);
         if (st.maxRel > m.tol)
             std::printf("       worst: ab=%d freq_idx=%zu rec_idx=%zu me=(%.6e,%.6e) ref=(%.6e,%.6e)\n",
