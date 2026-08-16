@@ -55,16 +55,11 @@ void genGrid(std::shared_ptr<Grid>& gridPtr, std::vector<std::shared_ptr<Survey>
 
     /*地形*/
     terrine.build_dem_from_matrix(terrine.terrineXYZ_);
-    if(rank==root) terrine.log(spdlog::level::info, "生成地形:demClouds[{}] PtNum:{}, Depth:{}", 0, terrine.terrineXYZ_.cols(), terrine.maxDepth_);
     double targetBBox[6];
     terrine.getBoundingBox(targetBBox[0], targetBBox[1], targetBBox[2], targetBBox[3], targetBBox[4], targetBBox[5]);
     std::vector<Eigen::MatrixXd> demClouds;
     std::vector<int> depths;
-
-    if(rank==root) terrine.log(spdlog::level::info, "getDemClouds start");
     terrine.getDemClouds(demClouds, depths);
-
-    if(rank==root) terrine.log(spdlog::level::info, "getDemClouds finished");
 
     for(int i=0; i<demClouds.size(); i++){
         if(demClouds[i].size()>0) {
@@ -245,8 +240,44 @@ void hostSimulation(VFEMinfo& vfemInfo, std::shared_ptr<PhysicsFDEM<double>>& ph
             vfemInfo.log(spdlog::level::info, "AEM仿真开始, 数据写入 {}...", outObsDataFile);
             physicsPtr->octreeVFEM.simulation_AEM(mpiComm, mumps_saveDir, mumps_savePrefix);
             vfemInfo.log(spdlog::level::info, "AEM仿真结束, 数据写入 {}...", outObsDataFile);
-            physicsPtr->octreeVFEM.saveObsData(outObsDataFile);
-            vfemInfo.log(spdlog::level::info, "AEM仿真数据写入成功.退出...");
+            if(false){
+                physicsPtr->octreeVFEM.saveObsData(outObsDataFile);
+                vfemInfo.log(spdlog::level::info, "AEM仿真数据写入成功.退出...");
+            }else{
+                vfemInfo.log(spdlog::level::info, "AEM仿真数据增量写入开始...");
+                vfemInfo.log(spdlog::level::info, "本算例用于研究不同的积分方程积分区域(IErange)对二次场计算精度的影响...");
+                /*单独给这个试验用，弄一个增量写入的代码，把不同参数下的仿真结果写入相同文件*/
+                Eigen::Vector6d IErange = physicsPtr->integralRangeForMultiPoint;
+                vfemInfo.log(spdlog::level::info, "当前积分区域为:{}", IErange.transpose());
+                std::iofstream file(outObsDataFile, std::ios::app);
+                std::string saveHead="IE_XMin, IE_XMax, IE_YMin, IE_YMax, IE_ZMin, IE_ZMax, idFreq, idPt,sFreq,sMomn,sIsMagDipole,sLocX,sLocY,sLocZ,sDirX,sDirY,sDirZ,rLocX,rLocY,rLocZ,rDirX,rDirY,rDirZ,obsHs(A/m)real,obsHs(A/m)imag";
+                for (uint64_t idFreq = 0; idFreq < physicsPtr->multiFreqNum; idFreq++){
+                    for (uint64_t idPt = 0; idPt < physicsPtr->multiSourceNum; idPt++){
+                        uint64_t idData = idFreq*physicsPtr->multiSourceNum+idPt;
+                        (//用括号把这个长段落括起来作为一个语句
+                        file <<idFreq<<","<<idPt<<","
+                            <<physicsPtr->multi_freqsForEachSource.coeff(idFreq)<<","
+                            <<physicsPtr->multi_momentForEachSource.coeff(idFreq)<<","
+                            <<(bool) physicsPtr->multiSource_IsMagDipole.coeff(idPt)<<","
+                            <<physicsPtr->multiSource_Loc.coeff(0,idPt)<<","
+                            <<physicsPtr->multiSource_Loc.coeff(1,idPt)<<","
+                            <<physicsPtr->multiSource_Loc.coeff(2,idPt)<<","
+                            <<physicsPtr->multiSource_Dir.coeff(0,idPt)<<","
+                            <<physicsPtr->multiSource_Dir.coeff(1,idPt)<<","
+                            <<physicsPtr->multiSource_Dir.coeff(2,idPt)<<","
+                            <<physicsPtr->multiTarget_Loc.coeff(0,idPt)<<","
+                            <<physicsPtr->multiTarget_Loc.coeff(1,idPt)<<","
+                            <<physicsPtr->multiTarget_Loc.coeff(2,idPt)<<","
+                            <<physicsPtr->multiTarget_Dir.coeff(0,idPt)<<","
+                            <<physicsPtr->multiTarget_Dir.coeff(1,idPt)<<","
+                            <<physicsPtr->multiTarget_Dir.coeff(2,idPt)<<","
+                            <<physicsPtr->yPred.coeff(idData).real()<<","
+                            <<physicsPtr->yPred.coeff(idData).imag()
+                            <<std::endl);
+                    }
+                }
+            }/*endif*/
+
         }else{
             std::shared_ptr<WFEMSource> wfemPtr = std::dynamic_pointer_cast<WFEMSource>(sourcePtr);
             std::string WFEM_Ep_OFilename_ = wfemPtr->getWFEM_Ep_OFilename();

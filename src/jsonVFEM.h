@@ -153,6 +153,7 @@ class Terrine: public logsNS::Logger{
                 for (int i = 0; i < nx_ * ny_; i++) {
                     demCloud_signal.col(i)<< x0_ + i % nx_ * resolutionX_, y0_ + i / nx_ * resolutionY_, dem_[i];
                 }
+                demClouds.push_back(demCloud_signal);
                 return;
             }
             /*计算每个点的梯度*/
