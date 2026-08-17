@@ -1039,6 +1039,33 @@ void OctreeVFEMmpi::simulation_AEM(const MPI_Comm &comm, const std::string &save
                     COMPLEX128_t yObs = matL_SingleCol.dot(Ep_deDim + singleSourceInfo.rhs);/* FE-IE method*/
                     time_eval_yObs_phase = evalTimeInfoChrono("eval_yObs_phase");
 
+#if false
+                    /*计算地下某个点的二次场看看有没有算对*/
+                    Eigen::Vector3d aimPt(50.0, 50.0, 50.0), aimDir(1.0, 0.0, 0.0);
+                    Eigen::VectorXd evalHs_opL;
+                    bool evalMagneticField_CCC = false;
+                    this->eval_Hs_FEM(evalHs_opL, aimPt, aimDir, evalMagneticField_CCC);
+                    double omega_CCC = 2.0*M_PI*singleSourceInfo.frequency;
+                    double mu_CCC = 4.0*M_PI*1.0e-7;
+                    COMPLEX128_t coeffFreq = evalMagneticField_CCC ?-1.0/(1.0i*omega_CCC*mu_CCC) :1.0;
+                    Eigen::VectorXcd outEs_CCC = coeffFreq*evalHs_opL.transpose()*singleSourceInfo.ElecFieldSecondary;
+                    Eigen::VectorXcd outEp_CCC = coeffFreq*evalHs_opL.transpose()*singleSourceInfo.ElecFieldPrimary;
+                    this->logger->trace("计算地下某个点的二次场看看有没有算对:freq:{},loc  :{}, dir:{}",
+                        singleSourceInfo.frequency, aimPt.transpose(), aimDir.transpose());
+                    this->logger->trace("计算地下某个点的二次场看看有没有算对:Es  :{},{}", outEs_CCC.real().transpose(), outEs_CCC.imag().transpose());
+                    this->logger->trace("计算地下某个点的一次场看看有没有算对:Ep  :{},{}", outEp_CCC.real().transpose(), outEp_CCC.imag().transpose());
+                    /*直接计算这个点的一次场Ep*/
+                    Eigen::Vector3d relaRece_XYZ = aimPt - singleSourceInfo.sourceLoc;
+                    Eigen::Vector3cd outField3d;
+                    greenFuncField(Eigen::Map<Eigen::Vector3d>(&singleSourceInfo.sourceDir[0]),
+                        Eigen::Map<Eigen::Vector3d> (&relaRece_XYZ[0]),
+                        Eigen::Map<Eigen::Vector3cd> (&outField3d[0]),
+                        this->backgroundEC_Green.real(), singleSourceInfo.frequency,
+                        singleSourceInfo.moments, false);
+                    Eigen::VectorXcd outEp_CCC2 = aimDir.transpose()*outField3d;
+                    this->logger->trace("计算地下某个点的一次场看看有没有算对:Ep(Ge):{},{}", outEp_CCC2.real().transpose(), outEp_CCC2.imag().transpose());
+#endif
+
                     /*聚合观测数据 观测数据应该是？Hs吧, 聚合*/
                     evalTimeInfoChrono("gather_yObs_phase");
                     recvcounts_displs = recvcounts_displs_base;/*放大成1数量*/
@@ -1533,10 +1560,16 @@ void OctreeVFEMmpi::eval_IntegralEquationMatrix(AEMSourceInfo &sourceInfo){
         double dy = (std::fabs(this->totalLeafCellPtr[totalIndex]->center.y - sourceInfo.receiverLoc.coeff(1)) -Ly)/linearLy;
         double dz = (std::fabs(this->totalLeafCellPtr[totalIndex]->center.z - sourceInfo.receiverLoc.coeff(2)) -Lz)/linearLz;
         // 直接赋值，不依赖初始值
+        
         cellWeight[i] = (dx < 0 ? 1.0 : (dx < 1 ? 1.0 - dx : 0.0)) *
                         (dy < 0 ? 1.0 : (dy < 1 ? 1.0 - dy : 0.0)) *
                         (dz < 0 ? 1.0 : (dz < 1 ? 1.0 - dz : 0.0));
         cellEnabled[i] = (dx < 1.0 && dy < 1.0 && dz < 1.0);
+        /*实验中把渐进的过渡改成直接阶段*/
+        if (true){
+            cellEnabled[i] = (dx < 0.0 && dy < 0.0 && dz < 0.0);
+            cellWeight[i] = (dx < 0.0 && dy < 0.0 && dz < 0.0) ? 1.0 : 0.0;
+        }
         cells.push_back(this->totalLeafCellPtr[totalIndex]);
         cellModIndex.push_back(this->totalLeafCellPtr[totalIndex]->modIndex);
     }
@@ -1761,7 +1794,7 @@ void OctreeVFEMmpi::eval_Hs_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdj
     // }
 }
 
-void OctreeVFEMmpi::eval_Hs_FEM(Eigen::VectorXd &outVecL_geom, const Eigen::VectorXd &inLoc, const Eigen::VectorXd& inDir)
+void OctreeVFEMmpi::eval_Hs_FEM(Eigen::VectorXd &outVecL_geom, const Eigen::VectorXd &inLoc, const Eigen::VectorXd& inDir, const bool& isEvalMagneticField)
 {
     if (inLoc.size()!=3) this->logger->error("eval_Hs_FEM: input location size is not 3!");
     if (inDir.size()!=3) this->logger->error("eval_Hs_FEM: input direction size is not 3!");
@@ -1773,7 +1806,11 @@ void OctreeVFEMmpi::eval_Hs_FEM(Eigen::VectorXd &outVecL_geom, const Eigen::Vect
     cellPtr->getNaturalCoord(inLoc3d.data(), naturalCoord3d.data());
     Eigen::MatrixXd Ni_mat(3, 12);
     /*计算基函数旋度*/
-    cellPtr->baseFunc_curl(naturalCoord3d.data(), (double*)Ni_mat.data());
+    if (isEvalMagneticField){
+        cellPtr->baseFunc_curl(naturalCoord3d.data(), (double*)Ni_mat.data());
+    }else{
+        cellPtr->baseFunc(naturalCoord3d.data(), (double*)Ni_mat.data());
+    }
     std::vector<double> coeffs;
     std::vector<BinEdge*> edgePtrs;
     uint64_t subEdgeSize;
@@ -1790,7 +1827,8 @@ void OctreeVFEMmpi::eval_Hs_FEM(Eigen::VectorXd &outVecL_geom, const Eigen::Vect
         triplet_sp.push_back(Eigen::Triplet<double>(idRow, usedIndex, 1.0));
     }
     diagonal_EsZiped_sampled.setFromTriplets(triplet_sp.begin(), triplet_sp.end());
-    outVecL_geom = inDir.transpose()*Ni_mat*modifiedMat*diagonal_EsZiped_sampled;
+    Eigen::VectorXd inDirNormalized = inDir.normalized();
+    outVecL_geom = inDirNormalized.transpose()*Ni_mat*modifiedMat*diagonal_EsZiped_sampled;
 }
 
 void OctreeVFEMmpi::eval_PPM_withIEmat(AEMSourceInfo &sourceInfo, bool &isEvalAdjoint)
