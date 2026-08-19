@@ -13,8 +13,8 @@ $ErrorActionPreference = "Stop"
 # ===== 扫描参数 =====
 $startV = 100     # 起始值
 $endV   = 1000    # 结束值
-$stepV  = 50      # 步长
-$nProc  = 14      # mpi 进程数
+$stepV  = 25      # 步长
+$nProc  = 4      # mpi 进程数
 
 # ===== 路径 =====
 $testDir    = "D:\Documents\PhDMine\codes\VFEM\tests"   # 程序运行目录(exe所在, json内为相对路径)

@@ -76,3 +76,6 @@ CMakeCache.txt
 *.out
 *.app
 *.pyc
+
+!pv2mpl.bat
+!run_pv2mpl.bat

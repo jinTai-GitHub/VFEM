@@ -152,6 +152,6 @@
     "python.languageServer": "Pylance", 
     "javascript.suggestionsActions.enabled": true,
     "typescript.tsserver.useSeparateSyntaxServer": "auto",
-    "python-envs.defaultEnvManager": "ms-python.python:conda",
-    "python-envs.defaultPackageManager": "ms-python.python:conda"
+    "python-envs.defaultEnvManager": "ms-python.python:system",
+    "python-envs.defaultPackageManager": "ms-python.python:pip"
 }

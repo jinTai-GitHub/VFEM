@@ -167,23 +167,24 @@ if __name__ == '__main__':
 """
     print(f"string:\n\t{string}")
     # exit()
-    fig, ax = plt.subplots(figsize=(4, 3))
+    fig, axs = plt.subplots(1, 3, figsize=(9, 3), 
+                            dpi=150, gridspec_kw={'width_ratios': [1, 1, 1], 'wspace': 0.3})
+    fig.subplots_adjust(left=0.1, bottom=0.1, right=0.98, top=0.9, wspace=0.05, hspace=0.01)
     with plt.style.context(['science', 'no-latex']):
-        ax.semilogy(pdF0_xArr, pdF0_real, marker='o', linestyle='-', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0, label=f'f={sFreq_uniqe[0]}')
-        ax.semilogy(pdF1_xArr, pdF1_real, marker='D', linestyle='-', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0, label=f'f={sFreq_uniqe[1]}')
-        ax.semilogy(pdF2_xArr, pdF2_real, marker='s', linestyle='-', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0, label=f'f={sFreq_uniqe[2]}')
-        ax.hlines(np.abs(Hs_empy[0].real), pdF0_xArr.min(), pdF0_xArr.max(), colors='lightblue', linestyles='-', linewidth=1.5)
-        ax.hlines(np.abs(Hs_empy[1].real), pdF0_xArr.min(), pdF0_xArr.max(), colors='lightblue', linestyles='-', linewidth=1.5)
-        ax.hlines(np.abs(Hs_empy[2].real), pdF0_xArr.min(), pdF0_xArr.max(), colors='lightblue', linestyles='-', linewidth=1.5)
-
-    ax.set_xlabel('IE_XMax',fontsize=12, fontfamily='Times New Roman')
-    ax.set_ylabel('Hs(A/m)',fontsize=12, fontfamily='Times New Roman')
-    # ax.set_title('Hs(A/m) vs IE_XMax', fontfamily='Times New Roman')
-    ax.legend()
-    ax.grid(True, which='both', linestyle='--', linewidth=0.5,alpha=0.5)
+        axs[0].semilogy(pdF0_xArr, pdF0_real, marker='o', linestyle='-', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0, label=f'f={sFreq_uniqe[0]}')
+        axs[1].semilogy(pdF1_xArr, pdF1_real, marker='D', linestyle='-', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0, label=f'f={sFreq_uniqe[1]}')
+        axs[2].semilogy(pdF2_xArr, pdF2_real, marker='s', linestyle='-', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0, label=f'f={sFreq_uniqe[2]}')
+        axs[0].hlines(np.abs(Hs_empy[0].real), pdF0_xArr.min(), pdF0_xArr.max(), colors='k', linestyles='--', linewidth=1.5)
+        axs[1].hlines(np.abs(Hs_empy[1].real), pdF0_xArr.min(), pdF0_xArr.max(), colors='k', linestyles='--', linewidth=1.5)
+        axs[2].hlines(np.abs(Hs_empy[2].real), pdF0_xArr.min(), pdF0_xArr.max(), colors='k', linestyles='--', linewidth=1.5)
+    for idx in range(3):
+        axs[idx].set_xlabel('IE_XMax',fontsize=12, fontfamily='Times New Roman')
+        axs[idx].set_ylabel('Hs(A/m)',fontsize=12, fontfamily='Times New Roman')
+        axs[idx].legend()
+        axs[idx].grid(True, which='both', linestyle='--', linewidth=0.5,alpha=0.5)
     plt.show()
 
-
+    # savepath = os.path.join(os.path.dirname(__file__), 'phdThesis_ch4_01.png')
     # fig.savefig(figure_convergence_png, transparent=True,  dpi=1200, bbox_inches='tight')
     # fig.savefig(figure_convergence_pdf, transparent=True,  dpi=1200, bbox_inches='tight')
     # print(f"双域约束效果RMS迭代曲线，保存到{figure_convergence_png}")
