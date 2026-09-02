@@ -3,7 +3,7 @@
 #include "../src/eigenJson.h" 
 #include "../src/jsonVFEM.h"  
 
-void genPlantXYZ(Eigen::MatrixXd &xyz) {
+void genPlantXYZ(Eigen::MatrixXd &xyz, bool setTerrain = true) {
     double xmin = -4000, dx = 50;
     double ymin = -4000, dy = 50;
     int nx = 161, ny = 161;
@@ -57,7 +57,7 @@ void genPlantXYZ(Eigen::MatrixXd &xyz) {
             double x = xmin + j * dx;
             xyz(0, i * ny + j) = x;
             xyz(1, i * ny + j) = y;
-            xyz(2, i * ny + j) = terrain(x, y)+0.1;
+            xyz(2, i * ny + j) = terrain(x, y)*setTerrain;
         }
     }
 }
@@ -66,43 +66,46 @@ void setDefaultGrid(VFEMinfo &vfemInfo) {
     std::shared_ptr<Grid> gridPtr = vfemInfo.getGrid();
 
     // double gridHalfsize = 3072;
-    gridPtr->grid_halfSize_ << 3072, 3072, 3072;
+    gridPtr->grid_halfSize_ << 2048.0,2048.0,1024.0;
     gridPtr->grid_origin_   << 0, 0, 512;
     /*设置地形信息*/
     Eigen::MatrixXd terine;
-    genPlantXYZ(terine);
+    genPlantXYZ(terine, false);
     gridPtr->terrine_.build_dem_from_matrix(terine);
     gridPtr->terrine_.setMaterial(0.01);/*设置地形界面以下的介质参数(电导率)*/
     gridPtr->terrine_.setDivideDepth(8, 8);
 
     /*设置异常体信息*/
     Anomaly anomaly1, anomaly2, invRegion, AEMRefined;
-    anomaly1.setRange(-500, 0, -500, 500, 512-128-128, 512+128-128);
-    anomaly1.setMaterial(0.02);
-    anomaly1.setDivideDepth(8,7,7);
+    anomaly1.setRange(-500, 0, -500, 500, 0,500);
+    anomaly1.setMaterial(0.01);
+    anomaly1.setDivideDepth(7,7,7);
     anomaly1.setAnomalyType(AnomalyType::Anomaly);
+    // anomaly1.setRange(-500, 0, -500, 500, 512-128-128, 512+128-128);
+    // anomaly1.setMaterial(0.02);
+    // anomaly1.setDivideDepth(8,7,7);
+    // anomaly1.setAnomalyType(AnomalyType::Anomaly);
 
-    anomaly2.setRange(0, 500, -500, 500, 512-128-128, 512+128-128);
-    anomaly2.setMaterial(0.005);
-    anomaly2.setDivideDepth(8,7,7);
-    anomaly2.setAnomalyType(AnomalyType::Anomaly);
+    // anomaly2.setRange(0, 500, -500, 500, 512-128-128, 512+128-128);
+    // anomaly2.setMaterial(0.005);
+    // anomaly2.setDivideDepth(8,7,7);
+    // anomaly2.setAnomalyType(AnomalyType::Anomaly);
 
-    invRegion.setRange(-1000, 1000, -1000, 1000, 100, 1000);
-    invRegion.setMaterial(0.01);
-    invRegion.setDivideDepth(7,7,7);
-    invRegion.setAnomalyType(AnomalyType::InvRegion);
+    // invRegion.setRange(-1000, 1000, -1000, 1000, 100, 1000);
+    // invRegion.setMaterial(0.01);
+    // invRegion.setDivideDepth(7,7,7);
+    // invRegion.setAnomalyType(AnomalyType::InvRegion);
 
 
-    AEMRefined.setRange(-1200, 1200, -1200, 1200, 0, 100);
-    AEMRefined.setMaterial(0.01);
-    AEMRefined.setDivideDepth(8,8,8);
-    AEMRefined.setAnomalyType(AnomalyType::Refined);
+    // AEMRefined.setRange(-500, 500, -500, 500, 0, 500);
+    // AEMRefined.setMaterial(0.01);
+    // AEMRefined.setDivideDepth(8,8,8);
+    // AEMRefined.setAnomalyType(AnomalyType::Refined);
 
     // gridPtr->addAnomaly(AEMRefined);
     gridPtr->addAnomaly(anomaly1);
-    gridPtr->addAnomaly(anomaly2);
-    gridPtr->addAnomaly(invRegion);
-
+    // gridPtr->addAnomaly(anomaly2);
+    // gridPtr->addAnomaly(invRegion);
 }
 
 void setAEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::shared_ptr<Grid>& gridPtr) {
@@ -132,12 +135,47 @@ void setAEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::s
     surveyPtr->receivers_.setReceiverLocs(recs);
     surveyPtr->receivers_.setResolution(10.0);
     surveyPtr->inv_modRegion_ << -1000, 1000, -1000, 1000, 100, 1000;
-    surveyPtr->AEM_IEArea<<-600, 600, -600, 600, 0, 600;/*AEM积分方程的积分区域*/
+    surveyPtr->AEM_IEArea<<-1000, 1000, -1000, 1000, -1000, 1000;/*AEM积分方程的积分区域*/
     /*设置背景场参数*/
     surveyPtr->bgDepth.clear();
     surveyPtr->bgEC.clear();
     surveyPtr->bgEC.push_back(AEMDipole_sPtr->getAirEC());
 }
+
+void setAEMSurveySignalPt(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::shared_ptr<Grid>& gridPtr) {
+    /*receivers*/
+    double xMin = 10, dx = 80;
+    double yMin = -0, dy = 80;
+    int nx = 1, ny = 1;
+    Eigen::MatrixXd recs(3,nx*ny);
+    recs.setZero();
+    for (int i = 0; i < nx; i++) {
+        double y = yMin + i*dy;
+        for (int j = 0; j < ny; j++) {
+            double x = xMin + j*dx;
+            recs(0,i*ny+j) = x;
+            recs(1,i*ny+j) = y;
+            recs(2,i*ny+j) = gridPtr->terrine_.getZ(x,y)-50.0; /*需要 build_dem_from_matrix*/
+        }
+    }
+    std::vector<double> freqs = {100, 1000, 10000};
+    Eigen::MatrixXd srcLocs(3,1);
+    srcLocs << -10.0, 0.0, 0.0;
+    auto AEMDipole_sPtr = std::make_shared<AEMDipole>("AEM_Dipole_001_", freqs, srcLocs);
+    AEMDipole_sPtr->setAirEC(1e-6);/*设置计算中空气电导率(背景场介质电导率)*/
+    surveyPtr->sourcePtr_ = AEMDipole_sPtr;
+    surveyPtr->receivers_.setFieldType(0,0,0,0,0,1);/*是否接收 Ex, Ey, Ez, Hx, Hy, Hz*/
+    surveyPtr->WyRatio = 1e-4;
+    surveyPtr->receivers_.setReceiverLocs(recs);
+    surveyPtr->receivers_.setResolution(10.0);
+    surveyPtr->inv_modRegion_ << -1000, 1000, -1000, 1000, 100, 1000;
+    surveyPtr->AEM_IEArea<<-1000, 1000, -1000, 1000, -1000, 1000;/*AEM积分方程的积分区域*/
+    /*设置背景场参数*/
+    surveyPtr->bgDepth.clear();
+    surveyPtr->bgEC.clear();
+    surveyPtr->bgEC.push_back(AEMDipole_sPtr->getAirEC());
+}
+
 
 void setWFEMSurvey(VFEMinfo& vfemInfo, std::shared_ptr<Survey>& surveyPtr, std::shared_ptr<Grid>& gridPtr) {
     /*receivers*/
@@ -206,8 +244,8 @@ std::string genDefaultJointInfo(const std::string& dirName) {
     WFEMsurvey->initSurveyPath(vfemInfo.getSurveyPath());
     vfemInfo.surveys_.clear();
     vfemInfo.surveys_.push_back(AEMsurvey);
-    vfemInfo.surveys_.push_back(WFEMsurvey);
-    setAEMSurvey(vfemInfo, AEMsurvey, gridPtr);
+    // vfemInfo.surveys_.push_back(WFEMsurvey);
+    setAEMSurveySignalPt(vfemInfo, AEMsurvey, gridPtr);
     setWFEMSurvey(vfemInfo, WFEMsurvey, gridPtr);
     std::filesystem::path testJsonPath = std::filesystem::path(vfemInfo.getWorkSpace());
     testJsonPath /= "main.json";

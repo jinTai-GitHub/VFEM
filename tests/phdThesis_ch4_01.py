@@ -165,27 +165,58 @@ if __name__ == '__main__':
 [2026-08-18 03:28:36.599] [trac] [37904]  计算地下某个点的一次场看看有没有算对:Ep  :[3.6115104734591106e-08],[-1.137251040470415e-22]
 [2026-08-18 03:28:36.599] [trac] [37904]  计算地下某个点的一次场看看有没有算对:Ep(Ge):[9.640639162677006e-17],[1.710072073891771e-08]
 """
-    print(f"string:\n\t{string}")
-    # exit()
-    fig, axs = plt.subplots(1, 3, figsize=(9, 3), 
-                            dpi=150, gridspec_kw={'width_ratios': [1, 1, 1], 'wspace': 0.3})
-    fig.subplots_adjust(left=0.1, bottom=0.1, right=0.98, top=0.9, wspace=0.05, hspace=0.01)
+    # print(f"string:\n\t{string}")
+    # # exit()
+    fig, axs = plt.subplots(1, 2, figsize=(7, 3), 
+                            dpi=150, gridspec_kw={'width_ratios': [1, 1], 'wspace': 0.3})
+    fig.subplots_adjust(left=0.1, bottom=0.1, right=0.98, top=0.9, wspace=0.1, hspace=0.01)
     with plt.style.context(['science', 'no-latex']):
-        axs[0].semilogy(pdF0_xArr, pdF0_real, marker='o', linestyle='-', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0, label=f'f={sFreq_uniqe[0]}')
-        axs[1].semilogy(pdF1_xArr, pdF1_real, marker='D', linestyle='-', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0, label=f'f={sFreq_uniqe[1]}')
-        axs[2].semilogy(pdF2_xArr, pdF2_real, marker='s', linestyle='-', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0, label=f'f={sFreq_uniqe[2]}')
-        axs[0].hlines(np.abs(Hs_empy[0].real), pdF0_xArr.min(), pdF0_xArr.max(), colors='k', linestyles='--', linewidth=1.5)
-        axs[1].hlines(np.abs(Hs_empy[1].real), pdF0_xArr.min(), pdF0_xArr.max(), colors='k', linestyles='--', linewidth=1.5)
-        axs[2].hlines(np.abs(Hs_empy[2].real), pdF0_xArr.min(), pdF0_xArr.max(), colors='k', linestyles='--', linewidth=1.5)
-    for idx in range(3):
-        axs[idx].set_xlabel('IE_XMax',fontsize=12, fontfamily='Times New Roman')
-        axs[idx].set_ylabel('Hs(A/m)',fontsize=12, fontfamily='Times New Roman')
-        axs[idx].legend()
-        axs[idx].grid(True, which='both', linestyle='--', linewidth=0.5,alpha=0.5)
+        axs[0].semilogy(pdF0_xArr, pdF0_real, color='#0D47A1', marker='o', linestyle='-', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0, label=f'f={sFreq_uniqe[0]} Hz')
+        axs[0].semilogy(pdF1_xArr, pdF1_real, color='#117A65', marker='s', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0, label=f'f={sFreq_uniqe[1]} Hz')
+        axs[0].semilogy(pdF2_xArr, pdF2_real, color='#B71C1C', marker='D', linestyle='-', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0, label=f'f={sFreq_uniqe[2]} Hz')
+
+        axs[1].plot(pdF0_xArr, 100*pdF0_real/np.abs(Hs_empy[0].real), color='#0D47A1', marker='o', linestyle='-', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0)
+        axs[1].plot(pdF1_xArr, 100*pdF1_real/np.abs(Hs_empy[1].real), color='#117A65', marker='s', linestyle='-', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0)
+        axs[1].plot(pdF2_xArr, 100*pdF2_real/np.abs(Hs_empy[2].real), color='#B71C1C',  marker='D', linestyle='-', markersize=4, lw=1.3, markevery=1, markerfacecolor='none', markeredgewidth=1.0)
+
+        axs[0].hlines(np.abs(Hs_empy[0].real), -100,2000, colors='k', linestyles='-', linewidth=1.)
+        axs[0].hlines(np.abs(Hs_empy[2].real), -100,2000, colors='k', linestyles='-', linewidth=1.)
+        axs[0].hlines(np.abs(Hs_empy[1].real), -100,2000, colors='k', linestyles='-', linewidth=1., label='Analysis result')
+        axs[1].hlines(90, -100,2000, colors='k', linestyles='--', linewidth=1.5,label=f'90% (Footprint)')
+        axs[1].hlines(95, -100,2000, colors='k', linestyles=':', linewidth=1.5,label=f'95%')
+
+    axs[0].set_ylim([1e-12, 1e-7])
+    axs[0].set_xlim([50,1000])
+    axs[0].set_xlabel('Half-width (m)',fontsize=12, fontfamily='Times New Roman')
+    axs[0].set_ylabel('Hs (A/m)', fontsize=12, fontfamily='Times New Roman')
+    axs[0].grid(True, which='both', linestyle='--', linewidth=0.2,alpha=0.5)
+
+    axs[1].set_xlim([50,1000])
+    axs[1].set_xlabel('Half-width (m)',fontsize=12, fontfamily='Times New Roman')
+    axs[1].set_ylabel('Relative proportion (%) ', fontsize=12, fontfamily='Times New Roman')
+    axs[1].grid(True, which='both', linestyle='--', linewidth=0.2,alpha=0.5)
+    # 两个子图的标签合并显示在子图2的图例中（频率标签沿用子图1的，避免重复）
+    handles0, labels0 = axs[0].get_legend_handles_labels()
+    handles1, labels1 = axs[1].get_legend_handles_labels()
+
+    handls_forax0 = handles0[:-1]
+    labels_forax0 = labels0[:-1]
+    handles_forax1 = [handles0[-1]] + handles1
+    labels_forax1 = [labels0[-1]] + labels1
+
+    axs[0].legend(handls_forax0, labels_forax0, fontsize=12, loc='best', frameon=False)
+    axs[1].legend(handles_forax1, labels_forax1, fontsize=12, loc='best', frameon=False)
+
+    axs[0].text(0.02, 0.98, "(a)", transform=axs[0].transAxes, fontsize=12, fontfamily='Times New Roman', va='top', ha='left')
+    axs[1].text(0.02, 0.98, "(b)", transform=axs[1].transAxes, fontsize=12, fontfamily='Times New Roman', va='top', ha='left')
     plt.show()
 
-    # savepath = os.path.join(os.path.dirname(__file__), 'phdThesis_ch4_01.png')
-    # fig.savefig(figure_convergence_png, transparent=True,  dpi=1200, bbox_inches='tight')
-    # fig.savefig(figure_convergence_pdf, transparent=True,  dpi=1200, bbox_inches='tight')
-    # print(f"双域约束效果RMS迭代曲线，保存到{figure_convergence_png}")
-    # print(f"双域约束效果RMS迭代曲线，保存到{figure_convergence_pdf}")
+    # pyPath   = os.path.dirname(os.path.abspath(__file__))
+    # projDir  = os.path.dirname(pyPath)
+    # savePath = os.path.join(projDir,'images')
+    # pngPath  = os.path.join(savePath,'png/chapter4_积分区域大小.png')
+    # pdfPath  = os.path.join(savePath,'pdf/chapter4_积分区域大小.pdf')
+    # fig.savefig(pngPath, transparent=True,  dpi=1200, bbox_inches='tight')
+    # fig.savefig(pdfPath, transparent=True,  dpi=1200, bbox_inches='tight')
+    # print(f"{__file__} 运行结束:\n\t保存到{pngPath}")
+    # print(f"\t保存到{pdfPath}")
