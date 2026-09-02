@@ -86,7 +86,7 @@ plt.rcParams.update({
     "font.family": "serif",
     "font.serif": ["Times New Roman", "Nimbus Roman", "DejaVu Serif"],
     "mathtext.fontset": "stix",
-    "font.size": 10,
+    "font.size": 14,
     "axes.linewidth": 0.8,
     "axes.grid": False,
 })
